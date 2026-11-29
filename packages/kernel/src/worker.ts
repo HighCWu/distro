@@ -892,7 +892,7 @@ function user_imports({
             number: nr,
             args: [arg0, arg1, arg2, arg3, arg4, arg5],
             signalDepth: signal_depth,
-            callEntryIsStart: call_entry === call_start,
+            callEntryIsStart: call_entry === call_start || call_entry === thread_entry,
             dynamicOperationDepth,
             pending: dynamic_vfork.pending,
           });
@@ -928,18 +928,26 @@ function user_imports({
             vforkPending: dynamic_vfork.pending,
           });
         let vforkSnapshot: DylinkWorkerSnapshot | undefined;
-        if (dynamicVfork && dynamic) {
-          try {
-            // The suspended parent retains its shared memory and file pins.
-            // Export before marking vfork pending, while the loader is idle.
-            vforkSnapshot = dynamic.runAtWorkerCheckpoint(() => {
-              const publication = dynamic!.getWorkerPublicationState();
-              return publication?.snapshot ?? dynamic!.exportWorkerSnapshot();
-            });
-          } catch (error) {
-            if (control(error)) throw error;
-            const errno = snapshot_error_errno(error);
-            return kernel_address === "i64" ? -BigInt(errno) : -errno;
+        if (dynamicVfork) {
+          if (dynamic) {
+            const publication = dynamic.getWorkerPublicationState();
+            if (publication?.snapshot) {
+              vforkSnapshot = publication.snapshot;
+            } else {
+              try {
+                // The suspended parent retains its shared memory and file pins.
+                // Export before marking vfork pending, while the loader is idle.
+                vforkSnapshot = dynamic.runAtWorkerCheckpoint(() =>
+                  dynamic!.exportWorkerSnapshot(),
+                );
+              } catch (error) {
+                if (control(error)) throw error;
+                const errno = snapshot_error_errno(error);
+                return kernel_address === "i64" ? -BigInt(errno) : -errno;
+              }
+            }
+          } else {
+            vforkSnapshot = context.dynamic?.worker_snapshot;
           }
         }
         let copyContext: UserContext | null = null;

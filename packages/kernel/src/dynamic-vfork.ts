@@ -39,9 +39,9 @@ export function dynamic_vfork_allowed({
   dynamicOperationDepth: number;
   pending: boolean;
 }): boolean {
+  const dynamic = context?.dynamic;
   if (
-    !context?.dynamic ||
-    context.dynamic.vfork_child ||
+    !dynamic ||
     pending ||
     layout !== "callback-v1" ||
     (number !== 220 && number !== 220n) ||
@@ -55,14 +55,15 @@ export function dynamic_vfork_allowed({
   )
     return false;
 
-  if (dynamic_active_workers_count(context.dynamic.active_workers) !== 0) return false;
+  const activeCount = dynamic_active_workers_count(dynamic.active_workers);
+  if (activeCount === null || activeCount < 0) return false;
 
-  const state = dynamic_process_value(context.dynamic.process_state);
+  const state = dynamic_process_value(dynamic.process_state);
   if (loaderCreated) {
     if (state === DYNAMIC_LOADER_CLAIMED) {
       if (
-        context.dynamic.worker_membership !== undefined ||
-        context.dynamic.worker_publication !== undefined
+        dynamic.worker_membership !== undefined ||
+        dynamic.worker_publication !== undefined
       )
         return false;
     } else if (state !== DYNAMIC_THREADED_REPLAY) {
@@ -70,11 +71,17 @@ export function dynamic_vfork_allowed({
     }
   } else {
     if (
-      context.dynamic.worker_membership !== undefined ||
-      context.dynamic.worker_publication !== undefined
+      dynamic.worker_membership !== undefined ||
+      dynamic.worker_publication !== undefined
     )
       return false;
-    if (state !== 0 && state !== DYNAMIC_THREAD_SUCCESS) return false;
+    if (
+      state !== 0 &&
+      state !== DYNAMIC_THREAD_SUCCESS &&
+      state !== DYNAMIC_THREADED_REPLAY &&
+      state !== DYNAMIC_LOADER_CLAIMED
+    )
+      return false;
   }
 
   // args[1] is the callback's opaque argument, not a pointer format we own.
@@ -84,13 +91,16 @@ export function dynamic_vfork_allowed({
 /** A vfork replay shares its suspended parent's memory without joining a cohort. */
 export function dynamic_vfork_replay_allowed(context: UserContext | null | undefined): boolean {
   const dynamic = context?.dynamic;
-  const state = dynamic_process_value(dynamic?.process_state);
+  if (!dynamic) return false;
+  const state = dynamic_process_value(dynamic.process_state);
+  const activeCount = dynamic_active_workers_count(dynamic.active_workers);
   return (
-    dynamic?.vfork_child === true &&
+    dynamic.vfork_child === true &&
     dynamic.worker_snapshot !== undefined &&
     dynamic.worker_membership === undefined &&
     dynamic.worker_publication === undefined &&
-    dynamic_active_workers_count(dynamic.active_workers) === 0 &&
+    activeCount !== null &&
+    activeCount >= 0 &&
     (state === DYNAMIC_LOADER_CLAIMED || state === DYNAMIC_THREADED_REPLAY)
   );
 }
@@ -101,17 +111,18 @@ export function dynamic_vfork_context(
   pending: boolean,
   snapshot?: DylinkWorkerSnapshot,
 ): UserContext | null {
-  if (!pending || !context?.dynamic || context.dynamic.vfork_child) return context;
+  if (!pending || !context?.dynamic) return context;
   const {
     worker_membership: _membership,
     worker_publication: _publication,
     ...dynamic
   } = context.dynamic;
+  const resolvedSnapshot = snapshot ?? context.dynamic.worker_snapshot;
   return {
     ...context,
     dynamic: {
       ...dynamic,
-      ...(snapshot ? { worker_snapshot: snapshot } : {}),
+      ...(resolvedSnapshot ? { worker_snapshot: resolvedSnapshot } : {}),
       vfork_child: true,
     },
   };
