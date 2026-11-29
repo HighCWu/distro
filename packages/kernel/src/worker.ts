@@ -931,8 +931,9 @@ function user_imports({
         if (dynamicVfork) {
           if (dynamic) {
             const publication = dynamic.getWorkerPublicationState();
-            if (publication?.snapshot) {
-              vforkSnapshot = publication.snapshot;
+            const reusableSnapshot = publication?.snapshot ?? context.dynamic?.worker_snapshot;
+            if (reusableSnapshot) {
+              vforkSnapshot = reusableSnapshot;
             } else {
               try {
                 // The suspended parent retains its shared memory and file pins.
