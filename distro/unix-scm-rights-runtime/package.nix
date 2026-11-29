@@ -16,7 +16,7 @@ stdenv.mkDerivation (finalAttrs: {
   version = "1";
   dontUnpack = true;
   meta = {
-    description = "Linux/Wasm AF_UNIX SCM_RIGHTS, SO_PEERCRED, and SCM_CREDENTIALS check";
+    description = "Linux/Wasm AF_UNIX socketpair SCM_RIGHTS and SO_PEERCRED check";
     license = lib.licenses.mit;
   };
 
