@@ -10,6 +10,7 @@
 #include <sys/eventfd.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -21,14 +22,18 @@ static int fail_errno(const char *msg) {
   return 1;
 }
 
-static int run_child(const char *sock_s) {
+static int run_child(const char *sock_s, const char *ino_s, const char *dev_s) {
   int sock = (int)strtol(sock_s, NULL, 10);
+  unsigned long long exp_ino = strtoull(ino_s, NULL, 10);
+  unsigned long long exp_dev = strtoull(dev_s, NULL, 10);
   char rtag = 0;
   char cbuf[CMSG_SPACE(sizeof(int) * 2)];
   struct iovec iov;
   struct msghdr msg;
   struct cmsghdr *cmsg;
   int fds[2] = { -1, -1 };
+  struct stat st;
+  char pbuf[32];
   char *map;
   uint64_t one = 1;
 
@@ -54,22 +59,36 @@ static int run_child(const char *sock_s) {
   if (fds[0] < 0 || fds[1] < 0)
     return 12;
 
-  map = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, fds[0], 0);
-  if (map == MAP_FAILED)
+  if (fstat(fds[0], &st) != 0 ||
+      (unsigned long long)st.st_ino != exp_ino ||
+      (unsigned long long)st.st_dev != exp_dev)
     return 13;
 
-  if (memcmp(map, "PARENT_MEMFD_PATTERN", 20) != 0)
+  memset(pbuf, 0, sizeof(pbuf));
+  if (pread(fds[0], pbuf, 20, 0) != 20 ||
+      memcmp(pbuf, "PARENT_MEMFD_PATTERN", 20) != 0)
     return 14;
 
-  memcpy(map + 256, "CHILD_ACK_OK", 12);
-  if (munmap(map, 4096) != 0)
-    return 15;
+  /* Optional MAP_SHARED probe: succeeds on MMU hosts, EINVAL/ENODEV on nommu. */
+  map = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, fds[0], 0);
+  if (map != MAP_FAILED) {
+    if (memcmp(map, "PARENT_MEMFD_PATTERN", 20) != 0)
+      return 15;
+    memcpy(map + 256, "CHILD_ACK_OK", 12);
+    if (munmap(map, 4096) != 0)
+      return 16;
+  } else if (errno != EINVAL && errno != ENODEV) {
+    return 17;
+  }
+
+  if (pwrite(fds[0], "CHILD_ACK_OK", 12, 256) != 12)
+    return 18;
 
   if (write(fds[1], &one, sizeof(one)) != (ssize_t)sizeof(one))
-    return 16;
+    return 19;
 
   if (close(fds[0]) != 0 || close(fds[1]) != 0 || close(sock) != 0)
-    return 17;
+    return 20;
   return 0;
 }
 
@@ -77,8 +96,9 @@ int main(int argc, char **argv) {
   const char *exe = (argc > 0 && argv[0]) ? argv[0] :
                     "/bin/memfd-unix-scm-rights-epoll-runtime";
   int mfd, efd, epfd, sv[2], rc, st = 0;
+  struct stat mfd_st;
   char *map;
-  char sock_s[16];
+  char sock_s[16], ino_s[32], dev_s[32];
   pid_t pid = -1;
   char tag = 'G';
   char cbuf[CMSG_SPACE(sizeof(int) * 2)];
@@ -88,21 +108,25 @@ int main(int argc, char **argv) {
   int send_fds[2];
   struct epoll_event ev, out_ev;
   uint64_t val = 0;
+  char ack_buf[16];
 
-  if (argc >= 3 && strcmp(argv[1], "--child") == 0)
-    return run_child(argv[2]);
+  if (argc >= 5 && strcmp(argv[1], "--child") == 0)
+    return run_child(argv[2], argv[3], argv[4]);
 
   mfd = memfd_create("shm-scm-epoll", MFD_CLOEXEC);
   if (mfd < 0)
     return fail_errno("memfd_create");
   if (ftruncate(mfd, 4096) != 0)
     return fail_errno("ftruncate(memfd)");
+  if (pwrite(mfd, "PARENT_MEMFD_PATTERN", 20, 0) != 20)
+    return fail_errno("pwrite(memfd)");
+  if (fstat(mfd, &mfd_st) != 0)
+    return fail_errno("fstat(memfd)");
 
+  /* Optional MAP_SHARED probe on parent side as well. */
   map = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, mfd, 0);
-  if (map == MAP_FAILED)
+  if (map == MAP_FAILED && errno != EINVAL && errno != ENODEV)
     return fail_errno("mmap(memfd)");
-  memset(map, 0, 4096);
-  memcpy(map, "PARENT_MEMFD_PATTERN", 20);
 
   efd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
   if (efd < 0)
@@ -114,8 +138,11 @@ int main(int argc, char **argv) {
     return fail_errno("fcntl(sv[0], FD_CLOEXEC)");
 
   snprintf(sock_s, sizeof(sock_s), "%d", sv[1]);
+  snprintf(ino_s, sizeof(ino_s), "%llu", (unsigned long long)mfd_st.st_ino);
+  snprintf(dev_s, sizeof(dev_s), "%llu", (unsigned long long)mfd_st.st_dev);
   {
-    char *child_argv[] = { (char *)exe, (char *)"--child", sock_s, NULL };
+    char *child_argv[] = { (char *)exe, (char *)"--child", sock_s, ino_s,
+                           dev_s, NULL };
     rc = posix_spawn(&pid, exe, NULL, NULL, child_argv, environ);
     if (rc != 0) {
       errno = rc;
@@ -167,9 +194,20 @@ int main(int argc, char **argv) {
     return 1;
   }
 
-  if (memcmp(map + 256, "CHILD_ACK_OK", 12) != 0) {
-    fprintf(stderr, "FAIL: child ack missing in memfd\n");
+  memset(ack_buf, 0, sizeof(ack_buf));
+  if (pread(mfd, ack_buf, 12, 256) != 12 ||
+      memcmp(ack_buf, "CHILD_ACK_OK", 12) != 0) {
+    fprintf(stderr, "FAIL: child ack missing in memfd pread\n");
     return 1;
+  }
+
+  if (map != MAP_FAILED) {
+    if (memcmp(map + 256, "CHILD_ACK_OK", 12) != 0) {
+      fprintf(stderr, "FAIL: child ack missing in memfd mmap\n");
+      return 1;
+    }
+    if (munmap(map, 4096) != 0)
+      return fail_errno("munmap");
   }
 
   while (waitpid(pid, &st, 0) == -1 && errno == EINTR)
@@ -179,8 +217,6 @@ int main(int argc, char **argv) {
     return 1;
   }
 
-  if (munmap(map, 4096) != 0)
-    return fail_errno("munmap");
   if (close(epfd) != 0 || close(efd) != 0 || close(mfd) != 0 ||
       close(sv[0]) != 0 || close(sv[1]) != 0)
     return fail_errno("close");
