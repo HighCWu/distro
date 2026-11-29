@@ -92,15 +92,15 @@ for (const address of ["i32", "i64"] as const) {
     assert.equal(candidate({ loaderCreated: true }), false);
     assert.equal(candidate({ pending: true }), false);
     assert.equal(candidate({ context: null }), false);
-    assert.equal(candidate({ context: context(address, true) }), false);
+    assert.equal(candidate({ context: context(address, true) }), true);
     assert.equal(candidate({ context: { ...context(address), dynamic: undefined } }), false);
   });
 
-  test(`${address}: settled loaded vfork requires the single-threaded loader claim or retired thread cohort`, () => {
+  test(`${address}: settled loaded and secondary pthread vfork admit active workers and replay states`, () => {
     const loaded = context(address);
     Atomics.store(new Int32Array(loaded.dynamic!.process_state!), 0, DYNAMIC_LOADER_CLAIMED);
     assert.equal(candidate({ context: loaded, loaderCreated: true }), true);
-    assert.equal(candidate({ context: loaded, loaderCreated: false }), false);
+    assert.equal(candidate({ context: loaded, loaderCreated: false }), true);
     for (const value of [0, 1, DYNAMIC_REPLAY_READY, DYNAMIC_THREAD_SUCCESS]) {
       Atomics.store(new Int32Array(loaded.dynamic!.process_state!), 0, value);
       assert.equal(candidate({ context: loaded, loaderCreated: true }), false);
@@ -118,7 +118,7 @@ for (const address of ["i32", "i64"] as const) {
     assert.equal(candidate({ context: loaded, loaderCreated: true }), false);
   });
 
-  test(`${address}: allows vfork after dynamic threads retire, and rejects while any worker is active`, () => {
+  test(`${address}: allows vfork while dynamic workers are active and on secondary pthreads`, () => {
     const threaded = context(address);
     Atomics.store(
       new Int32Array(threaded.dynamic!.process_state!),
@@ -133,15 +133,14 @@ for (const address of ["i32", "i64"] as const) {
     // All child workers retired (active_workers === 0): loaded vfork is allowed.
     assert.equal(dynamic_active_workers_count(threaded.dynamic!.active_workers), 0);
     assert.equal(candidate({ context: threaded, loaderCreated: true }), true);
-    // Non-loaded vfork does not accept DYNAMIC_REPLAY_READY.
+    // Cohort membership/publication present still requires loaderCreated unless stripped.
     assert.equal(candidate({ context: threaded, loaderCreated: false }), false);
 
-    // While a background worker is active, vfork must be rejected.
+    // While background workers are active, vfork is still allowed.
     assert.equal(increment_dynamic_active_workers(threaded.dynamic!.active_workers), true);
     assert.equal(dynamic_active_workers_count(threaded.dynamic!.active_workers), 1);
-    assert.equal(candidate({ context: threaded, loaderCreated: true }), false);
+    assert.equal(candidate({ context: threaded, loaderCreated: true }), true);
 
-    // Once the active worker retires, vfork is allowed again.
     assert.equal(decrement_dynamic_active_workers(threaded.dynamic!.active_workers), true);
     assert.equal(decrement_dynamic_active_workers(threaded.dynamic!.active_workers), false);
     assert.equal(dynamic_active_workers_count(threaded.dynamic!.active_workers), 0);
@@ -154,16 +153,28 @@ for (const address of ["i32", "i64"] as const) {
     };
     assert.equal(candidate({ context: withoutActive, loaderCreated: true }), false);
 
-    // Non-loaded dynamic main after all pthreads retired (DYNAMIC_THREAD_SUCCESS only).
-    const unloadedThreaded = context(address);
+    // Secondary pthread or vfork_child without cohort handles (loaderCreated: false)
+    // is admitted with active_workers > 0 and DYNAMIC_THREADED_REPLAY / DYNAMIC_LOADER_CLAIMED.
+    const secondary = context(address);
     Atomics.store(
-      new Int32Array(unloadedThreaded.dynamic!.process_state!),
+      new Int32Array(secondary.dynamic!.process_state!),
+      0,
+      DYNAMIC_THREAD_SUCCESS | DYNAMIC_REPLAY_READY,
+    );
+    increment_dynamic_active_workers(secondary.dynamic!.active_workers);
+    assert.equal(candidate({ context: secondary, loaderCreated: false }), true);
+    Atomics.store(
+      new Int32Array(secondary.dynamic!.process_state!),
       0,
       DYNAMIC_THREAD_SUCCESS,
     );
-    assert.equal(candidate({ context: unloadedThreaded, loaderCreated: false }), true);
-    increment_dynamic_active_workers(unloadedThreaded.dynamic!.active_workers);
-    assert.equal(candidate({ context: unloadedThreaded, loaderCreated: false }), false);
+    assert.equal(candidate({ context: secondary, loaderCreated: false }), true);
+    Atomics.store(
+      new Int32Array(secondary.dynamic!.process_state!),
+      0,
+      DYNAMIC_LOADER_CLAIMED,
+    );
+    assert.equal(candidate({ context: secondary, loaderCreated: false }), true);
   });
 }
 
@@ -266,7 +277,15 @@ test("vfork replay snapshot is child-only, requires no cohort and clears on fail
     assert.equal(dynamic_vfork_replay_allowed(vforkChild), true);
 
     increment_dynamic_active_workers(vforkChild.dynamic?.active_workers);
-    assert.equal(dynamic_vfork_replay_allowed(vforkChild), false);
+    assert.equal(dynamic_vfork_replay_allowed(vforkChild), true);
+
+    // Nested vfork from a vfork_child reuses its worker_snapshot when omitted.
+    const nestedState = new DynamicVforkState();
+    const grandchild = nestedState.run(() => nestedState.context(vforkChild)!);
+    assert.equal(grandchild.dynamic?.vfork_child, true);
+    assert.equal(grandchild.dynamic?.worker_snapshot, snapshot);
+    assert.equal(dynamic_vfork_replay_allowed(grandchild), true);
+
     decrement_dynamic_active_workers(vforkChild.dynamic?.active_workers);
     assert.equal(dynamic_vfork_replay_allowed(vforkChild), true);
   }, snapshot);
