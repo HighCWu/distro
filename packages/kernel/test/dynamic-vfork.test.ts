@@ -279,7 +279,22 @@ test("vfork replay snapshot is child-only, requires no cohort and clears on fail
     increment_dynamic_active_workers(vforkChild.dynamic?.active_workers);
     assert.equal(dynamic_vfork_replay_allowed(vforkChild), true);
 
-    // Nested vfork from a vfork_child reuses its worker_snapshot when omitted.
+    // Nested vfork from a vfork_child reuses its worker_snapshot when omitted,
+    // including when the vfork_child replay loader is created (loaderCreated: true).
+    assert.equal(
+      dynamic_vfork_allowed({
+        context: vforkChild,
+        loaderCreated: true,
+        layout: "callback-v1",
+        number: 220n,
+        args: [0x1234n, 0n, 0x4111n, 0n, 0n, 0n],
+        signalDepth: 0,
+        callEntryIsStart: true,
+        dynamicOperationDepth: 0,
+        pending: false,
+      }),
+      true,
+    );
     const nestedState = new DynamicVforkState();
     const grandchild = nestedState.run(() => nestedState.context(vforkChild)!);
     assert.equal(grandchild.dynamic?.vfork_child, true);
