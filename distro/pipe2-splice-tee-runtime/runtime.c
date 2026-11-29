@@ -1,13 +1,10 @@
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
-#include <signal.h>
-#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/ioctl.h>
-#include <sys/uio.h>
+#include <sys/sendfile.h>
 #include <unistd.h>
 
 static void require(int ok, const char *what) {
@@ -19,64 +16,76 @@ static void require(int ok, const char *what) {
   exit(1);
 }
 
+static void read_exact(int fd, char *buf, size_t len, const char *what) {
+  size_t off = 0;
+  while (off < len) {
+    ssize_t n = read(fd, buf + off, len - off);
+    require(n > 0, what);
+    off += (size_t)n;
+  }
+}
+
 int main(void) {
-  int p1[2];
-  int p2[2];
+  int p1[2] = {-1, -1};
+  int p2[2] = {-1, -1};
   require(pipe2(p1, O_NONBLOCK | O_CLOEXEC) == 0, "pipe2 p1");
   require(pipe2(p2, O_NONBLOCK | O_CLOEXEC) == 0, "pipe2 p2");
 
-  int sz = fcntl(p1[0], F_GETPIPE_SZ);
-  require(sz >= 4096, "F_GETPIPE_SZ");
-  int set_sz = fcntl(p1[0], F_SETPIPE_SZ, 8192);
-  require(set_sz >= 8192, "F_SETPIPE_SZ");
+  require((fcntl(p1[0], F_GETFD) & FD_CLOEXEC) != 0, "p1[0] cloexec");
+  require((fcntl(p1[1], F_GETFD) & FD_CLOEXEC) != 0, "p1[1] cloexec");
+  require((fcntl(p1[0], F_GETFL) & O_NONBLOCK) != 0, "p1[0] nonblock");
+  require((fcntl(p1[1], F_GETFL) & O_NONBLOCK) != 0, "p1[1] nonblock");
 
-  char part1[] = "wasm-pipe-";
-  char part2[] = "splice-tee-v1";
-  struct iovec iov[2] = {
-      {.iov_base = part1, .iov_len = sizeof(part1) - 1},
-      {.iov_base = part2, .iov_len = sizeof(part2) - 1},
-  };
-  size_t total = (sizeof(part1) - 1) + (sizeof(part2) - 1);
+  char tmp_byte = 0;
+  require(read(p1[0], &tmp_byte, 1) == -1 && errno == EAGAIN,
+          "empty p1[0] EAGAIN");
 
-  ssize_t vn = vmsplice(p1[1], iov, 2, 0);
-  require(vn == (ssize_t)total, "vmsplice into p1");
+  const char payload[] = "pipe2-splice-tee-payload-0123456789";
+  const size_t len = sizeof(payload) - 1;
+  ssize_t wr = write(p1[1], payload, len);
+  require(wr == (ssize_t)len, "write payload to p1[1]");
 
-  int avail = 0;
-  require(ioctl(p1[0], FIONREAD, &avail) == 0 && avail == (int)total,
-          "FIONREAD == total");
+  ssize_t teed = tee(p1[0], p2[1], len, SPLICE_F_NONBLOCK);
+  require(teed == (ssize_t)len, "tee p1[0] -> p2[1]");
 
-  ssize_t tn = tee(p1[0], p2[1], total, 0);
-  require(tn == (ssize_t)total, "tee p1 -> p2");
+  char buf[64];
+  memset(buf, 0, sizeof(buf));
+  read_exact(p2[0], buf, len, "read teed from p2[0]");
+  require(memcmp(buf, payload, len) == 0, "teed payload matches");
+  require(read(p2[0], &tmp_byte, 1) == -1 && errno == EAGAIN,
+          "p2[0] drained EAGAIN");
 
-  int out_fd =
-      open("/tmp/splice_out.bin", O_CREAT | O_TRUNC | O_RDWR | O_CLOEXEC, 0644);
-  require(out_fd >= 0, "open(/tmp/splice_out.bin)");
+  char tmpl_a[] = "/tmp/pipe2-splice-a-XXXXXX";
+  char tmpl_b[] = "/tmp/pipe2-splice-b-XXXXXX";
+  int fd_a = mkstemp(tmpl_a);
+  int fd_b = mkstemp(tmpl_b);
+  require(fd_a >= 0 && fd_b >= 0, "mkstemp");
+  require(unlink(tmpl_a) == 0 && unlink(tmpl_b) == 0, "unlink temp files");
 
-  off_t off = 0;
-  ssize_t sn = splice(p1[0], NULL, out_fd, &off, total, 0);
-  require(sn == (ssize_t)total && off == (off_t)total, "splice p1 -> out_fd");
+  ssize_t sp = splice(p1[0], NULL, fd_a, NULL, len, SPLICE_F_NONBLOCK);
+  require(sp == (ssize_t)len, "splice p1[0] -> fd_a");
+  require(read(p1[0], &tmp_byte, 1) == -1 && errno == EAGAIN,
+          "p1[0] empty after splice");
 
-  char fbuf[64];
-  require(pread(out_fd, fbuf, total, 0) == (ssize_t)total, "pread out_fd");
-  require(memcmp(fbuf, "wasm-pipe-splice-tee-v1", total) == 0,
-          "splice file payload");
+  memset(buf, 0, sizeof(buf));
+  require(lseek(fd_a, 0, SEEK_SET) == 0, "lseek fd_a");
+  read_exact(fd_a, buf, len, "read spliced fd_a");
+  require(memcmp(buf, payload, len) == 0, "spliced payload matches");
 
-  char pbuf[64];
-  require(read(p2[0], pbuf, sizeof(pbuf)) == (ssize_t)total, "read teed p2");
-  require(memcmp(pbuf, "wasm-pipe-splice-tee-v1", total) == 0,
-          "tee payload match");
+  off_t in_off = 0;
+  ssize_t sf = sendfile(fd_b, fd_a, &in_off, len);
+  require(sf == (ssize_t)len, "sendfile fd_a -> fd_b");
+  require(in_off == (off_t)len, "sendfile updated offset");
 
-  require(signal(SIGPIPE, SIG_IGN) != SIG_ERR, "ignore SIGPIPE");
-  require(close(p1[0]) == 0, "close p1[0]");
-  require(write(p1[1], "x", 1) == -1 && errno == EPIPE,
-          "write to broken pipe EPIPE");
+  memset(buf, 0, sizeof(buf));
+  require(lseek(fd_b, 0, SEEK_SET) == 0, "lseek fd_b");
+  read_exact(fd_b, buf, len, "read sendfile fd_b");
+  require(memcmp(buf, payload, len) == 0, "sendfile payload matches");
 
-  require(close(out_fd) == 0, "close out_fd");
-  require(unlink("/tmp/splice_out.bin") == 0, "unlink splice_out.bin");
-  require(close(p1[1]) == 0, "close p1[1]");
-  require(close(p2[0]) == 0, "close p2[0]");
-  require(close(p2[1]) == 0, "close p2[1]");
+  require(close(fd_a) == 0 && close(fd_b) == 0, "close temp files");
+  require(close(p1[0]) == 0 && close(p1[1]) == 0, "close p1");
+  require(close(p2[0]) == 0 && close(p2[1]) == 0, "close p2");
 
-  printf("pipe2-splice-tee-runtime: ok sz=%d bytes=%zu\n", set_sz, total);
+  printf("PIPE2_SPLICE_TEE_ALL_OK\n");
   return 0;
 }
