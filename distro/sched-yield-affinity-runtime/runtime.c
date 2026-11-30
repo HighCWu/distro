@@ -1,0 +1,57 @@
+/* SPDX-License-Identifier: MIT */
+#define _GNU_SOURCE
+
+#include <errno.h>
+#include <sched.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+
+static void check_cond(int cond, const char *msg) {
+    if (!cond) {
+        fprintf(stderr, "assertion failed: %s (errno=%d)\n", msg, errno);
+        exit(1);
+    }
+}
+
+int main(void) {
+    check_cond(sched_yield() == 0, "initial sched_yield");
+
+    cpu_set_t orig;
+    CPU_ZERO(&orig);
+    check_cond(sched_getaffinity(0, sizeof(orig), &orig) == 0, "sched_getaffinity orig");
+    int count = CPU_COUNT(&orig);
+    check_cond(count >= 1, "orig CPU_COUNT >= 1");
+
+    int first_cpu = -1;
+    for (int i = 0; i < CPU_SETSIZE; i++) {
+        if (CPU_ISSET(i, &orig)) {
+            first_cpu = i;
+            break;
+        }
+    }
+    check_cond(first_cpu >= 0, "found first active CPU");
+
+    cpu_set_t single;
+    CPU_ZERO(&single);
+    CPU_SET(first_cpu, &single);
+    check_cond(sched_setaffinity(0, sizeof(single), &single) == 0, "sched_setaffinity single");
+
+    cpu_set_t verify;
+    CPU_ZERO(&verify);
+    check_cond(sched_getaffinity(0, sizeof(verify), &verify) == 0, "sched_getaffinity single");
+    check_cond(CPU_EQUAL(&single, &verify), "single CPU mask round-trip");
+    check_cond(sched_yield() == 0, "sched_yield after setaffinity");
+
+    check_cond(sched_setaffinity(0, sizeof(orig), &orig) == 0, "sched_setaffinity restore");
+    CPU_ZERO(&verify);
+    check_cond(sched_getaffinity(0, sizeof(verify), &verify) == 0, "sched_getaffinity restore");
+    check_cond(CPU_EQUAL(&orig, &verify), "orig CPU mask restored");
+
+    errno = 0;
+    check_cond(sched_getaffinity(0, 0, &verify) == -1 && errno == EINVAL,
+               "zero cpusetsize returns EINVAL");
+
+    printf("SCHED_YIELD_AFFINITY_ALL_OK\n");
+    return 0;
+}
