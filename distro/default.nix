@@ -4201,6 +4201,27 @@ lib.makeScope (scope: lib.callPackageWith ({ inherit lib pkgs; } // scope)) (
       vm-test = vmTestWasm64;
       extraChecks = { };
     };
+    memfd-seal-truncate-runtime = callPackage ./memfd-seal-truncate-runtime/package.nix {
+      extraChecks.both =
+        pkgs.runCommand "memfd-seal-truncate-runtime-check-both"
+          {
+            passthru.ci.heavy = true;
+          }
+          ''
+            test -e ${self.memfd-seal-truncate-runtime.checks.runtime}
+            test -e ${self.memfd-seal-truncate-runtime-wasm64.checks.runtime}
+            touch $out
+          '';
+    };
+    memfd-seal-truncate-runtime-wasm64 = self.memfd-seal-truncate-runtime.override {
+      stdenv = self.stdenv-wasm64;
+      platform = self.platform-wasm64;
+      musl = self.musl-wasm64;
+      llvm-runtimes = self.llvm-runtimes-wasm64;
+      busybox = self.busybox-wasm64;
+      vm-test = vmTestWasm64;
+      extraChecks = { };
+    };
     signalfd-epoll-edge-runtime = callPackage ./signalfd-epoll-edge-runtime/package.nix {
       extraChecks.both =
         pkgs.runCommand "signalfd-epoll-edge-runtime-check-both"
