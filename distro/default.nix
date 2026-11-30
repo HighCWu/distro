@@ -4180,6 +4180,27 @@ lib.makeScope (scope: lib.callPackageWith ({ inherit lib pkgs; } // scope)) (
       vm-test = vmTestWasm64;
       extraChecks = { };
     };
+    futex-robust-list-runtime = callPackage ./futex-robust-list-runtime/package.nix {
+      extraChecks.both =
+        pkgs.runCommand "futex-robust-list-runtime-check-both"
+          {
+            passthru.ci.heavy = true;
+          }
+          ''
+            test -e ${self.futex-robust-list-runtime.checks.runtime}
+            test -e ${self.futex-robust-list-runtime-wasm64.checks.runtime}
+            touch $out
+          '';
+    };
+    futex-robust-list-runtime-wasm64 = self.futex-robust-list-runtime.override {
+      stdenv = self.stdenv-wasm64;
+      platform = self.platform-wasm64;
+      musl = self.musl-wasm64;
+      llvm-runtimes = self.llvm-runtimes-wasm64;
+      busybox = self.busybox-wasm64;
+      vm-test = vmTestWasm64;
+      extraChecks = { };
+    };
     signalfd-epoll-edge-runtime = callPackage ./signalfd-epoll-edge-runtime/package.nix {
       extraChecks.both =
         pkgs.runCommand "signalfd-epoll-edge-runtime-check-both"
