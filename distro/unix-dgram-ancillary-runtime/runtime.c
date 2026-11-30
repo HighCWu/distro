@@ -4,7 +4,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/socket.h>
+#include <sys/un.h>
 #include <unistd.h>
 
 static void require(int ok, const char *what) {
@@ -127,6 +129,23 @@ static void test_dgram_ancillary(void) {
   require(sendmsg(sv[0], &smsg, 0) == total, "dgram sendmsg SCM_RIGHTS");
   require(close(src_fd) == 0, "close original src_fd");
 
+  struct sockaddr_un sname;
+  socklen_t slen = sizeof(sname);
+  memset(&sname, 0, sizeof(sname));
+  require(getsockname(sv[0], (struct sockaddr *)&sname, &slen) == 0 &&
+              sname.sun_family == AF_UNIX,
+          "dgram getsockname AF_UNIX");
+  struct sockaddr_un pname;
+  socklen_t plen = sizeof(pname);
+  memset(&pname, 0, sizeof(pname));
+  require(getpeername(sv[1], (struct sockaddr *)&pname, &plen) == 0 &&
+              pname.sun_family == AF_UNIX,
+          "dgram getpeername AF_UNIX");
+
+  int avail = -1;
+  require(ioctl(sv[1], FIONREAD, &avail) == 0 && avail == (int)total,
+          "dgram FIONREAD matches pending datagram");
+
   char p1[16];
   char p2[16];
   struct iovec piov[2] = {
@@ -180,6 +199,15 @@ static void test_dgram_ancillary(void) {
           "recv_fd payload matches");
 
   require(close(recv_fd) == 0, "close recv_fd");
+
+  avail = -1;
+  require(ioctl(sv[1], FIONREAD, &avail) == 0 && avail == 0,
+          "dgram FIONREAD == 0 after drain");
+  require(shutdown(sv[0], SHUT_WR) == 0, "dgram shutdown SHUT_WR");
+  char post_shut = 'x';
+  require(send(sv[0], &post_shut, 1, MSG_NOSIGNAL) == -1 && errno == EPIPE,
+          "dgram send after SHUT_WR returns EPIPE");
+
   require(close(sv[0]) == 0 && close(sv[1]) == 0, "close dgram socketpair");
 }
 
