@@ -4306,6 +4306,27 @@ lib.makeScope (scope: lib.callPackageWith ({ inherit lib pkgs; } // scope)) (
       vm-test = vmTestWasm64;
       extraChecks = { };
     };
+    pipe2-nonblock-eagain-runtime = callPackage ./pipe2-nonblock-eagain-runtime/package.nix {
+      extraChecks.both =
+        pkgs.runCommand "pipe2-nonblock-eagain-runtime-check-both"
+          {
+            passthru.ci.heavy = true;
+          }
+          ''
+            test -e ${self.pipe2-nonblock-eagain-runtime.checks.runtime}
+            test -e ${self.pipe2-nonblock-eagain-runtime-wasm64.checks.runtime}
+            touch $out
+          '';
+    };
+    pipe2-nonblock-eagain-runtime-wasm64 = self.pipe2-nonblock-eagain-runtime.override {
+      stdenv = self.stdenv-wasm64;
+      platform = self.platform-wasm64;
+      musl = self.musl-wasm64;
+      llvm-runtimes = self.llvm-runtimes-wasm64;
+      busybox = self.busybox-wasm64;
+      vm-test = vmTestWasm64;
+      extraChecks = { };
+    };
     signalfd-epoll-edge-runtime = callPackage ./signalfd-epoll-edge-runtime/package.nix {
       extraChecks.both =
         pkgs.runCommand "signalfd-epoll-edge-runtime-check-both"
