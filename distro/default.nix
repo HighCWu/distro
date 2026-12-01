@@ -5233,6 +5233,26 @@ lib.makeScope (scope: lib.callPackageWith ({ inherit lib pkgs; } // scope)) (
       vm-test = vmTestWasm64;
       busybox = self.busybox-wasm64;
     };
+    sysconf-fpathconf-runtime = callPackage ./sysconf-fpathconf-runtime/package.nix {
+      extraChecks.both =
+        pkgs.runCommand "sysconf-fpathconf-runtime-both-widths"
+          {
+            passthru.ci.heavy = true;
+          }
+          ''
+            test -e ${self.sysconf-fpathconf-runtime.checks.runtime}
+            test -e ${self.sysconf-fpathconf-runtime-wasm64.checks.runtime}
+            touch $out
+          '';
+    };
+    sysconf-fpathconf-runtime-wasm64 = callPackage ./sysconf-fpathconf-runtime/package.nix {
+      stdenv = self.stdenv-wasm64;
+      platform = self.platform-wasm64;
+      musl = self.musl-wasm64;
+      llvm-runtimes = self.llvm-runtimes-wasm64;
+      vm-test = vmTestWasm64;
+      busybox = self.busybox-wasm64;
+    };
 
     # Early platform tests boot without the guest agent so a broken SDK cannot
     # hide whether the kernel and libc reached userspace correctly.
