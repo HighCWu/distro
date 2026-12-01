@@ -74,6 +74,19 @@ int main(void) {
     errno = 0;
     check_cond(truncate("/nonexistent_trunc_path", 10) == -1 && errno == ENOENT,
                "truncate nonexistent returns ENOENT");
+    errno = 0;
+    check_cond(truncate("/tmp", 0) == -1 && errno == EISDIR, "truncate /tmp returns EISDIR");
+
+    int rw_fd = open(path, O_RDWR);
+    check_cond(rw_fd >= 0, "open O_RDWR for EINVAL");
+    errno = 0;
+    check_cond(ftruncate(rw_fd, -1) == -1 && errno == EINVAL,
+               "ftruncate negative len returns EINVAL");
+    close(rw_fd);
+
+    errno = 0;
+    check_cond(truncate(path, -1) == -1 && errno == EINVAL,
+               "truncate negative len returns EINVAL");
 
     check_cond(unlink(path) == 0, "unlink");
     printf("TRUNCATE_FTRUNCATE_ALL_OK\n");
