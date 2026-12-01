@@ -4985,6 +4985,26 @@ lib.makeScope (scope: lib.callPackageWith ({ inherit lib pkgs; } // scope)) (
             touch $out
           '';
     };
+    preadv-pwritev-runtime = callPackage ./preadv-pwritev-runtime/package.nix {
+      extraChecks.both =
+        pkgs.runCommand "preadv-pwritev-runtime-both-widths"
+          {
+            passthru.ci.heavy = true;
+          }
+          ''
+            test -e ${self.preadv-pwritev-runtime.checks.runtime}
+            test -e ${self.preadv-pwritev-runtime-wasm64.checks.runtime}
+            touch $out
+          '';
+    };
+    preadv-pwritev-runtime-wasm64 = callPackage ./preadv-pwritev-runtime/package.nix {
+      stdenv = self.stdenv-wasm64;
+      platform = self.platform-wasm64;
+      musl = self.musl-wasm64;
+      llvm-runtimes = self.llvm-runtimes-wasm64;
+      vm-test = vmTestWasm64;
+      busybox = self.busybox-wasm64;
+    };
     truncate-ftruncate-runtime-wasm64 = callPackage ./truncate-ftruncate-runtime/package.nix {
       stdenv = self.stdenv-wasm64;
       platform = self.platform-wasm64;
