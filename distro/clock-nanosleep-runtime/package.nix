@@ -16,7 +16,7 @@ stdenv.mkDerivation (finalAttrs: {
   version = "1";
   dontUnpack = true;
   meta = {
-    description = "Linux/Wasm clock_gettime and clock_nanosleep TIMER_ABSTIME/EINVAL check";
+    description = "Linux/Wasm clock_gettime and clock_nanosleep monotonic check";
     license = lib.licenses.mit;
   };
 

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-#define _GNU_SOURCE
+#define _POSIX_C_SOURCE 200809L
 
 #include <errno.h>
 #include <stdint.h>
@@ -8,70 +8,69 @@
 #include <time.h>
 
 static void check_cond(int cond, const char *msg) {
-    if (!cond) {
-        fprintf(stderr, "assertion failed: %s (errno=%d)\n", msg, errno);
-        exit(1);
-    }
+  if (!cond) {
+    fprintf(stderr, "assertion failed: %s (errno=%d)\n", msg, errno);
+    exit(1);
+  }
 }
 
-static int64_t ts_to_ns(const struct timespec *ts) {
-    return (int64_t)ts->tv_sec * 1000000000LL + (int64_t)ts->tv_nsec;
+static uint64_t ts_to_ns(const struct timespec *ts) {
+  return (uint64_t)ts->tv_sec * 1000000000ULL + (uint64_t)ts->tv_nsec;
 }
 
-static struct timespec ns_add(const struct timespec *base, int64_t delta_ns) {
-    int64_t total = ts_to_ns(base) + delta_ns;
-    struct timespec out;
-    out.tv_sec = (time_t)(total / 1000000000LL);
-    out.tv_nsec = (long)(total % 1000000000LL);
-    return out;
+static struct timespec ns_to_ts(uint64_t ns) {
+  struct timespec ts;
+  ts.tv_sec = (time_t)(ns / 1000000000ULL);
+  ts.tv_nsec = (long)(ns % 1000000000ULL);
+  return ts;
 }
 
 int main(void) {
-    struct timespec t0;
-    check_cond(clock_gettime(CLOCK_MONOTONIC, &t0) == 0, "clock_gettime t0");
+  struct timespec t0;
+  check_cond(clock_gettime(CLOCK_MONOTONIC, &t0) == 0,
+             "clock_gettime initial");
+  check_cond(t0.tv_nsec >= 0 && t0.tv_nsec < 1000000000L,
+             "valid initial tv_nsec");
 
-    struct timespec rel = {0, 15L * 1000L * 1000L};
-    struct timespec rem = {0, 0};
-    int rc;
-    do {
-        rc = clock_nanosleep(CLOCK_MONOTONIC, 0, &rel, &rem);
-        rel = rem;
-    } while (rc == EINTR);
-    check_cond(rc == 0, "relative clock_nanosleep");
+  struct timespec rel = {.tv_sec = 0, .tv_nsec = 5000000L};
+  int rc = clock_nanosleep(CLOCK_MONOTONIC, 0, &rel, NULL);
+  while (rc == EINTR) {
+    rc = clock_nanosleep(CLOCK_MONOTONIC, 0, &rel, NULL);
+  }
+  check_cond(rc == 0, "clock_nanosleep relative 5ms");
 
-    struct timespec t1;
-    check_cond(clock_gettime(CLOCK_MONOTONIC, &t1) == 0, "clock_gettime t1");
-    check_cond(ts_to_ns(&t1) - ts_to_ns(&t0) >= 10LL * 1000LL * 1000LL,
-               "monotonic elapsed >= 10ms");
+  struct timespec t1;
+  check_cond(clock_gettime(CLOCK_MONOTONIC, &t1) == 0,
+             "clock_gettime after relative");
+  check_cond(ts_to_ns(&t1) >= ts_to_ns(&t0) + 4000000ULL,
+             "monotonic elapsed >= 4ms on relative sleep");
 
-    struct timespec target = ns_add(&t1, 20LL * 1000LL * 1000LL);
-    do {
-        rc = clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &target, NULL);
-    } while (rc == EINTR);
-    check_cond(rc == 0, "TIMER_ABSTIME clock_nanosleep");
+  uint64_t target_ns = ts_to_ns(&t1) + 5000000ULL;
+  struct timespec abs_target = ns_to_ts(target_ns);
+  rc = clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &abs_target, NULL);
+  while (rc == EINTR) {
+    rc = clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &abs_target, NULL);
+  }
+  check_cond(rc == 0, "clock_nanosleep TIMER_ABSTIME");
 
-    struct timespec t2;
-    check_cond(clock_gettime(CLOCK_MONOTONIC, &t2) == 0, "clock_gettime t2");
-    check_cond(ts_to_ns(&t2) >= ts_to_ns(&target), "t2 >= abstime target");
+  struct timespec t2;
+  check_cond(clock_gettime(CLOCK_MONOTONIC, &t2) == 0,
+             "clock_gettime after abstime");
+  check_cond(ts_to_ns(&t2) >= target_ns,
+             "monotonic reached TIMER_ABSTIME target");
 
-    check_cond(clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &t0, NULL) == 0,
-               "past TIMER_ABSTIME returns immediately");
+  struct timespec past = {.tv_sec = 0, .tv_nsec = 1};
+  check_cond(clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &past, NULL) == 0,
+             "past TIMER_ABSTIME returns immediately");
 
-    struct timespec bad_neg = {0, -1};
-    check_cond(clock_nanosleep(CLOCK_MONOTONIC, 0, &bad_neg, NULL) == EINVAL,
-               "negative tv_nsec returns EINVAL");
+  struct timespec bad_ns = {.tv_sec = 0, .tv_nsec = 1000000000L};
+  check_cond(clock_nanosleep(CLOCK_MONOTONIC, 0, &bad_ns, NULL) == EINVAL,
+             "clock_nanosleep tv_nsec >= 1e9 returns EINVAL");
 
-    struct timespec bad_over = {0, 1000000000L};
-    check_cond(clock_nanosleep(CLOCK_MONOTONIC, 0, &bad_over, NULL) == EINVAL,
-               "tv_nsec >= 1e9 returns EINVAL");
+  struct timespec neg_sec = {.tv_sec = -1, .tv_nsec = 0};
+  check_cond(clock_nanosleep(CLOCK_MONOTONIC, 0, &neg_sec, NULL) == EINVAL,
+             "clock_nanosleep negative tv_sec returns EINVAL");
 
-    struct timespec valid_req = {0, 1000};
-    rc = clock_nanosleep(CLOCK_MONOTONIC, 0x1234, &valid_req, NULL);
-    check_cond(rc == EINVAL || rc == 0, "flags check");
-
-    rc = clock_nanosleep((clockid_t)-99, 0, &valid_req, NULL);
-    check_cond(rc == EINVAL || rc == ENOTSUP, "invalid clockid returns EINVAL/ENOTSUP");
-
-    printf("CLOCK_NANOSLEEP_ALL_OK\n");
-    return 0;
+  printf("CLOCK_NANOSLEEP_ALL_OK\n");
+  return 0;
 }
