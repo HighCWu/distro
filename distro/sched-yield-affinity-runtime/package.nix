@@ -16,7 +16,7 @@ stdenv.mkDerivation (finalAttrs: {
   version = "1";
   dontUnpack = true;
   meta = {
-    description = "Linux/Wasm sched_yield and sched_getaffinity/sched_setaffinity round-trip check";
+    description = "Linux/Wasm sched_yield, sched_getaffinity, and sched_setaffinity check";
     license = lib.licenses.mit;
   };
 
