@@ -5313,6 +5313,26 @@ lib.makeScope (scope: lib.callPackageWith ({ inherit lib pkgs; } // scope)) (
       vm-test = vmTestWasm64;
       busybox = self.busybox-wasm64;
     };
+    symlink-readlink-lstat-runtime = callPackage ./symlink-readlink-lstat-runtime/package.nix {
+      extraChecks.both =
+        pkgs.runCommand "symlink-readlink-lstat-runtime-both-widths"
+          {
+            passthru.ci.heavy = true;
+          }
+          ''
+            test -e ${self.symlink-readlink-lstat-runtime.checks.runtime}
+            test -e ${self.symlink-readlink-lstat-runtime-wasm64.checks.runtime}
+            touch $out
+          '';
+    };
+    symlink-readlink-lstat-runtime-wasm64 = callPackage ./symlink-readlink-lstat-runtime/package.nix {
+      stdenv = self.stdenv-wasm64;
+      platform = self.platform-wasm64;
+      musl = self.musl-wasm64;
+      llvm-runtimes = self.llvm-runtimes-wasm64;
+      vm-test = vmTestWasm64;
+      busybox = self.busybox-wasm64;
+    };
 
     # Early platform tests boot without the guest agent so a broken SDK cannot
     # hide whether the kernel and libc reached userspace correctly.
