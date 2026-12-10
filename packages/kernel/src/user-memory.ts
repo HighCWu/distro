@@ -45,8 +45,13 @@ function copy(
   const prefix = user_prefix(user, userPointer, count);
   if (!kernelBytes || !prefix) return count;
   try {
-    if (toUser) prefix.set(kernelBytes.subarray(0, prefix.byteLength));
-    else kernelBytes.set(prefix);
+    if (toUser) {
+      const source =
+        prefix.byteLength === count ? kernelBytes : kernelBytes.subarray(0, prefix.byteLength);
+      prefix.set(source);
+    } else {
+      kernelBytes.set(prefix);
+    }
     return count - prefix.byteLength;
   } catch {
     return count;
