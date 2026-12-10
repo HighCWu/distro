@@ -1,0 +1,19 @@
+{
+  "name": "@lowland/code-arena",
+  "version": "0.1.0",
+  "description": "MIT Host Platform ABI implementation for private and shared WebAssembly JIT code arenas.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "default": "./src/index.mjs"
+    }
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "files": [
+    "src"
+  ]
+}

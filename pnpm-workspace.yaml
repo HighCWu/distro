@@ -1,6 +1,8 @@
 packages:
   - packages/bytes
   - packages/bridge-site
+  - packages/code-arena
+  - packages/host-abi-spec
   - packages/kernel
   - packages/browser-tests
   - packages/linux-guest

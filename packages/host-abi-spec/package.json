@@ -1,0 +1,17 @@
+{
+  "name": "@lowland/host-abi-spec",
+  "version": "0.1.0",
+  "description": "Versioned MIT Host ABI and UAPI boundary specifications for Linux-on-WebAssembly.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts"
+    }
+  },
+  "files": [
+    "README.md",
+    "index.d.ts",
+    "include"
+  ]
+}
