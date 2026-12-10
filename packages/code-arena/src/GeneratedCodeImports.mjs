@@ -235,5 +235,6 @@ export function createGeneratedCodeImports({
     retire();
   }
 
-  return { imports: { fex_jit_v1: { create, destroy, publish, release, invoke } }, close, retire };
+  const operations = { create, destroy, publish, release, invoke };
+  return { imports: { wasm_code_arena_v1: operations, fex_jit_v1: operations }, close, retire };
 }

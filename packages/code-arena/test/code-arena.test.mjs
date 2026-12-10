@@ -64,7 +64,8 @@ test("createGeneratedCodeImports serves fex_jit_v1 Host ABI lifecycle", () => {
     maxBytes: 65536,
     maxArenas: 2,
   });
-  const { create, publish, invoke, release, destroy } = adapter.imports.fex_jit_v1;
+  assert.equal(adapter.imports.wasm_code_arena_v1, adapter.imports.fex_jit_v1);
+  const { create, publish, invoke, release, destroy } = adapter.imports.wasm_code_arena_v1;
   const id = create();
   assert.equal(id, 1);
   const slot = publish(id, 1, 1024n, BigInt(minimalBlockModule.byteLength), 1);

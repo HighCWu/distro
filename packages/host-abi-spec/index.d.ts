@@ -7,6 +7,8 @@ export interface LinuxUserPollV1Imports {
 
 export interface LinuxVfsSeqV1Imports {
   read(): bigint;
+  ino_seq(ino: bigint): bigint;
+  ino_dirty(ino: bigint, sinceSeq: bigint): bigint;
 }
 
 export interface WasmCodeArenaV1Imports {
@@ -17,12 +19,12 @@ export interface WasmCodeArenaV1Imports {
   invoke(id: number, generation: number, ordinal: number, frame: bigint): bigint;
 }
 
-export const HOST_ABI_NAMESPACES = {
-  userPollV1: "linux_user_poll_v1",
-  userPollV2: "linux_user_poll_v2",
-  vfsSeqV1: "linux_vfs_seq_v1",
-  codeArenaV1: "fex_jit_v1",
-  displayV1: "fex_disp_v1",
-  audioV1: "fex_audio_v1",
-  gpuV1: "fex_gpu_v1",
-} as const;
+export declare const HOST_ABI_NAMESPACES: {
+  readonly userPollV1: "linux_user_poll_v1";
+  readonly userPollV2: "linux_user_poll_v2";
+  readonly vfsSeqV1: "linux_vfs_seq_v1";
+  readonly codeArenaV1: "wasm_code_arena_v1";
+  readonly displayV1: "fex_disp_v1";
+  readonly audioV1: "fex_audio_v1";
+  readonly gpuV1: "fex_gpu_v1";
+};
