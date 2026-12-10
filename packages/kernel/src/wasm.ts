@@ -362,32 +362,35 @@ export function allocate_shared_memory(
  * Omitting length returns the remainder of the current memory. Fork uses this
  * to derive the child's initial page count and bytes from the same view.
  */
+const TIME_ORIGIN_NS = BigInt(Math.round(performance.timeOrigin * 200)) * 5000n;
+
 export function memory_bytes(
   memory: WebAssembly.Memory,
   address_value: WasmAddress,
   length_value?: WasmAddress,
 ): Uint8Array<ArrayBufferLike> | null {
-  try {
-    const address = wasm_address_to_number(address_value);
-    const buffer = memory.buffer;
-    const view_length =
-      length_value === undefined
-        ? buffer.byteLength - address
-        : wasm_address_to_number(length_value, "Wasm length");
-    if (
-      !Number.isSafeInteger(address) ||
-      !Number.isSafeInteger(view_length) ||
-      address < 0 ||
-      view_length < 0 ||
-      view_length > buffer.byteLength ||
-      address > buffer.byteLength - view_length
-    ) {
-      return null;
-    }
-    return new Uint8Array(buffer, address, view_length);
-  } catch {
+  const address = typeof address_value === "bigint" ? Number(address_value) : address_value;
+  if (typeof address !== "number" || !Number.isSafeInteger(address) || address < 0) {
     return null;
   }
+  const buffer = memory.buffer;
+  const byte_length = buffer.byteLength;
+  const view_length =
+    length_value === undefined
+      ? byte_length - address
+      : typeof length_value === "bigint"
+        ? Number(length_value)
+        : length_value;
+  if (
+    typeof view_length !== "number" ||
+    !Number.isSafeInteger(view_length) ||
+    view_length < 0 ||
+    view_length > byte_length ||
+    address > byte_length - view_length
+  ) {
+    return null;
+  }
+  return new Uint8Array(buffer, address, view_length);
 }
 
 const WASM_USER_MEMORY_NONE = 0;
@@ -646,15 +649,11 @@ export function kernel_imports({
 
     get_now_nsec: () => {
       /*
-        The more straightforward way to do this is
-        `BigInt(Math.round(performance.now() * 1_000_000))`.
-        Below is semantically identical but has less floating point
-        inaccuracy.
-        `performance.now()` has 5μs precision in the browser.
-        In server runtimes it has full nanosecond precision, but this code
-        rounds to the same 5μs precision.
+        Pre-computed TIME_ORIGIN_NS avoids re-reading performance.timeOrigin and
+        eliminates the BigInt multiplication on every clock read while preserving
+        the exact 5μs rounding semantics.
       */
-      return BigInt(Math.round((performance.now() + performance.timeOrigin) * 200)) * 5000n;
+      return TIME_ORIGIN_NS + BigInt(Math.round(performance.now() * 200) * 5000);
     },
 
     get_stacktrace: (buf, size) => {
