@@ -1067,12 +1067,26 @@ function user_imports({
       kernel_instance.exports.vfs_write_seq_v1.length === 0
         ? kernel_instance.exports.vfs_write_seq_v1
         : () => 0n;
+    const vfs_ino_seq_read =
+      typeof kernel_instance.exports.vfs_ino_write_seq_v1 === "function" &&
+      kernel_instance.exports.vfs_ino_write_seq_v1.length === 1
+        ? kernel_instance.exports.vfs_ino_write_seq_v1
+        : () => -1n;
+    const vfs_ino_dirty_read =
+      typeof kernel_instance.exports.vfs_ino_dirty_span_v1 === "function" &&
+      kernel_instance.exports.vfs_ino_dirty_span_v1.length === 2
+        ? kernel_instance.exports.vfs_ino_dirty_span_v1
+        : () => -1n;
     created = new WebAssembly.Instance(context.module, {
       linux_user_poll_v1: { checkpoint, poll_needed },
       ...(poll_thread
         ? { linux_user_poll_v2: { checkpoint, poll_needed, thread_pointer: poll_thread.global } }
         : {}),
-      linux_vfs_seq_v1: { read: vfs_write_seq_read },
+      linux_vfs_seq_v1: {
+        read: vfs_write_seq_read,
+        ino_seq: vfs_ino_seq_read,
+        ino_dirty: vfs_ino_dirty_read,
+      },
       linux_dlopen_v1: {
         abi: () => 1,
         link_map_abi: () => 1,

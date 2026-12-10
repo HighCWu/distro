@@ -36,6 +36,8 @@ function typed_providers(address: "i32" | "i64") {
     ["linux_user_poll_v2", "checkpoint", [], i],
     ["linux_user_poll_v2", "poll_needed", [], i],
     ["linux_vfs_seq_v1", "read", [], 0x7e],
+    ["linux_vfs_seq_v1", "ino_seq", [0x7e], 0x7e],
+    ["linux_vfs_seq_v1", "ino_dirty", [0x7e, 0x7e], 0x7e],
     ["linux_dlopen_v1", "abi", [], i],
     ["linux_dlopen_v1", "link_map_abi", [], i],
     ["linux_dlopen_v1", "open", [w, i], w],

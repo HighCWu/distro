@@ -26,6 +26,10 @@ export interface Instance extends WebAssembly.Instance {
     user_poll_needed_v1?(): number;
     /** Optional monotonic VFS write-generation sequence for shared/regular file mutations. */
     vfs_write_seq_v1?(): bigint;
+    /** Optional per-inode VFS write-generation sequence bucket lookup. */
+    vfs_ino_write_seq_v1?(ino: bigint): bigint;
+    /** Optional wait-free per-inode dirty 4 KiB page-span summary since a prior VFS seq. */
+    vfs_ino_dirty_span_v1?(ino: bigint, since_seq: bigint): bigint;
     /** Private kernel maintenance; the legacy entry permits scheduling. */
     user_maintenance_v1?(): number;
     /** Private maintenance selector: bit 0 permits scheduling. */
@@ -232,6 +236,8 @@ const supported_user_module_imports = new Set([
   "linux_user_poll_v2\0poll_needed\0function",
   "linux_user_poll_v2\0thread_pointer\0global",
   "linux_vfs_seq_v1\0read\0function",
+  "linux_vfs_seq_v1\0ino_seq\0function",
+  "linux_vfs_seq_v1\0ino_dirty\0function",
   "linux\0get_thread_area\0function",
   "linux\0copy_siginfo\0function",
   "linux_signal_v1\0frame\0function",
