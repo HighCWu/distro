@@ -1190,7 +1190,9 @@ export function createNetwork({ connectTcp, connectUdp, resolveDns }: NetworkOpt
       if (transmission?.sent) {
         const span = (transmission.acknowledgement - transmission.sequence) >>> 0;
         const acked = (segment.acknowledgement - transmission.sequence) >>> 0;
-        if (acked >= span && acked <= 0x7fffffff) {
+        // Only one segment can be outstanding. An ACK beyond its end includes
+        // sequence space we have not sent and must not complete the write.
+        if (acked === span) {
           take_tcp_transmission(flow)?.completion.resolve();
         } else if (
           segment.acknowledgement === transmission.sequence &&
