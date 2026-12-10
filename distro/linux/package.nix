@@ -22,8 +22,8 @@
     inherit pkgs;
     owner = "HighCWu";
     repo = "linux";
-    rev = "0d5dcfefeb342dc82ec88ed5534befbab914fa7c";
-    hash = "sha256-ly95MOjng4XCkkMiXtepXCVIZPnUfeBu+/J1Dz5+b4s=";
+    rev = "26abb1e700458d1c80a341dc2766f54cbc195c82";
+    hash = "sha256-E/55RmtLISZChsvq5aOTX95wyPexAVeudOO27doiclI=";
   },
 }:
 
