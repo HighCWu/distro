@@ -32,7 +32,10 @@ function typed_providers(address: "i32" | "i64") {
     ["linux_mmap_init_v1", "copy", [w, w], i],
     ["linux_fork_v1", "checkpoint", [w], i],
     ["linux_user_poll_v1", "checkpoint", [], i],
+    ["linux_user_poll_v1", "poll_needed", [], i],
     ["linux_user_poll_v2", "checkpoint", [], i],
+    ["linux_user_poll_v2", "poll_needed", [], i],
+    ["linux_vfs_seq_v1", "read", [], 0x7e],
     ["linux_dlopen_v1", "abi", [], i],
     ["linux_dlopen_v1", "link_map_abi", [], i],
     ["linux_dlopen_v1", "open", [w, i], w],
@@ -129,7 +132,7 @@ export function user_poll_function_imports_supported(bytes: Uint8Array, address:
   const poll = functions.filter(
     ({ module }) => module === "linux_user_poll_v1" || module === "linux_user_poll_v2",
   );
-  if (poll.some(({ name }) => name !== "checkpoint")) return false;
+  if (poll.some(({ name }) => name !== "checkpoint" && name !== "poll_needed")) return false;
   return typed_function_imports_supported(types, poll, address);
 }
 

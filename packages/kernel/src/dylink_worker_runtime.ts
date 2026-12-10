@@ -107,7 +107,7 @@ export class DylinkWorkerRuntime {
       return;
     }
 
-    const deadline = now() + this.#timeoutMs;
+    let deadline: number | null = null;
     try {
       this.#process.runAtWorkerCheckpoint(() => {
         for (;;) {
@@ -121,7 +121,9 @@ export class DylinkWorkerRuntime {
             return this.#fatal(
               new Error(`Worker receiver failed in transaction ${step.transaction ?? "unknown"}`),
             );
-          if (now() >= deadline)
+          const currentNow = now();
+          deadline ??= currentNow + this.#timeoutMs;
+          if (currentNow >= deadline)
             return this.#fatal(new Error("Worker receiver checkpoint deadline expired"));
           // The outer receiver loop owns the barrier. Kernel maintenance
           // during this pause must let that loop reach the next ACK.
@@ -153,7 +155,6 @@ export class DylinkWorkerRuntime {
       return 1;
     }
 
-    const stepStarted = now();
     let step: ReturnType<DylinkWorkerReceiver["step"]>;
     try {
       step = this.#process.runAtWorkerCheckpoint(() => this.#receiver.step());
@@ -175,7 +176,7 @@ export class DylinkWorkerRuntime {
       return 1;
     }
     if (this.#receiver.hasPendingUserReturnBarrier) {
-      this.#trackKernelCheckpointTransaction(this.#receiver.pendingTransaction, stepStarted);
+      this.#trackKernelCheckpointTransaction(this.#receiver.pendingTransaction, now());
       this.#checkKernelCheckpointDeadline();
       return 2;
     }
@@ -190,6 +191,10 @@ export class DylinkWorkerRuntime {
   kernelCheckpointDeferredStatus(): WorkerCheckpointV2Status {
     this.#assertHealthy();
     if (this.#receiverPauseDepth !== 0) return 1;
+    if (!this.#receiver.hasPendingUserReturnBarrier && this.#channel.isIdleUnlocked()) {
+      this.#clearKernelCheckpoint();
+      return 1;
+    }
     const observed = this.#channel.observe();
     if (!observed.ok) {
       if (this.#receiver.hasPendingUserReturnBarrier) {

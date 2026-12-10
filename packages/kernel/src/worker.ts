@@ -1057,11 +1057,22 @@ function user_imports({
       }
       return result;
     };
+    const poll_needed =
+      typeof kernel_instance.exports.user_poll_needed_v1 === "function" &&
+      kernel_instance.exports.user_poll_needed_v1.length === 0
+        ? kernel_instance.exports.user_poll_needed_v1
+        : () => 1;
+    const vfs_write_seq_read =
+      typeof kernel_instance.exports.vfs_write_seq_v1 === "function" &&
+      kernel_instance.exports.vfs_write_seq_v1.length === 0
+        ? kernel_instance.exports.vfs_write_seq_v1
+        : () => 0n;
     created = new WebAssembly.Instance(context.module, {
-      linux_user_poll_v1: { checkpoint },
+      linux_user_poll_v1: { checkpoint, poll_needed },
       ...(poll_thread
-        ? { linux_user_poll_v2: { checkpoint, thread_pointer: poll_thread.global } }
+        ? { linux_user_poll_v2: { checkpoint, poll_needed, thread_pointer: poll_thread.global } }
         : {}),
+      linux_vfs_seq_v1: { read: vfs_write_seq_read },
       linux_dlopen_v1: {
         abi: () => 1,
         link_map_abi: () => 1,

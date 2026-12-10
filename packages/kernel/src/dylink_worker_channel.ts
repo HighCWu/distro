@@ -748,7 +748,28 @@ export class DylinkWorkerChannel {
     return failure(-published.errno);
   }
 
+  /** Lock-free fast check for an idle channel when the caller holds no local transaction state. */
+  isIdleUnlocked(): boolean {
+    return Atomics.load(this.#words, H_STATE) === IDLE;
+  }
+
   observe(): DylinkWorkerChannelResult<DylinkWorkerChannelObservation> {
+    // Lock-free fast path when channel is Idle: prevents 24+ concurrent Workers
+    // from contending on #lock() on every syscall/poll and hitting spurious EBUSY
+    // -> 1ms workerPause sleeps when no dlopen publication is active.
+    if (Atomics.load(this.#words, H_STATE) === IDLE) {
+      const generation = Atomics.load(this.#words, H_GENERATION);
+      if (Atomics.load(this.#words, H_STATE) === IDLE) {
+        return success({
+          state: "idle",
+          transaction: null,
+          generation,
+          packetLength: 0,
+          cohortSize: 0,
+          failure: null,
+        });
+      }
+    }
     if (!this.#lock()) return failure(ERRNO.EBUSY);
     try {
       const stateCode = Atomics.load(this.#words, H_STATE);

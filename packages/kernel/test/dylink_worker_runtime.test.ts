@@ -319,3 +319,38 @@ test("runtime invokes its fatal callback once after checkpoint failure", () => {
   assert.throws(() => runtime.checkpoint(), /already failed/);
   assert.equal(fatalCalls, 1);
 });
+
+test("idle channel observe succeeds lock-free without triggering pause under lock contention", () => {
+  const channel = new DylinkWorkerChannel(1024, 2);
+  const participant = unwrap(channel.register());
+  // Artificially hold the channel spinlock word (H_LOCK = index 5) while H_STATE remains Idle.
+  const words = new Int32Array(channel.shared.control);
+  const prevLock = Atomics.exchange(words, 5, 1);
+  try {
+    assert.equal(channel.isIdleUnlocked(), true);
+    const observed = channel.observe();
+    assert.equal(observed.ok, true, "idle observe must not fail with EBUSY");
+    if (observed.ok) {
+      assert.equal(observed.value.state, "idle");
+    }
+    let pauseCalls = 0;
+    const runtime = new DylinkWorkerRuntime({
+      shared: channel.shared,
+      participant,
+      process: makeProcess(),
+      fatal(error) {
+        throw error;
+      },
+      notify() {},
+      pause() {
+        pauseCalls++;
+      },
+    });
+    runtime.checkpoint();
+    assert.equal(runtime.kernelCheckpointStep(), 1);
+    assert.equal(runtime.kernelCheckpointDeferredStatus(), 1);
+    assert.equal(pauseCalls, 0, "idle checkpoint must not sleep in pause()");
+  } finally {
+    Atomics.store(words, 5, prevLock);
+  }
+});
