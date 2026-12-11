@@ -415,7 +415,13 @@ export function createPersistentCodeCache({
   let sampledNowMs = idleEvictThresholdMs > 0 ? nowMs() : 0;
   let lastIdleSweepMs = sampledNowMs;
 
-  const idb = typeof globalThis !== "undefined" ? globalThis.indexedDB : undefined;
+  let idb;
+  try {
+    idb = globalThis.indexedDB;
+  } catch (error) {
+    // Restricted origins can deny access before open() is even called.
+    if (error?.name !== "SecurityError") throw error;
+  }
   const hasIdb = Boolean(idb && typeof idb.open === "function");
   const canPersist = hasIdb || typeof onPersist === "function";
   let dbPromise = null;

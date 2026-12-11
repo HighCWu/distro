@@ -4,8 +4,32 @@ import assert from "node:assert/strict";
 import {
   GeneratedCodeArena,
   createGeneratedCodeImports,
+  createPersistentCodeCache,
   inspectGeneratedCode,
 } from "../src/index.mjs";
+
+test("cached modules remain usable when the origin denies IndexedDB", async (t) => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
+  Object.defineProperty(globalThis, "indexedDB", {
+    configurable: true,
+    get() { throw new DOMException("Storage is disabled", "SecurityError"); },
+  });
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, "indexedDB", original);
+    else delete globalThis.indexedDB;
+  });
+  const cache = createPersistentCodeCache();
+  try {
+    await cache.ready;
+    assert.equal(cache.backend, "memory");
+    const bytes = Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0);
+    const module = cache.getOrCompile(bytes);
+    assert.ok(module instanceof WebAssembly.Module);
+    assert.equal(cache.getOrCompile(bytes), module);
+  } finally {
+    await cache.close();
+  }
+});
 
 // Minimal valid wasm64 block module:
 //   imports env.memory (shared memory64, min 0, max 16)
