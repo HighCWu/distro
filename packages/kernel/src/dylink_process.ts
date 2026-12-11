@@ -45,7 +45,6 @@ import {
   apply_dylink_worker_publication,
   clone_trusted_dylink_worker_snapshot,
   prepare_dylink_worker_snapshot,
-  validate_dylink_worker_snapshot,
   validate_dylink_worker_replayable_module,
   DylinkWorkerSnapshotError,
   type DylinkWorkerPublication,
@@ -410,7 +409,7 @@ export class ProcessDylink {
 
   constructor(options: Options) {
     const inputReplay = options.replay;
-    if (inputReplay) {
+    if (inputReplay !== undefined) {
       const ownedReplay = prepare_dylink_worker_snapshot(inputReplay);
       const inputPublicationState = options.workerPublicationState;
       options = {
@@ -773,6 +772,13 @@ export class ProcessDylink {
         });
       throw error;
     }
+  }
+  /** Detached handoff copy of the graph admitted at construction. Later
+   * publications are obtained through getWorkerPublicationState(). */
+  copyInitialWorkerReplay(): DylinkWorkerSnapshot {
+    const replay = this.#options.replay;
+    if (!replay) throw new Error("process was created without a Worker replay");
+    return clone_trusted_dylink_worker_snapshot(replay);
   }
   initializeWorkerPublication(processIdentity: string): DylinkWorkerPublicationState {
     if (typeof processIdentity !== "string" || processIdentity.length === 0)
@@ -1259,7 +1265,7 @@ export class ProcessDylink {
     }
   }
   #restoreWorkerSnapshotContents(snapshot: DylinkWorkerSnapshot) {
-    validate_dylink_worker_snapshot(snapshot);
+    // Only the constructor calls this path, with its owned, validated replay.
     if (
       snapshot.address !== this.#options.address ||
       snapshot.tableAddress !== this.#options.tableType.address

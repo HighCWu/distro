@@ -100,11 +100,7 @@ import {
   type DylinkWorkerAdmissionToken,
   type DylinkWorkerChannelResult,
 } from "./dylink_worker_channel.ts";
-import {
-  DylinkWorkerSnapshotError,
-  prepare_dylink_worker_snapshot,
-  type DylinkWorkerSnapshot,
-} from "./dylink_process_worker.ts";
+import { DylinkWorkerSnapshotError, type DylinkWorkerSnapshot } from "./dylink_process_worker.ts";
 import { prepare_dylink_call_metadata } from "./dylink_call_metadata.ts";
 import {
   DynamicVforkState,
@@ -798,7 +794,7 @@ function user_imports({
         userPoll:
           poll2 && poll_thread ? { checkpoint, threadPointer: poll_thread.global } : undefined,
         ...(workerImportHostFunctions.size > 0 ? { workerImportHostFunctions } : {}),
-        ...(replay ? { replay } : {}),
+        ...(replay !== undefined ? { replay } : {}),
         ...(replay && context.dynamic.worker_publication
           ? { workerPublicationState: { ...context.dynamic.worker_publication, snapshot: replay } }
           : {}),
@@ -1349,9 +1345,8 @@ function user_imports({
       // object. Reconstruct the published graph before the kernel makes its
       // callback runnable; the snapshot is clone-safe and contains no shared
       // data writes, constructors, or relocations to replay.
-      const replay = prepare_dylink_worker_snapshot(context.dynamic.worker_snapshot);
-      context.dynamic.worker_snapshot = replay;
-      dynamic = create_dynamic_process(replay);
+      dynamic = create_dynamic_process(context.dynamic.worker_snapshot);
+      context.dynamic.worker_snapshot = dynamic.copyInitialWorkerReplay();
     }
     if (
       WebAssembly.Module.imports(context.module).some(

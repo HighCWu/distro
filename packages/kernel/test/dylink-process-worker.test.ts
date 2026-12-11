@@ -844,6 +844,13 @@ test("receiver prepares a structured-cloned worker publication baseline", () => 
   assert.notEqual(owner.process.open(owner.pathAddress, 2), 0);
   const baseline = owner.process.initializeWorkerPublication("process-identity");
   const transferredSnapshot = structuredClone(baseline.snapshot);
+  assert.throws(
+    () =>
+      makeInitializationHookProcess(dynamicBytes, {
+        workerPublicationState: { ...baseline, snapshot: null as unknown as DylinkWorkerSnapshot },
+      }),
+    (error: unknown) => error instanceof DylinkWorkerSnapshotError && error.code === "EINVAL",
+  );
 
   const receiver = makeInitializationHookProcess(dynamicBytes, {
     workerPublicationState: { ...baseline, snapshot: transferredSnapshot },
@@ -856,6 +863,10 @@ test("receiver prepares a structured-cloned worker publication baseline", () => 
   assert.notEqual(exposed.snapshot.files[0]?.bytes, transferredSnapshot.files[0]?.bytes);
 
   transferredSnapshot.files[0]!.bytes.fill(0);
+  const handoff = receiver.process.copyInitialWorkerReplay();
+  assert.deepEqual(handoff, baseline.snapshot);
+  handoff.files[0]!.bytes.fill(0);
+  assert.deepEqual(receiver.process.copyInitialWorkerReplay(), baseline.snapshot);
   assert.deepEqual(
     receiver.process.exportWorkerSnapshot().files[0]?.bytes,
     baseline.snapshot.files[0]?.bytes,
