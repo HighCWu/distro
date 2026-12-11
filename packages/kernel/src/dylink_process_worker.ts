@@ -189,9 +189,12 @@ function freezePublicationGraph(value: unknown): void {
   if (value === null || typeof value !== "object" || value instanceof Uint8Array) return;
   if (frozenPublicationObjects.has(value)) return;
   frozenPublicationObjects.add(value);
-  for (const key of Reflect.ownKeys(value)) {
-    const descriptor = Object.getOwnPropertyDescriptor(value, key);
-    if (descriptor && "value" in descriptor) freezePublicationGraph(descriptor.value);
+  // The sanitizer and publication copier have already rebuilt these as dense
+  // arrays and records with own enumerable data properties.
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) freezePublicationGraph(value[i]);
+  } else {
+    for (const child of Object.values(value)) freezePublicationGraph(child);
   }
   Object.freeze(value);
 }
@@ -227,9 +230,12 @@ function plainRecord(
     if (!descriptor || !("value" in descriptor))
       fail(`${label}.${key} is missing or is an accessor`);
   }
-  for (const key of ownKeys as string[]) {
-    const descriptor = Object.getOwnPropertyDescriptor(object, key)!;
-    if (!("value" in descriptor)) fail(`${label}.${key} is an accessor`);
+  if (allowed.length !== required.length) {
+    for (const key of ownKeys as string[]) {
+      if (required.includes(key)) continue;
+      const descriptor = Object.getOwnPropertyDescriptor(object, key)!;
+      if (!("value" in descriptor)) fail(`${label}.${key} is an accessor`);
+    }
   }
   return object;
 }

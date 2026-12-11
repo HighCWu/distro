@@ -1391,6 +1391,23 @@ function emptyWorkerSnapshot() {
   });
 }
 
+test("snapshot preparation freezes owned slot metadata and rejects optional accessors", () => {
+  const input = {
+    ...emptyWorkerSnapshot(),
+    symbols: [["entry", { moduleKey: "main", exportAlias: "entry", kind: "function" }]],
+  };
+  const owned = prepare_dylink_worker_snapshot(input);
+  assert.ok(Object.isFrozen(owned.symbols[0]));
+  assert.ok(Object.isFrozen(owned.symbols[0]![1]));
+  const symbol = input.symbols[0]![1]!;
+  Object.defineProperty(symbol, "signature", {
+    get() {
+      throw new Error("unexpected accessor execution");
+    },
+  });
+  assert.throws(() => prepare_dylink_worker_snapshot(input), DylinkWorkerSnapshotError);
+});
+
 test("Worker graph publications carry only the new group and copy foreign module bytes", () => {
   const current = emptyWorkerSnapshot();
   const bytes = activeEmptyElementModule();
