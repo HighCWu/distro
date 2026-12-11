@@ -31,7 +31,9 @@ function moduleWithImport(moduleName, name) {
   );
 }
 
-test("code-arena Worker provider exposes typed import aliases and dynamic host functions", () => {
+test("code-arena Worker provider exposes typed import aliases and dynamic host functions", (t) => {
+  let ticks = 0;
+  t.mock.method(performance, "now", () => ++ticks);
   const events = [];
   const provider = createWorkerImportProvider({ helperNames: [] }, (message) =>
     events.push(message),
@@ -58,9 +60,11 @@ test("code-arena Worker provider exposes typed import aliases and dynamic host f
     "release",
   ]);
   new WebAssembly.Instance(moduleWithImport("wasm_code_arena_v1", "create"), adapter.imports);
+  // A rejected publication still spends time in the Worker import handler.
+  assert.equal(adapter.imports.wasm_code_arena_v1.publish(0, 0, 0n, 0n, 0), 0n);
   adapter.retire();
   provider.close();
-  assert.ok(events.some((event) => event.type === "code_cache_stats"));
+  assert.ok(events.find((event) => event.type === "code_cache_stats").stats.totalPublishMs > 0);
 });
 
 test("code-arena Worker provider maps only explicitly configured namespaces", () => {

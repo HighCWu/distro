@@ -226,9 +226,6 @@ function createCacheHost(options, emit) {
       for (const cancel of pendingHydrations) cancel();
       flushCompiledModules();
       compiledHashes.clear();
-      rehydratedOnce = false;
-      publishCount = 0;
-      totalPublishMs = 0;
       const current = cache;
       cache = null;
       if (current) {
