@@ -77,14 +77,24 @@ test("trace identifies writes by their opening file without retaining payloads",
     }
   }
   const payload = new Uint8Array([0, 255, 42]);
-  const scope = { FileSystemFileHandle, FileSystemWritableFileStream, performance };
+  const scope = {
+    FileSystemFileHandle,
+    FileSystemWritableFileStream,
+    performance: { now: () => 255 },
+  };
   installSiteFsTrace(scope);
   const stream = await new FileSystemFileHandle().createWritable();
   await stream.write(payload);
   const trace = scope.__siteFsTrace();
-  assert.equal(trace.recent[1].name, "boot-probe");
-  assert.equal(trace.recent[1].operation, "FileSystemWritableFileStream.write");
-  assert.ok(!JSON.stringify(trace).includes("255"));
+  const metadata = { name: "boot-probe", child: undefined, startedMs: 255, elapsedMs: 0, error: undefined };
+  assert.deepEqual(trace, {
+    pending: [],
+    recent: [
+      { ...metadata, id: 1, operation: "FileSystemFileHandle.createWritable" },
+      { ...metadata, id: 2, operation: "FileSystemWritableFileStream.write" },
+    ],
+    omitted: 0,
+  });
 });
 
 test("trace accepts absent File System API surfaces", () => {
