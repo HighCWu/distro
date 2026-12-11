@@ -276,7 +276,7 @@ export function createWorkerImportProvider(options = {}, emit = () => {}) {
     maxTotalBytes: 512 * 1024 * 1024,
     ...(options?.codeCache ?? {}),
   };
-  const cacheHost = createCacheHost(codeCacheOptions, emit);
+  let cacheHost;
   const adapters = new Set();
 
   return {
@@ -286,6 +286,7 @@ export function createWorkerImportProvider(options = {}, emit = () => {}) {
       );
       if (!requested) return {};
       if (address !== "i64") throw new TypeError("code-arena Worker imports require wasm64");
+      cacheHost ??= createCacheHost(codeCacheOptions, emit);
 
       let generated;
       let retired = false;
@@ -339,7 +340,7 @@ export function createWorkerImportProvider(options = {}, emit = () => {}) {
     close() {
       for (const retire of [...adapters]) retire();
       adapters.clear();
-      cacheHost.close();
+      cacheHost?.close();
     },
   };
 }

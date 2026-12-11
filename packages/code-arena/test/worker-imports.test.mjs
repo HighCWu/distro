@@ -80,7 +80,10 @@ test("code-arena Worker provider maps only explicitly configured namespaces", ()
 });
 
 test("code-arena Worker provider does not add imports when the module does not request them", () => {
-  const provider = createWorkerImportProvider({ helperNames: [] });
+  const events = [];
+  const provider = createWorkerImportProvider({ helperNames: [] }, (message) =>
+    events.push(message),
+  );
   const adapter = provider.createInstance({
     module: new WebAssembly.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0])),
     memory: new WebAssembly.Memory({ initial: 1 }),
@@ -101,4 +104,5 @@ test("code-arena Worker provider does not add imports when the module does not r
     /require wasm64/,
   );
   provider.close();
+  assert.deepEqual(events, []);
 });
