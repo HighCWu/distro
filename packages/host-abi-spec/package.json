@@ -3,17 +3,17 @@
   "version": "0.1.0",
   "description": "Versioned MIT Host ABI and UAPI boundary specifications for Linux-on-WebAssembly.",
   "license": "MIT",
+  "files": [
+    "README.md",
+    "index.d.ts",
+    "index.mjs",
+    "include"
+  ],
   "type": "module",
   "exports": {
     ".": {
       "types": "./index.d.ts",
       "default": "./index.mjs"
     }
-  },
-  "files": [
-    "README.md",
-    "index.d.ts",
-    "index.mjs",
-    "include"
-  ]
+  }
 }

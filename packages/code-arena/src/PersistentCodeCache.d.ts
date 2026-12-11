@@ -124,7 +124,10 @@ export interface PrecompileCandidateEntry {
 export interface PersistentCodeCache {
   readonly backend: "indexeddb" | "memory";
   readonly ready: Promise<void>;
-  getOrCompile(bytes: Uint8Array, options?: PersistentCodeCacheGetOrCompileOptions): WebAssembly.Module;
+  getOrCompile(
+    bytes: Uint8Array,
+    options?: PersistentCodeCacheGetOrCompileOptions,
+  ): WebAssembly.Module;
   get(hash: string): WebAssembly.Module | undefined;
   set(hash: string, module: WebAssembly.Module | null, bytes?: Uint8Array | null): void;
   clear(): void;
@@ -138,7 +141,12 @@ export interface PersistentCodeCache {
       | undefined,
   ): number;
   precompileTopCandidates(
-    compileFn?: ((bytes: Uint8Array, candidate: unknown) => WebAssembly.Module | Promise<WebAssembly.Module>) | null,
+    compileFn?:
+      | ((
+          bytes: Uint8Array,
+          candidate: unknown,
+        ) => WebAssembly.Module | Promise<WebAssembly.Module>)
+      | null,
     limit?: number,
     options?: number | { concurrency?: number },
   ): Promise<number>;
@@ -152,9 +160,15 @@ export function hashWasmBytes(bytes: Uint8Array): string;
 
 export function createWasmModuleGcNudger(options?: WasmModuleGcNudgerOptions): WasmModuleGcNudger;
 
-export function createPersistentCodeCache(options?: PersistentCodeCacheOptions): PersistentCodeCache;
+export function createPersistentCodeCache(
+  options?: PersistentCodeCacheOptions,
+): PersistentCodeCache;
 
 export function selectPrecompileCandidates(
-  entries: Map<string, PrecompileCandidateEntry> | Iterable<[string, PrecompileCandidateEntry] | PrecompileCandidateEntry> | null | undefined,
+  entries:
+    | Map<string, PrecompileCandidateEntry>
+    | Iterable<[string, PrecompileCandidateEntry] | PrecompileCandidateEntry>
+    | null
+    | undefined,
   limit?: number,
 ): PrecompileCandidateEntry[];

@@ -163,17 +163,9 @@ for (const address of ["i32", "i64"] as const) {
     );
     increment_dynamic_active_workers(secondary.dynamic!.active_workers);
     assert.equal(candidate({ context: secondary, loaderCreated: false }), true);
-    Atomics.store(
-      new Int32Array(secondary.dynamic!.process_state!),
-      0,
-      DYNAMIC_THREAD_SUCCESS,
-    );
+    Atomics.store(new Int32Array(secondary.dynamic!.process_state!), 0, DYNAMIC_THREAD_SUCCESS);
     assert.equal(candidate({ context: secondary, loaderCreated: false }), true);
-    Atomics.store(
-      new Int32Array(secondary.dynamic!.process_state!),
-      0,
-      DYNAMIC_LOADER_CLAIMED,
-    );
+    Atomics.store(new Int32Array(secondary.dynamic!.process_state!), 0, DYNAMIC_LOADER_CLAIMED);
     assert.equal(candidate({ context: secondary, loaderCreated: false }), true);
   });
 }

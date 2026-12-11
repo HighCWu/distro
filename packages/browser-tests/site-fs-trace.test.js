@@ -86,7 +86,13 @@ test("trace identifies writes by their opening file without retaining payloads",
   const stream = await new FileSystemFileHandle().createWritable();
   await stream.write(payload);
   const trace = scope.__siteFsTrace();
-  const metadata = { name: "boot-probe", child: undefined, startedMs: 255, elapsedMs: 0, error: undefined };
+  const metadata = {
+    name: "boot-probe",
+    child: undefined,
+    startedMs: 255,
+    elapsedMs: 0,
+    error: undefined,
+  };
   assert.deepEqual(trace, {
     pending: [],
     recent: [

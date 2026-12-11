@@ -61,19 +61,13 @@ export function dynamic_vfork_allowed({
   const state = dynamic_process_value(dynamic.process_state);
   if (loaderCreated) {
     if (state === DYNAMIC_LOADER_CLAIMED) {
-      if (
-        dynamic.worker_membership !== undefined ||
-        dynamic.worker_publication !== undefined
-      )
+      if (dynamic.worker_membership !== undefined || dynamic.worker_publication !== undefined)
         return false;
     } else if (state !== DYNAMIC_THREADED_REPLAY) {
       return false;
     }
   } else {
-    if (
-      dynamic.worker_membership !== undefined ||
-      dynamic.worker_publication !== undefined
-    )
+    if (dynamic.worker_membership !== undefined || dynamic.worker_publication !== undefined)
       return false;
     if (
       state !== 0 &&

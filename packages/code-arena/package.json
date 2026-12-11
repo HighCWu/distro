@@ -3,6 +3,10 @@
   "version": "0.1.0",
   "description": "MIT Host Platform ABI implementation for private and shared WebAssembly JIT code arenas.",
   "license": "MIT",
+  "files": [
+    "src",
+    "THIRD_PARTY_NOTICES.md"
+  ],
   "type": "module",
   "exports": {
     ".": {
@@ -12,9 +16,5 @@
   },
   "scripts": {
     "test": "node --test test/*.test.mjs"
-  },
-  "files": [
-    "src",
-    "THIRD_PARTY_NOTICES.md"
-  ]
+  }
 }
