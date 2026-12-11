@@ -310,17 +310,19 @@ export function createWorkerImportProvider(options = {}, emit = () => {}) {
             codeCache: cacheHost.cache,
           });
         }
-        return generated.imports;
+        return generated.imports.wasm_code_arena_v1;
       };
-      const functions = Object.fromEntries(
-        METHODS.map((name) => [
-          name,
-          (...args) => {
-            const invoke = () => generatedImports().wasm_code_arena_v1[name](...args);
-            return name === "publish" ? cacheHost.publish(invoke) : invoke();
-          },
-        ]),
-      );
+      const functions = {
+        create: () => generatedImports().create(),
+        destroy: (arena) => generatedImports().destroy(arena),
+        publish: (arena, generation, bytes, size, count) =>
+          cacheHost.publish(() =>
+            generatedImports().publish(arena, generation, bytes, size, count),
+          ),
+        release: (arena, generation) => generatedImports().release(arena, generation),
+        invoke: (arena, generation, ordinal, frame) =>
+          generatedImports().invoke(arena, generation, ordinal, frame),
+      };
       const functionMap = new Map(METHODS.map((name) => [name, functions[name]]));
       const hostFunctions = new Map(namespaces.map((namespace) => [namespace, functionMap]));
       const retire = () => {
