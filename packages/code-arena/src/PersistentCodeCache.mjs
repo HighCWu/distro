@@ -19,17 +19,17 @@ function readU32LE(bytes, offset) {
 
 let lastHashH1 = 0;
 let lastHashH2 = 0;
-let cachedU32Buf = null;
-let cachedU32View = null;
+const wordViews = new WeakMap();
 
 function getWholeBufferU32(buf) {
   const len = buf.byteLength;
   if (len === 0 || (len % 4) !== 0 || len > 0x7fffffff) return null;
-  if (buf !== cachedU32Buf || cachedU32View.byteLength !== len) {
-    cachedU32Buf = buf;
-    cachedU32View = new Uint32Array(buf);
+  let view = wordViews.get(buf);
+  if (!view || view.byteLength !== len) {
+    view = new Uint32Array(buf);
+    wordViews.set(buf, view);
   }
-  return cachedU32View;
+  return view;
 }
 
 function computeHashPair(bytes) {
@@ -1870,8 +1870,6 @@ export function createPersistentCodeCache({
     }
     mem.clear();
     emittedCompiledHashes?.clear();
-    cachedU32Buf = null;
-    cachedU32View = null;
     compileScratchBuf = null;
     compileScratchU8 = null;
     lastKey = null;
@@ -1987,8 +1985,6 @@ export function createPersistentCodeCache({
         nudger.forceNudge?.();
         emittedCompiledHashes?.clear();
         persistedHashes.clear();
-        cachedU32Buf = null;
-        cachedU32View = null;
         compileScratchBuf = null;
         totalBytes = 0;
         retainedBytes = 0;
