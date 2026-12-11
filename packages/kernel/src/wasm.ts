@@ -258,7 +258,10 @@ const supported_user_module_imports = new Set([
 ]);
 
 /** Whether every import can be supplied when a userspace module is instantiated. */
-export function user_module_imports_supported(module: WebAssembly.Module): boolean {
+export function user_module_imports_supported(
+  module: WebAssembly.Module,
+  workerFunctionImports: ReadonlySet<string> = new Set(),
+): boolean {
   const imports = WebAssembly.Module.imports(module);
   const poll1 = imports.some((entry) => entry.module === "linux_user_poll_v1");
   const poll2 = imports.some((entry) => entry.module === "linux_user_poll_v2");
@@ -319,9 +322,10 @@ export function user_module_imports_supported(module: WebAssembly.Module): boole
     )
   )
     return false;
-  return imports.every(({ module, name, kind }) =>
-    supported_user_module_imports.has(`${module}\0${name}\0${kind}`),
-  );
+  return imports.every(({ module, name, kind }) => {
+    if (supported_user_module_imports.has(`${module}\0${name}\0${kind}`)) return true;
+    return kind === "function" && workerFunctionImports.has(`${module}\0${name}`);
+  });
 }
 
 /**

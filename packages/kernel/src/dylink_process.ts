@@ -268,6 +268,42 @@ function sameWorkerSnapshotValue(left: unknown, right: unknown): boolean {
   );
 }
 
+export function merge_worker_host_functions(
+  userPoll: { checkpoint: () => number; threadPointer: WebAssembly.Global } | undefined,
+  workerImportHostFunctions: ReadonlyMap<string, ReadonlyMap<string, CallableFunction>> | undefined,
+  extraHostFunctions: ReadonlyMap<string, ReadonlyMap<string, CallableFunction>> | undefined,
+): ReadonlyMap<string, ReadonlyMap<string, CallableFunction>> | undefined {
+  if (
+    !userPoll &&
+    (!workerImportHostFunctions || workerImportHostFunctions.size === 0) &&
+    (!extraHostFunctions || extraHostFunctions.size === 0)
+  )
+    return undefined;
+  const merged = new Map<string, Map<string, CallableFunction>>();
+  if (userPoll) {
+    merged.set("linux_user_poll_v1", new Map([["checkpoint", userPoll.checkpoint]]));
+    merged.set("linux_user_poll_v2", new Map([["checkpoint", userPoll.checkpoint]]));
+  }
+  const reservedUserPollModules = new Set(["linux_user_poll_v1", "linux_user_poll_v2"]);
+  for (const additions of [workerImportHostFunctions, extraHostFunctions]) {
+    if (additions) {
+      for (const [module, functions] of additions) {
+        if (reservedUserPollModules.has(module))
+          throw new TypeError(`Worker host functions cannot extend reserved namespace ${module}`);
+        const current = merged.get(module);
+        const target = current ?? new Map<string, CallableFunction>();
+        for (const [name, fn] of functions) {
+          if (target.has(name))
+            throw new TypeError(`duplicate Worker host function ${module}.${name}`);
+          target.set(name, fn);
+        }
+        if (!current) merged.set(module, target);
+      }
+    }
+  }
+  return merged;
+}
+
 type Options = {
   main: WebAssembly.Instance;
   memory: WebAssembly.Memory;
@@ -285,6 +321,10 @@ type Options = {
     bytes: Uint8Array<ArrayBuffer>,
   ): ReadonlyMap<string, ReadonlyMap<string, DylinkHostMemory>> | undefined;
   userPoll?: { checkpoint: () => number; threadPointer: WebAssembly.Global };
+  /** Worker host functions supplied by explicitly configured import providers. */
+  workerImportHostFunctions?: ReadonlyMap<string, ReadonlyMap<string, CallableFunction>>;
+  /** Additional Worker host functions installed by the embedding platform. */
+  extraHostFunctions?: ReadonlyMap<string, ReadonlyMap<string, CallableFunction>>;
   replay?: DylinkWorkerSnapshot;
   workerPublicationState?: WorkerPublicationState;
   /** Internal publication barrier run after a new group is registered and before
@@ -1350,12 +1390,11 @@ export class ProcessDylink {
         string,
         ReadonlyMap<string, { signature: string; imported: boolean }>
       >();
-      const hostFunctions = this.#options.userPoll
-        ? new Map<string, ReadonlyMap<string, CallableFunction>>([
-            ["linux_user_poll_v1", new Map([["checkpoint", this.#options.userPoll.checkpoint]])],
-            ["linux_user_poll_v2", new Map([["checkpoint", this.#options.userPoll.checkpoint]])],
-          ])
-        : undefined;
+      const hostFunctions = merge_worker_host_functions(
+        this.#options.userPoll,
+        this.#options.workerImportHostFunctions,
+        this.#options.extraHostFunctions,
+      );
       const hostGlobals = this.#options.userPoll
         ? new Map<string, ReadonlyMap<string, WebAssembly.Global>>([
             [
@@ -1823,12 +1862,11 @@ export class ProcessDylink {
       }
     }
 
-    const hostFunctions = this.#options.userPoll
-      ? new Map<string, ReadonlyMap<string, CallableFunction>>([
-          ["linux_user_poll_v1", new Map([["checkpoint", this.#options.userPoll.checkpoint]])],
-          ["linux_user_poll_v2", new Map([["checkpoint", this.#options.userPoll.checkpoint]])],
-        ])
-      : undefined;
+    const hostFunctions = merge_worker_host_functions(
+      this.#options.userPoll,
+      this.#options.workerImportHostFunctions,
+      this.#options.extraHostFunctions,
+    );
     const hostGlobals = this.#options.userPoll
       ? new Map<string, ReadonlyMap<string, WebAssembly.Global>>([
           [
@@ -3396,12 +3434,11 @@ export class ProcessDylink {
       // new canonical pointers beyond this batch's initialization/clear range.
       this.#cursor = tableEnd;
       let group: Group;
-      const hostFunctions = this.#options.userPoll
-        ? new Map<string, ReadonlyMap<string, CallableFunction>>([
-            ["linux_user_poll_v1", new Map([["checkpoint", this.#options.userPoll.checkpoint]])],
-            ["linux_user_poll_v2", new Map([["checkpoint", this.#options.userPoll.checkpoint]])],
-          ])
-        : undefined;
+      const hostFunctions = merge_worker_host_functions(
+        this.#options.userPoll,
+        this.#options.workerImportHostFunctions,
+        this.#options.extraHostFunctions,
+      );
       const hostGlobals = this.#options.userPoll
         ? new Map<string, ReadonlyMap<string, WebAssembly.Global>>([
             [

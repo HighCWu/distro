@@ -7,6 +7,7 @@ import {
   user_poll_function_imports_supported,
   user_poll_thread_pointer_supported,
 } from "../src/user-functions.ts";
+import { user_module_imports_supported } from "../src/wasm.ts";
 
 const leb = (value: number) => {
   const bytes: number[] = [];
@@ -68,6 +69,41 @@ test("dynamic-loader address import rejects a wrong result or pointer width", ()
   assert.doesNotThrow(() => new WebAssembly.Module(wrongPointer));
   assert.equal(user_function_imports_supported(wrongResult, "i64", true), false);
   assert.equal(user_function_imports_supported(wrongPointer, "i64", true), false);
+});
+
+function provider_import_module(result = 0x7f) {
+  const header = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
+  const types = [2, 0x60, 0, 1, result, 0x60, 0, 0];
+  const imports = [1, ...text("wasm_code_arena_v1"), ...text("create"), 0, 0];
+  const functions = [1, 1];
+  const exports = [1, ...text("_start"), 0, 1];
+  const code = [1, 2, 0, 0x0b];
+  return new Uint8Array([
+    ...header,
+    ...section(1, types),
+    ...section(2, imports),
+    ...section(3, functions),
+    ...section(7, exports),
+    ...section(10, code),
+  ]);
+}
+
+test("Worker provider function imports are opt-in and match declared Wasm signatures", () => {
+  const bytes = provider_import_module();
+  const functions = [
+    { module: "wasm_code_arena_v1", name: "create", parameters: [], results: [0x7f] },
+  ] as const;
+  const imports = new WebAssembly.Module(bytes);
+  const keys = new Set(["wasm_code_arena_v1\0create"]);
+
+  assert.equal(user_module_imports_supported(imports), false);
+  assert.equal(user_function_imports_supported(bytes, "i64", true), false);
+  assert.equal(user_module_imports_supported(imports, keys), true);
+  assert.equal(user_function_imports_supported(bytes, "i64", true, functions), true);
+  assert.equal(
+    user_function_imports_supported(bytes, "i64", true, [{ ...functions[0]!, results: [0x7e] }]),
+    false,
+  );
 });
 
 function signal_syscall_import_module(pointer: number, abiResult = 0x7f, operationResult = 0x7f) {

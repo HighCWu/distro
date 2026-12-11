@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 import { read_wasm_function_import_probe } from "./wasm_binary.ts";
+import type { WorkerImportFunctionSignature, WorkerImportValueType } from "./worker-imports.ts";
 
 const leb = (n: number): number[] =>
   n < 128 ? [n] : [(n & 127) | 128, ...leb(Math.floor(n / 128))];
@@ -104,11 +105,60 @@ function typed_function_imports_supported(
     new WebAssembly.Instance(probe, typed_providers(address));
     return true;
   } catch (error) {
-    if (error instanceof WebAssembly.LinkError || error instanceof WebAssembly.CompileError)
+    if (
+      error instanceof WebAssembly.LinkError ||
+      error instanceof WebAssembly.CompileError ||
+      error instanceof TypeError
+    )
       return false;
     throw error;
   }
 }
+
+function read_function_types(types: Uint8Array): WorkerImportValueType[][][] | null {
+  let offset = 0;
+  const read_u32 = () => {
+    let value = 0;
+    let shift = 0;
+    for (;;) {
+      if (offset >= types.length || shift > 28) return null;
+      const byte = types[offset++]!;
+      value |= (byte & 0x7f) << shift;
+      if ((byte & 0x80) === 0) return value >>> 0;
+      shift += 7;
+    }
+  };
+  const count = read_u32();
+  if (count === null) return null;
+  const signatures: WorkerImportValueType[][][] = [];
+  for (let index = 0; index < count; index++) {
+    // Provider imports currently use the MVP function type form. Keep the
+    // admission check conservative for recursive/GC type sections.
+    if (types[offset++] !== 0x60) return null;
+    const parameterCount = read_u32();
+    if (parameterCount === null || offset + parameterCount > types.length) return null;
+    const parameters = Array.from(types.subarray(offset, offset + parameterCount));
+    offset += parameterCount;
+    const resultCount = read_u32();
+    if (resultCount === null || offset + resultCount > types.length) return null;
+    const results = Array.from(types.subarray(offset, offset + resultCount));
+    offset += resultCount;
+    const validType = (value: number): value is WorkerImportValueType =>
+      value === 0x7f ||
+      value === 0x7e ||
+      value === 0x7d ||
+      value === 0x7c ||
+      value === 0x7b ||
+      value === 0x70 ||
+      value === 0x6f;
+    if (!parameters.every(validType) || !results.every(validType)) return null;
+    signatures.push([parameters, results]);
+  }
+  return offset === types.length ? signatures : null;
+}
+
+const same_types = (left: readonly number[], right: readonly number[]) =>
+  left.length === right.length && left.every((value, index) => value === right[index]);
 
 /** Precommit admission only: never instantiate the user's executable. Copy its
  * type section verbatim and link a function-import-only module against inert
@@ -118,13 +168,42 @@ export function user_function_imports_supported(
   bytes: Uint8Array,
   address: "i32" | "i64",
   requireEntry = false,
+  workerImportFunctions: readonly WorkerImportFunctionSignature[] = [],
 ) {
   const { types, functions, entryType } = read_wasm_function_import_probe(bytes);
+  const extensions = new Map(
+    workerImportFunctions.map((signature) => [`${signature.module}\0${signature.name}`, signature]),
+  );
+  const hasExtensionImport = functions.some(({ module, name }) =>
+    extensions.has(`${module}\0${name}`),
+  );
+  let admitted = functions;
+  if (hasExtensionImport) {
+    const parsedTypes = read_function_types(types);
+    if (!parsedTypes) return false;
+    admitted = [];
+    for (const fn of functions) {
+      const signature = extensions.get(`${fn.module}\0${fn.name}`);
+      if (!signature) {
+        admitted.push(fn);
+        continue;
+      }
+      const actual = parsedTypes[fn.typeIndex];
+      if (
+        !actual ||
+        !actual[0] ||
+        !actual[1] ||
+        !same_types(actual[0], signature.parameters) ||
+        !same_types(actual[1], signature.results)
+      )
+        return false;
+    }
+  }
   if (requireEntry) {
     if (entryType === undefined) return false;
-    functions.push({ module: "_execution", name: "_start", typeIndex: entryType });
+    admitted.push({ module: "_execution", name: "_start", typeIndex: entryType });
   }
-  return typed_function_imports_supported(types, functions, address);
+  return typed_function_imports_supported(types, admitted, address);
 }
 
 /** Validate only the checkpoint imports used by side modules. Other dynamic

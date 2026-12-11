@@ -134,6 +134,13 @@ import {
 import { encode_linux_string } from "./linux-string.ts";
 import { user_function_imports_supported } from "./user-functions.ts";
 import {
+  loadWorkerImportProviders,
+  type LoadedWorkerImportProvider,
+  type WorkerImportFunctionSignature,
+  type WorkerImportProviderDescriptor,
+  type WorkerImportInstance,
+} from "./worker-imports.ts";
+import {
   allocate_shared_memory,
   HALT_KERNEL,
   type Imports,
@@ -172,6 +179,7 @@ export interface InitMessage {
   copy_fault?: CopyFault;
   fork_profile?: ForkProfileRequest;
   dylink_memory_grants?: readonly DylinkMemoryGrant[];
+  worker_import_providers?: readonly WorkerImportProviderDescriptor[];
 }
 export interface ForwardedInitMessage {
   type: "forwarded_init";
@@ -181,6 +189,7 @@ export interface ForwardedInitMessage {
   copy_fault?: CopyFault;
   fork_profile?: ForkProfileRequest;
   dylink_memory_grants?: readonly DylinkMemoryGrant[];
+  worker_import_providers?: readonly WorkerImportProviderDescriptor[];
 }
 interface AbortWorkerInitMessage {
   type: "abort_init";
@@ -201,6 +210,7 @@ export type WorkerMessage =
   | { type: "fork_profile_module_ready"; module_ns: number }
   | { type: "fork_profile_init_posted"; queued_ns: number; post_ns: number }
   | { type: "fork_profile_record"; line: string }
+  | { type: "worker_extension"; provider: string; message: unknown }
   | { type: "boot_console_close" }
   | { type: "terminate_machine"; reason: MachineTerminationReason }
   | { type: "run_on_main"; fn: WasmAddress; arg: WasmAddress }
@@ -329,6 +339,32 @@ function without_worker_membership(user: UserContext | null): UserContext | null
 }
 
 let active_dynamic_worker_state: SharedArrayBuffer | null = null;
+let active_worker_import_providers: LoadedWorkerImportProvider[] = [];
+const active_worker_import_retirements = new Set<() => void>();
+
+function retire_worker_import_instances(): void {
+  for (const retire of [...active_worker_import_retirements]) {
+    try {
+      retire();
+    } catch (error) {
+      console.error("could not retire Worker import provider instance:", error);
+    }
+  }
+  active_worker_import_retirements.clear();
+}
+
+function close_worker_import_providers(): void {
+  retire_worker_import_instances();
+  const providers = active_worker_import_providers;
+  active_worker_import_providers = [];
+  for (const { provider } of providers) {
+    try {
+      provider.close?.();
+    } catch (error) {
+      console.error("could not close Worker import provider:", error);
+    }
+  }
+}
 
 function retire_active_dynamic_worker(): void {
   const state = active_dynamic_worker_state;
@@ -342,6 +378,7 @@ const stop_worker = () => {
     retire_active_dynamic_worker();
     terminate_for_membership_retirement(cleanup_active_worker_membership());
     service_worker_membership = undefined;
+    close_worker_import_providers();
     postMessage({ type: "worker_exit" });
   } finally {
     platform.quit();
@@ -355,6 +392,7 @@ function user_imports({
   parent_user: parent,
   profile,
   hostMemoriesForModule,
+  workerImportProviders,
 }: {
   kernel_memory: WebAssembly.Memory;
   kernel_address: WasmAddressType;
@@ -362,6 +400,7 @@ function user_imports({
   parent_user: UserContext | null;
   profile?: ForkProfile;
   hostMemoriesForModule?: ReturnType<typeof create_dylink_memory_resolver>;
+  workerImportProviders: readonly LoadedWorkerImportProvider[];
 }): {
   context: UserContext | null;
   workerCheckpoint(): number;
@@ -378,6 +417,13 @@ function user_imports({
   imports_mmap_query_v1: Imports["user_mmap_query_v1"];
 } {
   const HALT_USER = create_wasm_halt();
+  const workerImportFunctions: WorkerImportFunctionSignature[] = workerImportProviders.flatMap(
+    ({ functionImports }) => functionImports,
+  );
+  const workerFunctionImportKeys = new Set(
+    workerImportFunctions.map(({ module, name }) => `${module}\0${name}`),
+  );
+  const workerImportRetirements = new WeakMap<WebAssembly.Instance, () => void>();
 
   let context: UserContext | null = parent;
   let instance: WebAssembly.Instance | null = null;
@@ -465,6 +511,93 @@ function user_imports({
         )
       : undefined;
     let created: WebAssembly.Instance;
+    const workerImportImports = Object.create(null) as Record<string, Record<string, unknown>>;
+    const workerImportHostFunctions = new Map<string, ReadonlyMap<string, CallableFunction>>();
+    const workerImportAdapters: WorkerImportInstance[] = [];
+    const reservedImportNamespaces = new Set([
+      "env",
+      "remote_memory_v1",
+      "linux_user_poll_v1",
+      "linux_user_poll_v2",
+      "linux_vfs_seq_v1",
+      "linux_dlopen_v1",
+      "linux_fork_v1",
+      "linux_mmap_init_v1",
+      "linux_mmap_stream_v1",
+      "linux_brk_v1",
+      "linux_mmap_query_v1",
+      "linux",
+      "linux_signal_v1",
+      "linux_signal_syscall_v1",
+      "linux_signal_cancel_v1",
+    ]);
+    const mergeProviderImports = (adapter: WorkerImportInstance) => {
+      for (const [namespace, values] of Object.entries(adapter.imports ?? {})) {
+        if (reservedImportNamespaces.has(namespace))
+          throw new TypeError(
+            `Worker import provider cannot override kernel namespace ${namespace}`,
+          );
+        if (!values || typeof values !== "object")
+          throw new TypeError(`Worker import provider has invalid namespace ${namespace}`);
+        const target =
+          workerImportImports[namespace] ?? (workerImportImports[namespace] = Object.create(null));
+        for (const [name, value] of Object.entries(values)) {
+          if (Object.hasOwn(target, name))
+            throw new TypeError(`duplicate Worker import provider function ${namespace}.${name}`);
+          target[name] = value;
+        }
+      }
+      for (const [namespace, functions] of adapter.hostFunctions ?? []) {
+        const target = workerImportHostFunctions.get(namespace);
+        if (!target) {
+          workerImportHostFunctions.set(namespace, functions);
+          continue;
+        }
+        const merged = new Map(target);
+        for (const [name, fn] of functions) {
+          if (merged.has(name))
+            throw new TypeError(`duplicate dynamic Worker host function ${namespace}.${name}`);
+          merged.set(name, fn);
+        }
+        workerImportHostFunctions.set(namespace, merged);
+      }
+    };
+    try {
+      for (const { id, provider } of workerImportProviders) {
+        const adapter = provider.createInstance({
+          module: context.module,
+          memory: context.memory,
+          address: context.address,
+          getMainInstance: () => created,
+          emit: (message, transfer) =>
+            postMessage({ type: "worker_extension", provider: id, message }, transfer),
+        });
+        if (!adapter || typeof adapter !== "object")
+          throw new TypeError(`Worker import provider ${id} returned an invalid instance`);
+        workerImportAdapters.push(adapter);
+        mergeProviderImports(adapter);
+      }
+    } catch (error) {
+      for (const adapter of workerImportAdapters) {
+        try {
+          adapter.retire?.();
+        } catch {}
+      }
+      throw error;
+    }
+    let retireWorkerImports: (() => void) | undefined;
+    if (workerImportAdapters.some((adapter) => typeof adapter.retire === "function")) {
+      retireWorkerImports = () => {
+        active_worker_import_retirements.delete(retireWorkerImports!);
+        for (const adapter of workerImportAdapters) {
+          try {
+            adapter.retire?.();
+          } catch (error) {
+            console.error("could not retire Worker import provider instance:", error);
+          }
+        }
+      };
+    }
     let maintenanceReady = false;
     let dynamic: ProcessDylink | undefined;
     let dynamicOperationDepth = 0;
@@ -664,6 +797,7 @@ function user_imports({
         privateExports: context.dynamic.privateExports,
         userPoll:
           poll2 && poll_thread ? { checkpoint, threadPointer: poll_thread.global } : undefined,
+        ...(workerImportHostFunctions.size > 0 ? { workerImportHostFunctions } : {}),
         ...(replay ? { replay } : {}),
         ...(replay && context.dynamic.worker_publication
           ? { workerPublicationState: { ...context.dynamic.worker_publication, snapshot: replay } }
@@ -1077,126 +1211,139 @@ function user_imports({
       kernel_instance.exports.vfs_ino_dirty_span_v1.length === 2
         ? kernel_instance.exports.vfs_ino_dirty_span_v1
         : () => -1n;
-    created = new WebAssembly.Instance(context.module, {
-      linux_user_poll_v1: { checkpoint, poll_needed },
-      ...(poll_thread
-        ? { linux_user_poll_v2: { checkpoint, poll_needed, thread_pointer: poll_thread.global } }
-        : {}),
-      linux_vfs_seq_v1: {
-        read: vfs_write_seq_read,
-        ino_seq: vfs_ino_seq_read,
-        ino_dirty: vfs_ino_dirty_read,
-      },
-      linux_dlopen_v1: {
-        abi: () => 1,
-        link_map_abi: () => 1,
-        open: (path: WasmAddress, flags: number) =>
-          dynamic_operation(() => {
-            const runtime = current_worker_runtime();
-            if (runtime && signal_depth === 0 && !dynamic_vfork.blocked(context))
-              return runtime.open(path, flags);
-            return loader()?.open(path, flags) ?? wasm_address_from_number(0, kernel_address);
-          }),
-        symbol: (handle: WasmAddress, name: WasmAddress) =>
-          dynamic_operation(
-            () => loader()?.symbol(handle, name) ?? wasm_address_from_number(0, kernel_address),
-          ),
-        address: (pointer: WasmAddress, info: WasmAddress) =>
-          dynamic_operation(() => loader()?.address(pointer, info) ?? 0),
-        valid: (handle: WasmAddress) =>
-          dynamic_operation(() => {
-            if (dynamic) return dynamic.valid(handle);
-            if (!dynamicBlocked()) dynamicError = "Invalid dynamic library handle";
-            return 0;
-          }),
-        error: (pointer: WasmAddress, size: WasmAddress) =>
-          dynamic_operation(() => {
-            if (dynamic) return dynamic.error(pointer, size);
-            dynamicBlocked();
-            return context ? write_dynamic_error(pointer, size) : -14;
-          }),
-      },
-      env: { memory: context.memory },
-      linux_fork_v1: {
-        checkpoint: (descriptor: WasmAddress) => {
-          const word = (n: number): WasmAddress => (kernel_address === "i64" ? BigInt(n) : n);
-          return dispatch_fork_checkpoint(
-            fork,
-            descriptor,
-            signal_depth === 0 && call_entry === call_start,
-            () =>
-              call_kernel_entry(kernel_instance.exports, kernel_address, () =>
-                kernel_instance.exports.syscall(
-                  word(220),
-                  word(0),
-                  word(0),
-                  word(17),
-                  word(0),
-                  word(0),
-                  word(0),
+    try {
+      created = new WebAssembly.Instance(context.module, {
+        linux_user_poll_v1: { checkpoint, poll_needed },
+        ...(poll_thread
+          ? { linux_user_poll_v2: { checkpoint, poll_needed, thread_pointer: poll_thread.global } }
+          : {}),
+        linux_vfs_seq_v1: {
+          read: vfs_write_seq_read,
+          ino_seq: vfs_ino_seq_read,
+          ino_dirty: vfs_ino_dirty_read,
+        },
+        linux_dlopen_v1: {
+          abi: () => 1,
+          link_map_abi: () => 1,
+          open: (path: WasmAddress, flags: number) =>
+            dynamic_operation(() => {
+              const runtime = current_worker_runtime();
+              if (runtime && signal_depth === 0 && !dynamic_vfork.blocked(context))
+                return runtime.open(path, flags);
+              return loader()?.open(path, flags) ?? wasm_address_from_number(0, kernel_address);
+            }),
+          symbol: (handle: WasmAddress, name: WasmAddress) =>
+            dynamic_operation(
+              () => loader()?.symbol(handle, name) ?? wasm_address_from_number(0, kernel_address),
+            ),
+          address: (pointer: WasmAddress, info: WasmAddress) =>
+            dynamic_operation(() => loader()?.address(pointer, info) ?? 0),
+          valid: (handle: WasmAddress) =>
+            dynamic_operation(() => {
+              if (dynamic) return dynamic.valid(handle);
+              if (!dynamicBlocked()) dynamicError = "Invalid dynamic library handle";
+              return 0;
+            }),
+          error: (pointer: WasmAddress, size: WasmAddress) =>
+            dynamic_operation(() => {
+              if (dynamic) return dynamic.error(pointer, size);
+              dynamicBlocked();
+              return context ? write_dynamic_error(pointer, size) : -14;
+            }),
+        },
+        env: { memory: context.memory },
+        linux_fork_v1: {
+          checkpoint: (descriptor: WasmAddress) => {
+            const word = (n: number): WasmAddress => (kernel_address === "i64" ? BigInt(n) : n);
+            return dispatch_fork_checkpoint(
+              fork,
+              descriptor,
+              signal_depth === 0 && call_entry === call_start,
+              () =>
+                call_kernel_entry(kernel_instance.exports, kernel_address, () =>
+                  kernel_instance.exports.syscall(
+                    word(220),
+                    word(0),
+                    word(0),
+                    word(17),
+                    word(0),
+                    word(0),
+                    word(0),
+                  ),
                 ),
-              ),
-            kernel_instance.exports.seccomp_strict_v1?.() === 1,
-          );
+              kernel_instance.exports.seccomp_strict_v1?.() === 1,
+            );
+          },
         },
-      },
-      linux_mmap_init_v1: {
-        copy: (to: WasmAddress, length: WasmAddress) => mmap_copy.copy(context.memory, to, length),
-      },
-      linux: {
-        syscall: syscall("callback-v1"),
-        syscall_v2: syscall("flags-v2"),
-        get_thread_area: () => {
-          const invoke = () => kernel_leaf(() => kernel_instance.exports.get_thread_area());
-          const value = fork ? fork.kernelCall(invoke) : invoke();
-          poll_thread?.publish(value);
-          return value;
+        linux_mmap_init_v1: {
+          copy: (to: WasmAddress, length: WasmAddress) =>
+            mmap_copy.copy(context.memory, to, length),
         },
-        copy_siginfo: (to: WasmAddress) => {
-          const invoke = () => kernel_leaf(() => kernel_instance.exports.copy_siginfo(to));
-          const result = fork ? fork.kernelCall(invoke) : invoke();
-          const current = siginfo_copy_results.length - 1;
-          if (current >= 0) siginfo_copy_results[current] = result;
-          return result;
+        linux: {
+          syscall: syscall("callback-v1"),
+          syscall_v2: syscall("flags-v2"),
+          get_thread_area: () => {
+            const invoke = () => kernel_leaf(() => kernel_instance.exports.get_thread_area());
+            const value = fork ? fork.kernelCall(invoke) : invoke();
+            poll_thread?.publish(value);
+            return value;
+          },
+          copy_siginfo: (to: WasmAddress) => {
+            const invoke = () => kernel_leaf(() => kernel_instance.exports.copy_siginfo(to));
+            const result = fork ? fork.kernelCall(invoke) : invoke();
+            const current = siginfo_copy_results.length - 1;
+            if (current >= 0) siginfo_copy_results[current] = result;
+            return result;
+          },
         },
-      },
-      linux_signal_v1: {
-        finish(stack: WasmAddress, mask: WasmAddress) {
-          const invoke = () =>
-            kernel_leaf(() => kernel_instance.exports.finish_signal_frame?.(stack, mask) ?? -95);
-          const result = fork ? fork.kernelCall(invoke) : invoke();
-          const current = siginfo_copy_results.length - 1;
-          if (current >= 0 && result < 0 && result !== -95) siginfo_copy_results[current] = result;
-          return result;
+        linux_signal_v1: {
+          finish(stack: WasmAddress, mask: WasmAddress) {
+            const invoke = () =>
+              kernel_leaf(() => kernel_instance.exports.finish_signal_frame?.(stack, mask) ?? -95);
+            const result = fork ? fork.kernelCall(invoke) : invoke();
+            const current = siginfo_copy_results.length - 1;
+            if (current >= 0 && result < 0 && result !== -95)
+              siginfo_copy_results[current] = result;
+            return result;
+          },
+          frame(stack: WasmAddress, mask: WasmAddress) {
+            const invoke = () =>
+              kernel_leaf(() => kernel_instance.exports.copy_signal_frame?.(stack, mask) ?? -95);
+            const result = fork ? fork.kernelCall(invoke) : invoke();
+            const current = siginfo_copy_results.length - 1;
+            if (current >= 0 && result < 0 && result !== -95)
+              siginfo_copy_results[current] = result;
+            return result;
+          },
         },
-        frame(stack: WasmAddress, mask: WasmAddress) {
-          const invoke = () =>
-            kernel_leaf(() => kernel_instance.exports.copy_signal_frame?.(stack, mask) ?? -95);
-          const result = fork ? fork.kernelCall(invoke) : invoke();
-          const current = siginfo_copy_results.length - 1;
-          if (current >= 0 && result < 0 && result !== -95) siginfo_copy_results[current] = result;
-          return result;
+        linux_signal_syscall_v1: {
+          abi: () =>
+            typeof kernel_instance.exports.copy_signal_syscall_v1 === "function" &&
+            typeof kernel_instance.exports.finish_signal_syscall_v1 === "function"
+              ? 1
+              : 0,
+          frame(address: WasmAddress) {
+            const invoke = () =>
+              kernel_leaf(() => kernel_instance.exports.copy_signal_syscall_v1?.(address) ?? -95);
+            return fork ? fork.kernelCall(invoke) : invoke();
+          },
+          finish(address: WasmAddress) {
+            const invoke = () =>
+              kernel_leaf(() => kernel_instance.exports.finish_signal_syscall_v1?.(address) ?? -95);
+            return fork ? fork.kernelCall(invoke) : invoke();
+          },
         },
-      },
-      linux_signal_syscall_v1: {
-        abi: () =>
-          typeof kernel_instance.exports.copy_signal_syscall_v1 === "function" &&
-          typeof kernel_instance.exports.finish_signal_syscall_v1 === "function"
-            ? 1
-            : 0,
-        frame(address: WasmAddress) {
-          const invoke = () =>
-            kernel_leaf(() => kernel_instance.exports.copy_signal_syscall_v1?.(address) ?? -95);
-          return fork ? fork.kernelCall(invoke) : invoke();
-        },
-        finish(address: WasmAddress) {
-          const invoke = () =>
-            kernel_leaf(() => kernel_instance.exports.finish_signal_syscall_v1?.(address) ?? -95);
-          return fork ? fork.kernelCall(invoke) : invoke();
-        },
-      },
-      linux_signal_cancel_v1: { abi: () => 1 },
-    });
+        linux_signal_cancel_v1: { abi: () => 1 },
+        ...workerImportImports,
+      });
+    } catch (error) {
+      retireWorkerImports?.();
+      throw error;
+    }
+    if (retireWorkerImports) {
+      active_worker_import_retirements.add(retireWorkerImports);
+      workerImportRetirements.set(created, retireWorkerImports);
+    }
     if (context.dynamic?.worker_snapshot !== undefined) {
       // A shared callback Worker gets a new module instance, table, and loader
       // object. Reconstruct the published graph before the kernel makes its
@@ -1241,7 +1388,13 @@ function user_imports({
     }
 
     assert(context);
+    const previousWorkerInstance = fresh_memory ? instance : undefined;
     instance = create_instance(context);
+    if (previousWorkerInstance) {
+      const retire = workerImportRetirements.get(previousWorkerInstance);
+      workerImportRetirements.delete(previousWorkerInstance);
+      retire?.();
+    }
     fork = uses_fork_continuation(context.module)
       ? new ForkContinuation(
           instance,
@@ -1361,8 +1514,8 @@ function user_imports({
             if (get_kernel_instance().exports.dynamic_file_pin_abi_v1?.() !== 1) return -8;
           }
           if (
-            !user_module_imports_supported(module) ||
-            !user_function_imports_supported(bytes, kernel_address, true) ||
+            !user_module_imports_supported(module, workerFunctionImportKeys) ||
+            !user_function_imports_supported(bytes, kernel_address, true, workerImportFunctions) ||
             !fork_continuation_exports_supported(module)
           ) {
             return -8; // exec format error
@@ -1790,19 +1943,23 @@ function user_imports({
   return result;
 }
 
-function start({
-  fn,
-  arg,
-  vmlinux,
-  memory,
-  kernel_address,
-  user: initial_user_context,
-  user_copy_status,
-  shared_user_prepare = false,
-  copy_fault,
-  fork_profile,
-  dylink_memory_grants,
-}: InitMessage) {
+function start(
+  init: InitMessage,
+  workerImportProviders: readonly LoadedWorkerImportProvider[] = [],
+) {
+  const {
+    fn,
+    arg,
+    vmlinux,
+    memory,
+    kernel_address,
+    user: initial_user_context,
+    user_copy_status,
+    shared_user_prepare = false,
+    copy_fault,
+    fork_profile,
+    dylink_memory_grants,
+  } = init;
   const profile = create_fork_profile(fork_profile, profile_output);
   if (profile) postMessage({ type: "fork_profile_started" });
   let user_context = shared_user_prepare
@@ -1887,6 +2044,7 @@ function start({
     parent_user: user_context,
     profile,
     hostMemoriesForModule,
+    workerImportProviders,
   });
 
   const imports = {
@@ -2158,6 +2316,7 @@ function start({
         service_worker_membership = undefined;
         service_worker_checkpoint = undefined;
         service_worker_kernel_checkpoint_v2 = undefined;
+        close_worker_import_providers();
         postMessage({ type: "worker_exit" });
       },
     }),
@@ -2223,12 +2382,15 @@ function start_with_shared_ack(init: InitMessage): void {
   if (init.dynamic_thread_worker && init.user?.dynamic?.active_workers) {
     active_dynamic_worker_state = init.user.dynamic.active_workers;
   }
-  try {
-    start(init);
-    retire_active_dynamic_worker();
-  } catch (error) {
+  const handleStartError = (error: unknown, asynchronous: boolean) => {
     if (!init.shared_user_prepare || !init.user_copy_status) {
       retire_active_dynamic_worker();
+      if (asynchronous) {
+        console.error("Worker startup failed:", error);
+        postMessage({ type: "terminate_machine", reason: MachineTerminationReason.Panic });
+        stop_worker();
+        return;
+      }
       throw error;
     }
     const status = Atomics.load(init.user_copy_status, 0);
@@ -2239,12 +2401,36 @@ function start_with_shared_ack(init: InitMessage): void {
       retire_active_dynamic_worker();
       terminate_for_membership_retirement(cleanup_active_worker_membership());
       service_worker_membership = undefined;
+      if (asynchronous) {
+        console.error("shared dynamic Worker startup failed:", error);
+        postMessage({ type: "terminate_machine", reason: MachineTerminationReason.Panic });
+        stop_worker();
+        return;
+      }
       throw error;
     }
     console.error("shared dynamic Worker preparation failed:", error);
     if (status === 0) settle_user_copy(init.user_copy_status, -5); // EIO: never publish an unprepared child.
     stop_worker();
+  };
+  const startLoaded = (providers: readonly LoadedWorkerImportProvider[], asynchronous: boolean) => {
+    active_worker_import_providers = [...providers];
+    try {
+      start(init, providers);
+      retire_active_dynamic_worker();
+    } catch (error) {
+      handleStartError(error, asynchronous);
+    }
+  };
+  if (!init.worker_import_providers?.length) {
+    startLoaded([], false);
+    return;
   }
+  void loadWorkerImportProviders(init.worker_import_providers, (provider, message, transfer) =>
+    postMessage({ type: "worker_extension", provider, message }, transfer),
+  )
+    .then((providers) => startLoaded(providers, true))
+    .catch((error) => handleStartError(error, true));
 }
 
 listen_endpoint(endpoint, {
@@ -2271,6 +2457,7 @@ listen_endpoint(endpoint, {
           ...init,
           shared_user_prepare: message.shared_user_prepare ?? init.shared_user_prepare,
           copy_fault: message.copy_fault,
+          worker_import_providers: message.worker_import_providers,
           // Grants come from the trusted wrapper posted by the main agent.
           // Ignore any similarly named field in the payload on the supplied port.
           dylink_memory_grants: message.dylink_memory_grants,

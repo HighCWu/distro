@@ -29,12 +29,22 @@ import {
   wasm_table_get,
 } from "./wasm.ts";
 import type { ForwardedInitMessage, InitMessage, WorkerMessage } from "./worker.ts";
+import type { WorkerImportProviderDescriptor } from "./worker-imports.ts";
 import {
   dylink_memory_grants,
   snapshot_dylink_memory_grants,
   type DylinkMemoryGrant,
 } from "./dylink_memory_grants.ts";
 import { create_fork_profile, emit_fork_profile_record } from "./fork-profile.ts";
+
+export type {
+  WorkerImportFunctionSignature,
+  WorkerImportInstance,
+  WorkerImportInstanceOptions,
+  WorkerImportProvider,
+  WorkerImportProviderDescriptor,
+  WorkerImportValueType,
+} from "./worker-imports.ts";
 
 export type { DeviceTreeNode } from "./devicetree.ts";
 export {
@@ -117,6 +127,10 @@ export interface BootMachineOptions {
   args?: readonly string[];
   /** Plugins to configure in array order before the machine boots. */
   plugins?: readonly MachinePluginInput[];
+  /** Explicit Worker import providers. Omitted providers are never loaded. */
+  workerImportProviders?: readonly WorkerImportProviderDescriptor[];
+  /** Receives messages emitted by a configured Worker import provider. */
+  onWorkerMessage?(provider: string, message: unknown): void;
   /** Initial ramdisk loaded into memory and passed to the kernel. */
   initcpio?: MaybePromise<ArrayBufferView>;
 }
@@ -399,6 +413,9 @@ export async function bootMachine(options: BootMachineOptions): Promise<Machine>
                   user_copy_status: message.user_copy_status,
                   shared_user_prepare: message.shared_user_prepare,
                   ...(message.fork_profile ? { fork_profile: message.fork_profile } : {}),
+                  ...(options.workerImportProviders?.length
+                    ? { worker_import_providers: options.workerImportProviders }
+                    : {}),
                 });
               } catch (error) {
                 message.port.close();
@@ -424,6 +441,13 @@ export async function bootMachine(options: BootMachineOptions): Promise<Machine>
               break;
             case "fork_profile_record":
               emit_fork_profile_record(message.line);
+              break;
+            case "worker_extension":
+              try {
+                options.onWorkerMessage?.(message.provider, message.message);
+              } catch (error) {
+                void fail(error);
+              }
               break;
             case "boot_console_write":
               boot_console_write(message.message);
@@ -512,6 +536,9 @@ export async function bootMachine(options: BootMachineOptions): Promise<Machine>
         user,
         user_copy_status: null,
         shared_user_prepare: false,
+        ...(options.workerImportProviders?.length
+          ? { worker_import_providers: options.workerImportProviders }
+          : {}),
       });
       return 0;
     };
