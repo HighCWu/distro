@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import test from "node:test";
 import { createWorkerImportProvider, workerImportFunctions } from "../src/WorkerImports.mjs";
 
@@ -77,6 +78,25 @@ test("code-arena Worker provider maps only explicitly configured namespaces", ()
   assert.deepEqual(Object.keys(adapter.imports).sort(), ["example_compat_v1", "example_v1"]);
   assert.deepEqual([...adapter.hostFunctions.keys()].sort(), ["example_compat_v1", "example_v1"]);
   provider.close();
+});
+
+test("provider close cancels pending cache hydration over the injected transport", async () => {
+  let closed;
+  const provider = createWorkerImportProvider({}, (message, transfer) => {
+    if (message.type !== "code_cache_hydrate_req") return;
+    const peer = structuredClone(message.port, { transfer });
+    closed = once(peer, "close");
+    peer.start();
+  });
+  provider.createInstance({
+    module: moduleWithImport("wasm_code_arena_v1", "create"),
+    memory: new WebAssembly.Memory({ initial: 1 }),
+    address: "i64",
+    getMainInstance: () => ({ exports: {} }),
+  });
+  provider.close();
+  assert.ok(closed, "the injected transport received a hydration request");
+  await closed;
 });
 
 test("code-arena Worker provider does not add imports when the module does not request them", () => {

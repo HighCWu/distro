@@ -34,8 +34,12 @@ function now() {
   return typeof performance?.now === "function" ? performance.now() : Date.now();
 }
 
+const ignoreMessage = () => {};
+
 function createCacheHost(options, emit) {
-  const hasWorkerHost = typeof globalThis.postMessage === "function";
+  const hasWorkerHost = emit !== ignoreMessage && typeof MessageChannel === "function";
+  const pendingHydrations = new Set();
+  let closing = false;
   const compiledHashes = new Set();
   let moduleShareQueue = [];
   let moduleShareTimer;
@@ -77,6 +81,45 @@ function createCacheHost(options, emit) {
     } catch {}
   };
 
+  function requestHostSnapshot(rehydrate, knownCount, timeoutMs) {
+    if (closing) return Promise.resolve(null);
+    return new Promise((resolve) => {
+      const channel = new MessageChannel();
+      const finish = (data) => {
+        if (!pendingHydrations.delete(cancel)) return;
+        clearTimeout(timer);
+        channel.port1.onmessage = null;
+        channel.port1.onmessageerror = null;
+        channel.port1.removeEventListener("close", cancel);
+        channel.port1.close();
+        channel.port2.close();
+        resolve(data);
+      };
+      const cancel = () => finish(null);
+      const timer = setTimeout(cancel, timeoutMs);
+      pendingHydrations.add(cancel);
+      channel.port1.onmessage = ({ data }) => finish(data);
+      channel.port1.onmessageerror = cancel;
+      channel.port1.addEventListener("close", cancel);
+      try {
+        emit(
+          {
+            type: "code_cache_hydrate_req",
+            dbName: options.dbName,
+            supportsPacked: typeof SharedArrayBuffer === "function",
+            supportsCompiledModules: true,
+            rehydrate,
+            knownCount,
+            port: channel.port2,
+          },
+          [channel.port2],
+        );
+      } catch {
+        cancel();
+      }
+    });
+  }
+
   let cache;
   try {
     cache = createPersistentCodeCache({
@@ -95,60 +138,17 @@ function createCacheHost(options, emit) {
           emit({ type: "code_cache_put", batch }, transfer);
         } catch {}
       },
-      hydrateFromHost:
-        hasWorkerHost && typeof MessageChannel === "function"
-          ? (info) =>
-              new Promise((resolve) => {
-                let channel;
-                let timer;
-                let settled = false;
-                const finish = (rows) => {
-                  if (settled) return;
-                  settled = true;
-                  if (timer !== undefined) clearTimeout(timer);
-                  try {
-                    if (channel) {
-                      channel.port1.onmessage = null;
-                      channel.port1.close();
-                    }
-                  } catch {}
-                  resolve(rows);
-                };
-                try {
-                  channel = new MessageChannel();
-                  timer = setTimeout(() => finish(null), 30000);
-                  channel.port1.onmessage = ({ data }) => {
-                    const compiledModules = data?.compiledModules ?? null;
-                    if (data?.sharedBuffer) {
-                      finish({
-                        sharedBuffer: data.sharedBuffer,
-                        count: data.count,
-                        deltaRows: data.deltaRows,
-                        compiledModules,
-                      });
-                    } else if (Array.isArray(data?.rows)) {
-                      finish(compiledModules ? { rows: data.rows, compiledModules } : data.rows);
-                    } else {
-                      finish(compiledModules ? { compiledModules } : null);
-                    }
-                  };
-                  emit(
-                    {
-                      type: "code_cache_hydrate_req",
-                      dbName: options.dbName,
-                      supportsPacked: typeof SharedArrayBuffer === "function",
-                      supportsCompiledModules: true,
-                      rehydrate: Boolean(info?.rehydrate),
-                      knownCount: Number.isFinite(info?.hydratedEntries) ? info.hydratedEntries : 0,
-                      port: channel.port2,
-                    },
-                    [channel.port2],
-                  );
-                } catch {
-                  finish(null);
-                }
-              })
-          : null,
+      hydrateFromHost: hasWorkerHost
+        ? async (info) => {
+            const data = await requestHostSnapshot(
+              Boolean(info?.rehydrate),
+              Number.isFinite(info?.hydratedEntries) ? info.hydratedEntries : 0,
+              30000,
+            );
+            if (data?.sharedBuffer || data?.compiledModules) return data;
+            return Array.isArray(data?.rows) ? data.rows : null;
+          }
+        : null,
       onModuleCompiled(hash, module) {
         try {
           if (!hash || !module || compiledHashes.has(hash)) return;
@@ -175,8 +175,7 @@ function createCacheHost(options, emit) {
       rehydratedOnce ||
       !cache ||
       !hasWorkerHost ||
-      typeof cache.hydrateIncremental !== "function" ||
-      typeof MessageChannel !== "function"
+      typeof cache.hydrateIncremental !== "function"
     )
       return;
     const stats = cache.getStats?.();
@@ -194,44 +193,17 @@ function createCacheHost(options, emit) {
       debug.sharedBufferBytes > 0 &&
       debug.skipReason !== "all_early_keys" &&
       (debug.rowCount || 0) >= 1024;
-    try {
-      const channel = new MessageChannel();
-      let settled = false;
-      const cleanup = () => {
-        if (settled) return;
-        settled = true;
-        try {
-          channel.port1.onmessage = null;
-          channel.port1.close();
-        } catch {}
-      };
-      const timer = setTimeout(cleanup, 35000);
-      channel.port1.onmessage = ({ data }) => {
-        clearTimeout(timer);
-        cleanup();
-        if (!data || cache === null) return;
-        try {
-          cache.hydrateIncremental({
-            sharedBuffer: hasPacked ? null : (data.sharedBuffer ?? null),
-            count: hasPacked ? undefined : data.count,
-            deltaRows: Array.isArray(data.deltaRows) ? data.deltaRows : null,
-            compiledModules: data.compiledModules ?? null,
-          });
-        } catch {}
-      };
-      emit(
-        {
-          type: "code_cache_hydrate_req",
-          dbName: options.dbName,
-          supportsPacked: typeof SharedArrayBuffer === "function",
-          supportsCompiledModules: true,
-          rehydrate: true,
-          knownCount: Number.isFinite(stats?.hydratedEntries) ? stats.hydratedEntries : 0,
-          port: channel.port2,
-        },
-        [channel.port2],
-      );
-    } catch {}
+    void requestHostSnapshot(true, Number.isFinite(stats?.hydratedEntries) ? stats.hydratedEntries : 0, 35000)
+      .then((data) => {
+        if (!data || !cache) return;
+        cache.hydrateIncremental({
+          sharedBuffer: hasPacked ? null : (data.sharedBuffer ?? null),
+          count: hasPacked ? undefined : data.count,
+          deltaRows: Array.isArray(data.deltaRows) ? data.deltaRows : null,
+          compiledModules: data.compiledModules ?? null,
+        });
+      })
+      .catch(() => {});
   };
 
   void cache?.ready?.then(() => {}).catch(() => {});
@@ -250,6 +222,8 @@ function createCacheHost(options, emit) {
       return result;
     },
     close() {
+      closing = true;
+      for (const cancel of pendingHydrations) cancel();
       flushCompiledModules();
       compiledHashes.clear();
       rehydratedOnce = false;
@@ -267,7 +241,7 @@ function createCacheHost(options, emit) {
 }
 
 /** Create the public code-arena ABI as an opt-in kernel Worker provider. */
-export function createWorkerImportProvider(options = {}, emit = () => {}) {
+export function createWorkerImportProvider(options = {}, emit = ignoreMessage) {
   const namespaces = providerNamespaces(options);
   const helperNames = Array.isArray(options?.helperNames) ? [...options.helperNames] : [];
   const codeCacheOptions = {
