@@ -20,8 +20,18 @@ import {
   wasm_pointer_to_number,
   wasm_size_to_number,
   wasm_table_get,
+  wasm_value_to_number,
   type WasmMemoryDescriptor,
 } from "../src/wasm.ts";
+
+test("scalar conversion rejects both signs beyond the exact integer range", () => {
+  for (const sign of [-1n, 1n]) {
+    const edge = sign * (1n << 53n);
+    assert.equal(wasm_value_to_number(edge - sign), Number(edge - sign));
+    for (const n of [edge, edge + sign, Number(edge), Number(edge + sign)])
+      assert.throws(() => wasm_value_to_number(n), RangeError);
+  }
+});
 
 function wasm_module(hex: string) {
   return new WebAssembly.Module(

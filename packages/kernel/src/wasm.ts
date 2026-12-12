@@ -121,7 +121,9 @@ export interface WasmMemoryDescriptor extends Omit<
 /** Converts a Wasm scalar to JavaScript without silently losing integer bits. */
 export function wasm_value_to_number(value: WasmAddress, name = "Wasm value"): number {
   const number = typeof value === "bigint" ? Number(value) : value;
-  if (!Number.isSafeInteger(number) || BigInt(number) !== BigInt(value)) {
+  // Every integer in the safe range is exact. A larger BigInt cannot round
+  // back into that range since both ±2^53 are exactly representable.
+  if (!Number.isSafeInteger(number)) {
     throw new RangeError(`${name} is outside JavaScript's safe integer range`);
   }
   return number;
