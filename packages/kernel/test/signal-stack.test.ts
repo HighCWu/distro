@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { allocate_shared_memory, HALT_KERNEL } from "../src/wasm.ts";
 import {
+  create_signal_stack_writer,
   read_signal_stack_pointer,
   call_on_signal_stack,
   call_kernel_entry,
@@ -105,6 +106,45 @@ test("signal callback cleanup retires only its frame, preserves SjLj, and skips 
 
 for (const address of ["i32", "i64"] as const) {
   const p = (n: number) => (address === "i64" ? BigInt(n) : n);
+  test(`${address}: syscall entry reads a live SP after growth and exec`, () => {
+    const { memory } = allocate_shared_memory(1, 3, undefined, address);
+    const { memory: kernel } = allocate_shared_memory(1, 3, undefined, address);
+    const write = create_signal_stack_writer(kernel, address);
+    const sp = new WebAssembly.Global({ value: address, mutable: true }, p(32768));
+    const user = { __stack_pointer: sp };
+    const size = address === "i64" ? 8 : 4;
+    const load = (offset: number) => {
+      const view = new DataView(kernel.buffer);
+      return address === "i64" ? view.getBigUint64(offset, true) : view.getUint32(offset, true);
+    };
+    assert.equal(write(user, memory, address, p(3)), 0);
+    assert.equal(load(3), p(32768));
+    sp.value = p(65536);
+    assert.equal(write(user, memory, address, p(3)), 0);
+    assert.equal(load(3), p(65536));
+    assert.equal(write(user, memory, address, p(65537 - size)), -14);
+    assert.equal(write(user, memory, address, p(-1)), -14);
+    sp.value = p(65537);
+    assert.equal(write(user, memory, address, p(3)), -95);
+    assert.equal(load(3), p(65536));
+    const grow = (m: WebAssembly.Memory) =>
+      (m.grow as (n: number | bigint) => unknown).call(m, p(1));
+    grow(memory);
+    grow(kernel);
+    assert.equal(write(user, memory, address, p(131072 - size)), 0);
+    assert.equal(load(131072 - size), p(65537));
+    const other = address === "i64" ? "i32" : "i64";
+    const next = {
+      __stack_pointer: new WebAssembly.Global(
+        { value: other, mutable: true },
+        other === "i64" ? 73n : 73,
+      ),
+    };
+    assert.equal(write(next, memory, other, p(3)), 0);
+    assert.equal(write({}, memory, other, p(3)), -95);
+    assert.equal(load(3), p(73));
+  });
+
   test(`${address}: callbacks, leaf imports and non-local syscalls restore their caller phase`, () => {
     const stack = new WebAssembly.Global({ value: address, mutable: true }, p(60000));
     let phase = 1;

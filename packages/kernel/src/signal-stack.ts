@@ -5,6 +5,7 @@ import {
   wasm_pointer_to_number,
   wasm_size_to_number,
   refresh_memory,
+  refresh_memory_range,
   type WasmAddress,
   type WasmAddressType,
 } from "./wasm.ts";
@@ -129,14 +130,14 @@ function memory_limit(
   address: WasmAddressType,
   required: number,
 ): number {
-  if (required > memory.buffer.byteLength) {
-    // A remote isolate may have grown shared memory while Chromium retained
-    // this isolate's old fixed-length wrapper. Never grow its actual size here.
-    try {
-      refresh_memory(memory, address);
-    } catch {
-      /* Invalid/unavailable memory still refuses below. */
-    }
+  const length = memory.buffer.byteLength;
+  if (required <= length) return length;
+  // A remote isolate may have grown shared memory while Chromium retained
+  // this isolate's old fixed-length wrapper. Never grow its actual size here.
+  try {
+    refresh_memory(memory, address);
+  } catch {
+    /* Invalid/unavailable memory still refuses below. */
   }
   return memory.buffer.byteLength;
 }
@@ -157,6 +158,41 @@ export function read_signal_stack_pointer(
   }
 }
 
+/** The kernel samples the live user SP on syscall entry. Cache only the
+ * destination view. Exec can replace the source instance and either memory
+ * can grow independently, including on a different Worker. */
+export function create_signal_stack_writer(kernel: WebAssembly.Memory, width: WasmAddressType) {
+  const size = width === "i64" ? 8 : 4;
+  let view: DataView | undefined;
+  return (
+    user: WebAssembly.Exports,
+    memory: WebAssembly.Memory,
+    address: WasmAddressType,
+    to: WasmAddress,
+  ): number => {
+    const raw = read_signal_stack_pointer(user, memory, address);
+    if (raw === null) return -95;
+    // read_signal_stack_pointer has already checked the full unsigned value.
+    const sp = typeof raw === "number" ? raw >>> 0 : raw;
+    if (width === "i32" && sp > 0xffffffff) return -75;
+    try {
+      const offset = wasm_pointer_to_number(to);
+      let buffer = kernel.buffer;
+      if (offset > buffer.byteLength - size) {
+        refresh_memory_range(kernel, to, size);
+        buffer = kernel.buffer;
+        if (offset > buffer.byteLength - size) return -14;
+      }
+      if (view?.buffer !== buffer) view = new DataView(buffer);
+      if (width === "i64") view.setBigUint64(offset, BigInt(sp), true);
+      else view.setUint32(offset, Number(sp), true);
+      return 0;
+    } catch {
+      return -14;
+    }
+  };
+}
+
 /** Engine exceptions unwind Wasm call frames, not the linear C stack global.
  * Reset a kernel invocation only when it exits non-locally; a user's eventual
  * SjLj catchpad owns restoration of its separate user stack. */
@@ -173,8 +209,8 @@ export function call_kernel_entry<T>(
   // The syscall entry performs its own generic transition; leaf execution
   // exports do not. Both need exception restoration to the live caller.
   const phase = bridge?.(2);
-  const save_irq = exports.callback_irq_save_v1;
-  const restore_irq = exports.callback_irq_restore_v1;
+  const save_irq = depth ? exports.callback_irq_save_v1 : undefined;
+  const restore_irq = depth ? exports.callback_irq_restore_v1 : undefined;
   let irq: number | undefined;
   if (depth && typeof save_irq === "function" && typeof restore_irq === "function") {
     const flags: unknown = save_irq();
@@ -191,8 +227,8 @@ export function call_kernel_entry<T>(
     if (global) global.value = saved;
     throw error;
   } finally {
-    if (depth) kernel_depth.set(exports, depth);
-    else kernel_depth.delete(exports);
+    // Zero and absence mean inactive. Reuse the weak entry across syscalls.
+    kernel_depth.set(exports, depth);
     // A non-local user jump may resume inside the allocator. Restore its
     // live kernel caller, but never enter C after do_exit handed the CPU away.
     if (!exited) {

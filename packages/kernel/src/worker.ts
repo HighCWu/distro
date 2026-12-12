@@ -50,7 +50,7 @@ import {
   fork_child_return_supported,
 } from "./user-poll.ts";
 import {
-  read_signal_stack_pointer,
+  create_signal_stack_writer,
   call_on_signal_stack,
   call_signal_callback,
   call_kernel_entry,
@@ -430,6 +430,7 @@ function user_imports({
 
   let context: UserContext | null = parent;
   let instance: WebAssembly.Instance | null = null;
+  const write_stack_pointer = create_signal_stack_writer(kernel_memory, kernel_address);
   const poll_threads = new WeakMap<WebAssembly.Instance, ReturnType<typeof user_poll_thread>>();
   let pending_module_bytes: Uint8Array<ArrayBuffer> | null = null;
   let pending: UserContext | null = null;
@@ -1796,22 +1797,7 @@ function user_imports({
     imports_signal_v1: {
       stack_pointer(to) {
         if (!instance || !context) return -95;
-        const raw = read_signal_stack_pointer(instance.exports, context.memory, context.address);
-        if (raw === null) return -95;
-        try {
-          const value = wasm_pointer_to_number(raw);
-          if (kernel_address === "i32" && value > 0xffffffff) return -75;
-          const size = kernel_address === "i64" ? 8 : 4;
-          refresh_memory_range(kernel_memory, to, size);
-          const bytes = memory_bytes(kernel_memory, wasm_pointer_to_number(to), size);
-          if (!bytes) return -14;
-          const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-          if (kernel_address === "i64") view.setBigUint64(0, BigInt(value), true);
-          else view.setUint32(0, value, true);
-          return 0;
-        } catch {
-          return -14;
-        }
+        return write_stack_pointer(instance.exports, context.memory, context.address, to);
       },
       call_handler(trampoline, fn, sig, sp, base, size, flags) {
         if (!instance || !context) return -95;
