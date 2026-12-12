@@ -53,6 +53,7 @@ import {
   create_signal_stack_writer,
   call_on_signal_stack,
   call_signal_callback,
+  bind_kernel_entry,
   call_kernel_entry,
   call_plain_signal_handler,
   call_user_callback,
@@ -506,14 +507,12 @@ function user_imports({
 
   function create_instance(context: UserContext): WebAssembly.Instance {
     const kernel_instance = get_kernel_instance();
+    const enter_kernel = bind_kernel_entry(kernel_instance.exports, kernel_address);
+    const read_thread_area = () => enter_kernel(kernel_instance.exports.get_thread_area, true);
     const poll2 = WebAssembly.Module.imports(context.module).some(
       (entry) => entry.module === "linux_user_poll_v2",
     );
-    const poll_thread = poll2
-      ? user_poll_thread(context.address, () =>
-          kernel_leaf(() => kernel_instance.exports.get_thread_area()),
-        )
-      : undefined;
+    const poll_thread = poll2 ? user_poll_thread(context.address, read_thread_area) : undefined;
     let created: WebAssembly.Instance;
     const workerImportImports = Object.create(null) as Record<string, Record<string, unknown>>;
     const workerImportHostFunctions = new Map<string, ReadonlyMap<string, CallableFunction>>();
@@ -1133,7 +1132,7 @@ function user_imports({
           return kernel_address === "i64" ? -95n : -95;
         const original_instance = instance;
         const kernelInvoke = () =>
-          call_kernel_entry(kernel_instance.exports, kernel_address, () =>
+          enter_kernel(() =>
             kernel_instance.exports.syscall(nr, arg0, arg1, arg2, arg3, arg4, arg5),
           );
         const invoke = () => {
@@ -1264,7 +1263,7 @@ function user_imports({
               descriptor,
               signal_depth === 0 && call_entry === call_start,
               () =>
-                call_kernel_entry(kernel_instance.exports, kernel_address, () =>
+                enter_kernel(() =>
                   kernel_instance.exports.syscall(
                     word(220),
                     word(0),
@@ -1287,8 +1286,7 @@ function user_imports({
           syscall: syscall("callback-v1"),
           syscall_v2: syscall("flags-v2"),
           get_thread_area: () => {
-            const invoke = () => kernel_leaf(() => kernel_instance.exports.get_thread_area());
-            const value = fork ? fork.kernelCall(invoke) : invoke();
+            const value = fork ? fork.kernelCall(read_thread_area) : read_thread_area();
             poll_thread?.publish(value);
             return value;
           },

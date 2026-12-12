@@ -4,6 +4,8 @@ import test from "node:test";
 import { allocate_shared_memory, HALT_KERNEL } from "../src/wasm.ts";
 import {
   create_signal_stack_writer,
+  bind_kernel_entry,
+  kernel_entry_active,
   read_signal_stack_pointer,
   call_on_signal_stack,
   call_kernel_entry,
@@ -170,24 +172,25 @@ for (const address of ["i32", "i64"] as const) {
     };
     const jump = new WebAssembly.Exception(new WebAssembly.Tag({ parameters: [] }), []);
     const exec = Symbol("replace user image, not a dead task");
+    const syscall = bind_kernel_entry(exports, address);
+    const leaf = bind_kernel_entry(exports, address);
+    let currentSP = 60000;
     for (const error of [undefined, jump, exec, HALT_KERNEL]) {
+      stack.value = p(++currentSP);
       phase = 1;
       transitions.length = 0;
       irqCallers.length = 0;
       const invoke = () =>
-        call_kernel_entry(exports, address, () => {
+        syscall(() => {
+          assert.ok(kernel_entry_active(exports));
           phase = 0; // ordinary syscall's generic entry
           stack.value = p(59000);
           return call_user_callback(exports, address, () => {
             assert.equal(phase, 1);
-            call_kernel_entry(
-              exports,
-              address,
-              () => {
-                assert.equal(phase, 0, "leaf imports must enter kernel context");
-              },
-              true,
-            );
+            leaf(() => {
+              assert.equal(phase, 0, "leaf imports must enter kernel context");
+              assert.equal(irqCallers.length, 2, "kernel callback and leaf share the entry depth");
+            }, true);
             assert.equal(phase, 1);
             return call_kernel_entry(exports, address, () => {
               phase = 0;
@@ -209,8 +212,8 @@ for (const address of ["i32", "i64"] as const) {
         assert.equal(irqCallers.length, 0);
         assert.ok(transitions.includes(0), "the allocator's kernel caller must be restored");
       }
-      if (error !== undefined) assert.equal(stack.value, p(60000));
-      stack.value = p(60000);
+      assert.equal(kernel_entry_active(exports), false);
+      if (error !== undefined) assert.equal(stack.value, p(currentSP));
     }
     assert.equal(
       call_user_callback({}, address, () => 19),

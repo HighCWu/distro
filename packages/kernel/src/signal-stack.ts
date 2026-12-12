@@ -10,7 +10,7 @@ import {
   type WasmAddressType,
 } from "./wasm.ts";
 
-const kernel_depth = new WeakMap<WebAssembly.Exports, number>();
+const kernel_entries = new WeakMap<WebAssembly.Exports, { depth: number }>();
 const user_callback_depth = new WeakMap<WebAssembly.Exports, number>();
 
 export function user_callback_active(exports: WebAssembly.Exports): boolean {
@@ -19,7 +19,7 @@ export function user_callback_active(exports: WebAssembly.Exports): boolean {
 
 /** Compiler checkpoints cannot run pending return work inside a live callback. */
 export function kernel_entry_active(exports: WebAssembly.Exports): boolean {
-  return (kernel_depth.get(exports) ?? 0) !== 0;
+  return (kernel_entries.get(exports)?.depth ?? 0) !== 0;
 }
 
 function context_bridge(exports: WebAssembly.Exports) {
@@ -193,54 +193,66 @@ export function create_signal_stack_writer(kernel: WebAssembly.Memory, width: Wa
   };
 }
 
-/** Engine exceptions unwind Wasm call frames, not the linear C stack global.
- * Reset a kernel invocation only when it exits non-locally; a user's eventual
- * SjLj catchpad owns restoration of its separate user stack. */
 export function call_kernel_entry<T>(
   exports: WebAssembly.Exports,
   address: WasmAddressType,
   invoke: () => T,
   leaf = false,
 ): T {
+  return bind_kernel_entry(exports, address)(invoke, leaf);
+}
+
+/** Bind only the fixed exports of this kernel instance. All user instances
+ * and nested callbacks on the same kernel share its current entry depth. */
+export function bind_kernel_entry(exports: WebAssembly.Exports, address: WasmAddressType) {
   const global = stack_global(exports, address);
-  const saved = global?.value;
-  const depth = kernel_depth.get(exports) ?? 0;
   const bridge = context_bridge(exports);
-  // The syscall entry performs its own generic transition; leaf execution
-  // exports do not. Both need exception restoration to the live caller.
-  const phase = bridge?.(2);
-  const save_irq = depth ? exports.callback_irq_save_v1 : undefined;
-  const restore_irq = depth ? exports.callback_irq_restore_v1 : undefined;
-  let irq: number | undefined;
-  if (depth && typeof save_irq === "function" && typeof restore_irq === "function") {
-    const flags: unknown = save_irq();
-    if (flags !== 0 && flags !== 1) throw new Error("invalid callback IRQ execution ABI");
-    irq = flags;
+  let existing = kernel_entries.get(exports);
+  if (!existing) {
+    existing = { depth: 0 };
+    kernel_entries.set(exports, existing);
   }
-  let exited = false;
-  kernel_depth.set(exports, depth + 1);
-  try {
-    if (leaf) bridge?.(0);
-    return invoke();
-  } catch (error) {
-    exited = error === HALT_KERNEL;
-    if (global) global.value = saved;
-    throw error;
-  } finally {
-    // Zero and absence mean inactive. Reuse the weak entry across syscalls.
-    kernel_depth.set(exports, depth);
-    // A non-local user jump may resume inside the allocator. Restore its
-    // live kernel caller, but never enter C after do_exit handed the CPU away.
-    if (!exited) {
-      try {
-        if (phase !== undefined) bridge!(phase);
-        if (irq !== undefined && typeof restore_irq === "function") restore_irq(irq);
-      } catch (error) {
-        if (global) global.value = saved;
-        throw error;
+  const state = existing;
+  return function enter<T>(invoke: () => T, leaf = false): T {
+    // Engine exceptions unwind Wasm call frames. Save the live C stack on
+    // every entry so a non-local return can restore its kernel caller.
+    const saved = global?.value;
+    const depth = state.depth;
+    // The syscall entry performs its own generic transition; leaf execution
+    // exports do not. Both need exception restoration to the live caller.
+    const phase = bridge?.(2);
+    const save_irq = depth ? exports.callback_irq_save_v1 : undefined;
+    const restore_irq = depth ? exports.callback_irq_restore_v1 : undefined;
+    let irq: number | undefined;
+    if (depth && typeof save_irq === "function" && typeof restore_irq === "function") {
+      const flags: unknown = save_irq();
+      if (flags !== 0 && flags !== 1) throw new Error("invalid callback IRQ execution ABI");
+      irq = flags;
+    }
+    let exited = false;
+    state.depth = depth + 1;
+    try {
+      if (leaf) bridge?.(0);
+      return invoke();
+    } catch (error) {
+      exited = error === HALT_KERNEL;
+      if (global) global.value = saved;
+      throw error;
+    } finally {
+      state.depth = depth;
+      // A non-local user jump may resume inside the allocator. Restore its
+      // live kernel caller, but never enter C after do_exit handed the CPU away.
+      if (!exited) {
+        try {
+          if (phase !== undefined) bridge!(phase);
+          if (irq !== undefined && typeof restore_irq === "function") restore_irq(irq);
+        } catch (error) {
+          if (global) global.value = saved;
+          throw error;
+        }
       }
     }
-  }
+  };
 }
 
 /** Retire one signal frame before a non-local exception reaches its catchpad.
