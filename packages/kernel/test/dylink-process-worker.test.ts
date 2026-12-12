@@ -11,8 +11,10 @@ import {
   apply_dylink_worker_publication,
   clone_trusted_dylink_worker_snapshot,
   DylinkWorkerSnapshotError,
+  pack_dylink_worker_snapshot,
   prepare_dylink_worker_publication,
   prepare_dylink_worker_snapshot,
+  unpack_dylink_worker_snapshot,
   validate_dylink_worker_snapshot,
   type DylinkWorkerSnapshot,
 } from "../src/dylink_process_worker.ts";
@@ -1536,6 +1538,27 @@ test("Worker snapshot admission parses an empty active table-zero element vector
     module.buffer,
     "snapshot preparation copies source bytes",
   );
+});
+
+test("compact Worker replay validates the sending sibling's own module bytes", () => {
+  const input = snapshotWithModule(activeEmptyElementModule());
+  const original = prepare_dylink_worker_snapshot({
+    ...input,
+    symbols: Array.from({ length: 512 }, (_, index) => [
+      "symbol" + index,
+      { moduleKey: "root", exportAlias: "export", kind: "global" },
+    ]),
+  });
+  const send = (snapshot: DylinkWorkerSnapshot) =>
+    unpack_dylink_worker_snapshot(structuredClone(pack_dylink_worker_snapshot(snapshot)!));
+  const first = send(original);
+  const owned = prepare_dylink_worker_snapshot(first);
+  first.files[0]!.bytes.fill(0);
+  assert.deepEqual(owned, original);
+  const sibling = clone_trusted_dylink_worker_snapshot(original);
+  sibling.files[0]!.bytes.fill(0);
+  assert.throws(() => prepare_dylink_worker_snapshot(send(sibling)), DylinkWorkerSnapshotError);
+  assert.deepEqual(prepare_dylink_worker_snapshot(send(original)), original);
 });
 
 test("trusted Worker snapshot clones reuse frozen metadata and detach module bytes", () => {

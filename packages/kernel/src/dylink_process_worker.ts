@@ -2,6 +2,11 @@
 
 import { prepare_dylink_call_metadata } from "./dylink_call_metadata.ts";
 import {
+  decode_worker_handoff,
+  encode_worker_handoff,
+  type WorkerHandoff,
+} from "./dylink_worker_handoff.ts";
+import {
   DylinkWorkerModuleError,
   has_dylink_worker_passive_data,
   inspect_dylink_worker_empty_tls_scaffold,
@@ -780,26 +785,55 @@ export function validate_dylink_worker_replayable_module(
   validateReplayableModule(key, bytes, address);
 }
 
+// Only the three arrays built here have a known shape. Their contents still
+// need all width, uniqueness, and cross-reference checks. A structured clone
+// cannot inherit this evidence, even if the caller freezes the clone.
+const decodedRows = new WeakMap<
+  object,
+  {
+    functions: DylinkWorkerFunctionSlots;
+    table: DylinkWorkerSnapshot["main"]["tableSlots"];
+    symbols: DylinkWorkerSymbols;
+  }
+>();
+
+/** @internal Decode the wire layout without granting publication trust. */
+export function unpack_dylink_worker_snapshot(packet: WorkerHandoff): DylinkWorkerSnapshot {
+  const snapshot = decode_worker_handoff(packet);
+  const { functionSlots: functions, tableSlots: table } = snapshot.main;
+  const { symbols } = snapshot;
+  freezePublicationGraph(functions);
+  freezePublicationGraph(table);
+  freezePublicationGraph(symbols);
+  Object.freeze(snapshot.main);
+  Object.freeze(snapshot);
+  decodedRows.set(snapshot, { functions, table, symbols });
+  return snapshot;
+}
+
 function sanitizeSymbols(
   value: unknown,
   label: string,
   address: "i32" | "i64",
   fileKeys: ReadonlySet<string>,
   copy: boolean,
+  decoded?: DylinkWorkerSymbols,
 ) {
   const result: [string, DylinkWorkerSymbol][] = [];
   const names = new Set<string>();
-  for (const [index, entry] of arrayValue(value, label).entries()) {
-    const [nameValue, symbolValue] = tuple(entry, 2, `${label}[${index}]`);
+  for (const [index, entry] of (decoded ?? arrayValue(value, label)).entries()) {
+    const [nameValue, symbolValue] = decoded?.[index] ?? tuple(entry, 2, `${label}[${index}]`);
     const name = text(nameValue, `${label}[${index}][0]`);
     if (names.has(name)) fail(`${label} contains a duplicate symbol`);
     names.add(name);
-    const symbol = plainRecord(
-      symbolValue,
-      ["moduleKey", "exportAlias", "kind", "signature", "address"],
-      ["moduleKey", "exportAlias", "kind"],
-      `${label}[${index}][1]`,
-    );
+    const symbol =
+      decoded?.[index]?.[1] ??
+      plainRecord(
+        symbolValue,
+        ["moduleKey", "exportAlias", "kind", "signature", "address"],
+        ["moduleKey", "exportAlias", "kind"],
+        `${label}[${index}][1]`,
+      );
     const moduleKey = text(symbol.moduleKey, `${label}[${index}].moduleKey`);
     if (moduleKey !== "main" && !fileKeys.has(moduleKey))
       fail(`${label} references an unknown module`);
@@ -814,18 +848,19 @@ function sanitizeSymbols(
       symbol.address === undefined
         ? undefined
         : word(symbol.address, `${label}[${index}].address`, address);
-    result.push([
-      name,
-      {
-        moduleKey,
-        exportAlias,
-        kind: symbol.kind,
-        ...(signature === undefined ? {} : { signature }),
-        ...(addressValue === undefined ? {} : { address: addressValue }),
-      },
-    ]);
+    if (!decoded)
+      result.push([
+        name,
+        {
+          moduleKey,
+          exportAlias,
+          kind: symbol.kind,
+          ...(signature === undefined ? {} : { signature }),
+          ...(addressValue === undefined ? {} : { address: addressValue }),
+        },
+      ]);
   }
-  return copy ? result : (value as DylinkWorkerSymbols);
+  return decoded ?? (copy ? result : (value as DylinkWorkerSymbols));
 }
 
 function sanitizeWorkerSnapshot(value: unknown, copy: boolean): DylinkWorkerSnapshot {
@@ -934,17 +969,18 @@ function sanitizeWorkerSnapshot(value: unknown, copy: boolean): DylinkWorkerSnap
   if (cursor > BigInt(tableLength)) fail("snapshot table cursor exceeds table length");
   const functionSlots: [string, bigint][] = [];
   const mainFunctions = new Set<string>();
-  for (const [index, entry] of arrayValue(
-    main.functionSlots,
-    "snapshot.main.functionSlots",
-  ).entries()) {
-    const [nameValue, slotValue] = tuple(entry, 2, `snapshot.main.functionSlots[${index}]`);
+  const decoded = decodedRows.get(top);
+  const functionInput =
+    decoded?.functions ?? arrayValue(main.functionSlots, "snapshot.main.functionSlots");
+  for (const [index, entry] of functionInput.entries()) {
+    const [nameValue, slotValue] =
+      decoded?.functions[index] ?? tuple(entry, 2, `snapshot.main.functionSlots[${index}]`);
     const name = text(nameValue, `snapshot.main.functionSlots[${index}][0]`);
     const slot = word(slotValue, `snapshot.main.functionSlots[${index}][1]`, tableAddress);
     if (BigInt(tableLength) <= slot) fail("main function slot exceeds table length");
     if (mainFunctions.has(name)) fail("snapshot has duplicate main function aliases");
     mainFunctions.add(name);
-    functionSlots.push([name, slot]);
+    if (!decoded) functionSlots.push([name, slot]);
   }
 
   const groups: DylinkWorkerGroup[] = [];
@@ -1166,20 +1202,22 @@ function sanitizeWorkerSnapshot(value: unknown, copy: boolean): DylinkWorkerSnap
   }
 
   const tableSlots: (DylinkWorkerTableSlot | null)[] = [];
-  const tableSlotInput = arrayValue(main.tableSlots, "snapshot.main.tableSlots");
+  const tableSlotInput = decoded?.table ?? arrayValue(main.tableSlots, "snapshot.main.tableSlots");
   if (tableSlotInput.length !== tableLength)
     fail("snapshot table slot image does not match table length");
   for (const [index, item] of tableSlotInput.entries()) {
     if (item === null) {
-      tableSlots.push(null);
+      if (!decoded) tableSlots.push(null);
       continue;
     }
-    const slot = plainRecord(
-      item,
-      ["moduleKey", "exportAlias"],
-      ["moduleKey", "exportAlias"],
-      `snapshot.main.tableSlots[${index}]`,
-    );
+    const slot =
+      decoded?.table[index] ??
+      plainRecord(
+        item,
+        ["moduleKey", "exportAlias"],
+        ["moduleKey", "exportAlias"],
+        `snapshot.main.tableSlots[${index}]`,
+      );
     const moduleKey = text(slot.moduleKey, `snapshot.main.tableSlots[${index}].moduleKey`);
     const exportAlias = text(slot.exportAlias, `snapshot.main.tableSlots[${index}].exportAlias`);
     if (moduleKey === "main") {
@@ -1188,7 +1226,7 @@ function sanitizeWorkerSnapshot(value: unknown, copy: boolean): DylinkWorkerSnap
     } else if (!fileKeys.has(moduleKey) || !allFunctionAliases.get(moduleKey)?.has(exportAlias)) {
       fail(`table slot references unknown dynamic function alias ${moduleKey}.${exportAlias}`);
     }
-    tableSlots.push({ moduleKey, exportAlias });
+    if (!decoded) tableSlots.push({ moduleKey, exportAlias });
   }
 
   const addressNames: [string, bigint][] = [];
@@ -1279,7 +1317,14 @@ function sanitizeWorkerSnapshot(value: unknown, copy: boolean): DylinkWorkerSnap
   if ([...ownerIds].some((owner) => owner >= nextOwner))
     fail("snapshot next owner is not above published owners");
 
-  const symbols = sanitizeSymbols(top.symbols, "snapshot.symbols", address, fileKeys, copy);
+  const symbols = sanitizeSymbols(
+    top.symbols,
+    "snapshot.symbols",
+    address,
+    fileKeys,
+    copy,
+    decoded?.symbols,
+  );
   const groupRootsWithFiles = new Set(groups.flatMap((group) => group.order));
   if ([...filesByKey.keys()].some((key) => !groupRootsWithFiles.has(key)))
     fail("snapshot has an ungrouped dynamic file");
@@ -1322,8 +1367,8 @@ function sanitizeWorkerSnapshot(value: unknown, copy: boolean): DylinkWorkerSnap
       lastMap,
       cursor,
       tableLength,
-      functionSlots,
-      tableSlots,
+      functionSlots: decoded?.functions ?? functionSlots,
+      tableSlots: decoded?.table ?? tableSlots,
       addressNames,
     },
     files,
@@ -1341,6 +1386,21 @@ function sanitizeWorkerSnapshot(value: unknown, copy: boolean): DylinkWorkerSnap
 /** Validate and detach a replay snapshot before it crosses a Worker boundary. */
 export function prepare_dylink_worker_snapshot(input: unknown): DylinkWorkerSnapshot {
   return retainValidatedSnapshot(sanitizeWorkerSnapshot(input, true));
+}
+
+/** @internal Small snapshots and unvalidated inputs keep the ordinary message layout. */
+export function pack_dylink_worker_snapshot(
+  snapshot: DylinkWorkerSnapshot,
+): WorkerHandoff | undefined {
+  if (!trustedSnapshots.has(snapshot)) return undefined;
+  const { functionSlots, tableSlots } = snapshot.main;
+  if (functionSlots.length + tableSlots.length + snapshot.symbols.length < 512) return undefined;
+  try {
+    return encode_worker_handoff(snapshot);
+  } catch (error) {
+    if (error instanceof RangeError) return undefined;
+    throw error;
+  }
 }
 
 /** @internal

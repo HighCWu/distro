@@ -99,7 +99,13 @@ import {
   type DylinkWorkerAdmissionToken,
   type DylinkWorkerChannelResult,
 } from "./dylink_worker_channel.ts";
-import { DylinkWorkerSnapshotError, type DylinkWorkerSnapshot } from "./dylink_process_worker.ts";
+import {
+  DylinkWorkerSnapshotError,
+  pack_dylink_worker_snapshot,
+  unpack_dylink_worker_snapshot,
+  type DylinkWorkerSnapshot,
+} from "./dylink_process_worker.ts";
+import type { WorkerHandoff } from "./dylink_worker_handoff.ts";
 import { prepare_dylink_call_metadata } from "./dylink_call_metadata.ts";
 import {
   DynamicVforkState,
@@ -171,6 +177,8 @@ export interface InitMessage {
   shared_user_prepare?: boolean;
   /** True when this Worker is a dynamic-process thread counted in active_workers. */
   dynamic_thread_worker?: boolean;
+  /** Compact replay instead of user.dynamic.worker_snapshot on the direct port. */
+  worker_handoff?: WorkerHandoff;
   copy_fault?: CopyFault;
   fork_profile?: ForkProfileRequest;
   dylink_memory_grants?: readonly DylinkMemoryGrant[];
@@ -1967,6 +1975,24 @@ function start(
     return true;
   };
   if (cancelled()) return;
+  if (init.worker_handoff !== undefined) {
+    if (
+      !shared_user_prepare ||
+      !init.dynamic_thread_worker ||
+      !user_copy_status ||
+      !user_context?.dynamic ||
+      user_context.dynamic.worker_snapshot !== undefined
+    )
+      throw new Error("unexpected dynamic Worker handoff");
+    try {
+      user_context.dynamic.worker_snapshot = unpack_dylink_worker_snapshot(init.worker_handoff);
+      init.worker_handoff = undefined;
+    } catch (error) {
+      settle_user_copy(user_copy_status, error instanceof RangeError ? -12 : -22);
+      stop_worker();
+      return;
+    }
+  }
   if (
     shared_user_prepare &&
     (!user_copy_status ||
@@ -2208,7 +2234,13 @@ function start(
           return -11;
         }
         try {
-          direct.port2.postMessage({
+          let handoff: WorkerHandoff | undefined;
+          if (shared_user_prepare && trackDynamicThread && childUser?.dynamic?.worker_snapshot) {
+            const { worker_snapshot, ...dynamic } = childUser.dynamic;
+            handoff = pack_dylink_worker_snapshot(worker_snapshot);
+            if (handoff) childUser = { ...childUser, dynamic };
+          }
+          const message = {
             type: "init",
             fn,
             arg,
@@ -2216,11 +2248,18 @@ function start(
             memory,
             kernel_address,
             user: childUser,
+            ...(handoff ? { worker_handoff: handoff } : {}),
             user_copy_status,
             shared_user_prepare,
             ...(trackDynamicThread ? { dynamic_thread_worker: true } : {}),
             ...(fork_profile ? { fork_profile } : {}),
-          } satisfies InitMessage);
+          } satisfies InitMessage;
+          if (handoff) {
+            const { functions, table, symbols } = handoff.rows;
+            direct.port2.postMessage(message, [functions.buffer, table.buffer, symbols.buffer]);
+          } else {
+            direct.port2.postMessage(message);
+          }
         } catch (error) {
           console.error("could not send callback Worker initialization:", error);
           releaseDynamicThreadCount();
