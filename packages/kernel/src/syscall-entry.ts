@@ -111,6 +111,7 @@ export function bind_syscall64(
   kernel: Syscall,
   slow: Syscall,
   enter: (nr: number, invoke: () => void) => void,
+  protect?: (invoke: () => void) => () => void,
 ): Syscall {
   const guard = (nr: number) => {
     try {
@@ -126,6 +127,7 @@ export function bind_syscall64(
     e: { kernel, slow, guard },
   });
   const busy = bridge.exports.busy as WebAssembly.Global;
-  const invoke = bridge.exports.invoke as () => void;
+  const raw = bridge.exports.invoke as () => void;
+  const invoke = protect ? protect(raw) : raw;
   return bridge.exports.call as Syscall;
 }

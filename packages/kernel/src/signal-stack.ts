@@ -10,8 +10,17 @@ import {
   type WasmAddressType,
 } from "./wasm.ts";
 
-const kernel_entries = new WeakMap<WebAssembly.Exports, { depth: number }>();
+import { kernel_frame64, type KernelFrame } from "./kernel-frame.ts";
+
+type KernelEntries = { depth: number; frame?: KernelFrame };
+const kernel_entries = new WeakMap<WebAssembly.Exports, KernelEntries>();
 const user_callback_depth = new WeakMap<WebAssembly.Exports, number>();
+
+function entry_active(state: KernelEntries): boolean {
+  // A context query or restore is outside the live syscall, including
+  // callbacks caused by re-enabling interrupts during restore.
+  return state.depth !== 0 || state.frame?.stage.value === 1;
+}
 
 export function user_callback_active(exports: WebAssembly.Exports): boolean {
   return (user_callback_depth.get(exports) ?? 0) !== 0;
@@ -19,7 +28,8 @@ export function user_callback_active(exports: WebAssembly.Exports): boolean {
 
 /** Compiler checkpoints cannot run pending return work inside a live callback. */
 export function kernel_entry_active(exports: WebAssembly.Exports): boolean {
-  return (kernel_entries.get(exports)?.depth ?? 0) !== 0;
+  const state = kernel_entries.get(exports);
+  return state !== undefined && entry_active(state);
 }
 
 function context_bridge(exports: WebAssembly.Exports) {
@@ -202,6 +212,48 @@ export function call_kernel_entry<T>(
   return bind_kernel_entry(exports, address)(invoke, leaf);
 }
 
+/** Protect the Wasm register relay, after the pre-call checkpoint and inside
+ * any fork continuation. Nested calls still use the full IRQ-aware guard. */
+export function bind_kernel_syscall64(
+  exports: WebAssembly.Exports,
+  invoke: () => void,
+): () => void {
+  const enter = bind_kernel_entry(exports, "i64");
+  const slow = () => enter(invoke);
+  const stack = stack_global(exports, "i64");
+  const context = exports.user_context_v1;
+  if (!stack || typeof context !== "function") return slow;
+
+  const state = kernel_entries.get(exports)!;
+  const restore = context_bridge(exports)!;
+  const frame = kernel_frame64(stack, context, invoke);
+  return () => {
+    if (state.depth || state.frame) return slow();
+    state.frame = frame;
+    try {
+      frame.run();
+    } catch (error) {
+      const stage = frame.stage.value;
+      // A query failed before entry (0), a syscall unwound (1), or the
+      // restore itself failed (2). Never repeat a failed restore or enter a
+      // task that has already handed its CPU away.
+      if (stage !== 0) stack.value = frame.saved.value;
+      frame.stage.value = 0;
+      if (stage === 1 && error !== HALT_KERNEL) {
+        try {
+          restore(frame.phase.value);
+        } catch (failure) {
+          stack.value = frame.saved.value;
+          throw failure;
+        }
+      }
+      throw error;
+    } finally {
+      state.frame = undefined;
+    }
+  };
+}
+
 /** Bind only the fixed exports of this kernel instance. All user instances
  * and nested callbacks on the same kernel share its current entry depth. */
 export function bind_kernel_entry(exports: WebAssembly.Exports, address: WasmAddressType) {
@@ -221,10 +273,11 @@ export function bind_kernel_entry(exports: WebAssembly.Exports, address: WasmAdd
     // The syscall entry performs its own generic transition; leaf execution
     // exports do not. Both need exception restoration to the live caller.
     const phase = bridge?.(2);
-    const save_irq = depth ? exports.callback_irq_save_v1 : undefined;
-    const restore_irq = depth ? exports.callback_irq_restore_v1 : undefined;
+    const nested = entry_active(state);
+    const save_irq = nested ? exports.callback_irq_save_v1 : undefined;
+    const restore_irq = nested ? exports.callback_irq_restore_v1 : undefined;
     let irq: number | undefined;
-    if (depth && typeof save_irq === "function" && typeof restore_irq === "function") {
+    if (nested && typeof save_irq === "function" && typeof restore_irq === "function") {
       const flags: unknown = save_irq();
       if (flags !== 0 && flags !== 1) throw new Error("invalid callback IRQ execution ABI");
       irq = flags;

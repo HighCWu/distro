@@ -54,6 +54,7 @@ import {
   call_on_signal_stack,
   call_signal_callback,
   bind_kernel_entry,
+  bind_kernel_syscall64,
   call_kernel_entry,
   call_plain_signal_handler,
   call_user_callback,
@@ -1208,10 +1209,15 @@ function user_imports({
         return ordinary_syscall(nr, invoke);
       };
       if (kernel_address !== "i64") return slow;
-      return bind_syscall64(kernel_instance.exports.syscall, slow, (nr, invoke) => {
-        if (worker_checkpoint.membership) service_worker_checkpoint_at_boundary();
-        ordinary_syscall(nr, () => enter_kernel(invoke));
-      });
+      return bind_syscall64(
+        kernel_instance.exports.syscall,
+        slow,
+        (nr, invoke) => {
+          if (worker_checkpoint.membership) service_worker_checkpoint_at_boundary();
+          ordinary_syscall(nr, invoke);
+        },
+        (invoke) => bind_kernel_syscall64(kernel_instance.exports, invoke),
+      );
     };
     const checkpoint = () => {
       if (!created) return -95;
