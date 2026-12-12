@@ -80,6 +80,7 @@ import {
 import { assert } from "./util.ts";
 import { create_user_access } from "./user-access.ts";
 import { bind_syscall64 } from "./syscall-entry.ts";
+import { WorkerCheckpoint } from "./worker-checkpoint.ts";
 import {
   read_user_memory,
   write_user_memory,
@@ -263,7 +264,7 @@ function retry_busy_channel_operation<T>(
   return result;
 }
 
-let active_worker_membership: WorkerMembership | null = null;
+const worker_checkpoint = new WorkerCheckpoint<WorkerMembership>();
 
 function retire_worker_membership(membership: WorkerMembership): number {
   try {
@@ -300,7 +301,7 @@ function retire_worker_membership(membership: WorkerMembership): number {
 }
 
 function cleanup_active_worker_membership(): number {
-  const membership = active_worker_membership;
+  const membership = worker_checkpoint.membership;
   if (!membership) {
     service_worker_membership = undefined;
     service_worker_checkpoint = undefined;
@@ -314,7 +315,7 @@ function cleanup_active_worker_membership(): number {
     );
     return error;
   }
-  if (active_worker_membership === membership) active_worker_membership = null;
+  if (worker_checkpoint.membership === membership) worker_checkpoint.membership = null;
   service_worker_membership = undefined;
   service_worker_checkpoint = undefined;
   service_worker_kernel_checkpoint_v2 = undefined;
@@ -331,7 +332,7 @@ function terminate_for_membership_retirement(error: number): void {
   } finally {
     // The process is terminating; do not retry this token from a later halt or
     // HALT_KERNEL unwind after reporting the same fatal condition.
-    active_worker_membership = null;
+    worker_checkpoint.membership = null;
     service_worker_membership = undefined;
     service_worker_checkpoint = undefined;
     service_worker_kernel_checkpoint_v2 = undefined;
@@ -702,7 +703,7 @@ function user_imports({
       workerRuntime = runtime;
       workerRuntimeProcess = process;
       workerRuntimeMembership = membership;
-      active_worker_membership = membership;
+      worker_checkpoint.membership = membership;
       return runtime;
     };
 
@@ -732,7 +733,7 @@ function user_imports({
     };
 
     const dynamic_operation = <T>(invoke: () => T): T => {
-      service_worker_checkpoint_at_boundary();
+      if (worker_checkpoint.membership) service_worker_checkpoint_at_boundary();
       dynamicOperationDepth++;
       let result: T;
       try {
@@ -959,7 +960,8 @@ function user_imports({
           if (previousMembership) {
             const retireError = retire_worker_membership(previousMembership);
             if (retireError) return -retireError;
-            if (active_worker_membership === previousMembership) active_worker_membership = null;
+            if (worker_checkpoint.membership === previousMembership)
+              worker_checkpoint.membership = null;
           }
 
           const channel = new DylinkWorkerChannel(
@@ -979,7 +981,7 @@ function user_imports({
             generation: publication.generation,
           };
           context.dynamic.worker_membership = membership;
-          active_worker_membership = membership;
+          worker_checkpoint.membership = membership;
         } catch (error) {
           if (
             ownsInitialLoaderClaim &&
@@ -1033,7 +1035,7 @@ function user_imports({
       // Other startup syscalls may still see the old exec image's TP.
       // Always read the kernel value, never a possibly rejected argument.
       if (nr === 244 || nr === 244n || nr === 178 || nr === 178n) poll_thread?.refresh();
-      service_worker_checkpoint_at_boundary();
+      if (worker_checkpoint.membership) service_worker_checkpoint_at_boundary();
     };
     const ordinary_syscall = <T>(nr: WasmAddress, invoke: () => T): T => {
       const original = instance;
@@ -1193,7 +1195,7 @@ function user_imports({
         arg4: WasmAddress,
         arg5: WasmAddress,
       ) => {
-        service_worker_checkpoint_at_boundary();
+        if (worker_checkpoint.membership) service_worker_checkpoint_at_boundary();
         const invoke = () =>
           enter_kernel(() =>
             kernel_instance.exports.syscall(nr, arg0, arg1, arg2, arg3, arg4, arg5),
@@ -1207,14 +1209,14 @@ function user_imports({
       };
       if (kernel_address !== "i64") return slow;
       return bind_syscall64(kernel_instance.exports.syscall, slow, (nr, invoke) => {
-        service_worker_checkpoint_at_boundary();
+        if (worker_checkpoint.membership) service_worker_checkpoint_at_boundary();
         ordinary_syscall(nr, () => enter_kernel(invoke));
       });
     };
     const checkpoint = () => {
       if (!created) return -95;
       if (fork && !fork.userPollAllowed(signal_depth !== 0)) return 0;
-      service_worker_checkpoint_at_boundary();
+      if (worker_checkpoint.membership) service_worker_checkpoint_at_boundary();
       const before = instance;
       const invoke = () =>
         call_user_poll(
@@ -1420,7 +1422,7 @@ function user_imports({
       access.reset();
       context = pending;
       pending = null;
-      active_worker_membership = context.dynamic?.worker_membership ?? null;
+      worker_checkpoint.membership = context.dynamic?.worker_membership ?? null;
       service_worker_membership = undefined;
       service_worker_checkpoint = undefined;
       service_worker_kernel_checkpoint_v2 = undefined;
@@ -1976,7 +1978,7 @@ function start(
   let user_context = shared_user_prepare
     ? initial_user_context
     : without_worker_membership(initial_user_context);
-  active_worker_membership = shared_user_prepare
+  worker_checkpoint.membership = shared_user_prepare
     ? (user_context?.dynamic?.worker_membership ?? null)
     : null;
   const cancelled = () => {
@@ -2377,6 +2379,8 @@ function start(
     },
   } satisfies Imports;
 
+  // Gate the checked import, keeping its status validation and exceptions.
+  imports.kernel.worker_checkpoint_v2 = worker_checkpoint.bind(imports.kernel.worker_checkpoint_v2);
   const instantiate_kernel = () => new WebAssembly.Instance(vmlinux, imports) as Instance;
   const instance = profile
     ? profile.measure("kernel_instance_ns", instantiate_kernel)
