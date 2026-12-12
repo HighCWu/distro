@@ -78,6 +78,7 @@ import {
   wait_user_copy,
 } from "./user-copy.ts";
 import { assert } from "./util.ts";
+import { create_user_access } from "./user-access.ts";
 import {
   read_user_memory,
   write_user_memory,
@@ -432,6 +433,25 @@ function user_imports({
   let context: UserContext | null = parent;
   let instance: WebAssembly.Instance | null = null;
   const write_stack_pointer = create_signal_stack_writer(kernel_memory, kernel_address);
+  const access = create_user_access(kernel_memory, kernel_address, {
+    read(to, from, n) {
+      return context
+        ? read_user_memory(kernel_memory, to, context.memory, from, n)
+        : wasm_size_to_number(n);
+    },
+    write(to, from, n) {
+      return context
+        ? write_user_memory(context.memory, to, kernel_memory, from, n)
+        : wasm_size_to_number(n);
+    },
+    write_zeroes(to, n) {
+      return context ? clear_user_memory(context.memory, to, n) : wasm_size_to_number(n);
+    },
+    stack_pointer(to) {
+      if (!instance || !context) return -95;
+      return write_stack_pointer(instance.exports, context.memory, context.address, to);
+    },
+  });
   const poll_threads = new WeakMap<WebAssembly.Instance, ReturnType<typeof user_poll_thread>>();
   let pending_module_bytes: Uint8Array<ArrayBuffer> | null = null;
   let pending: UserContext | null = null;
@@ -1390,6 +1410,8 @@ function user_imports({
         terminate_for_membership_retirement(retirementError);
         throw HALT_KERNEL;
       }
+      // No accessor may reach the previous memory during image startup.
+      access.reset();
       context = pending;
       pending = null;
       active_worker_membership = context.dynamic?.worker_membership ?? null;
@@ -1403,6 +1425,7 @@ function user_imports({
     assert(context);
     const previousWorkerInstance = fresh_memory ? instance : undefined;
     instance = create_instance(context);
+    access.bind(context.memory, instance.exports.__stack_pointer);
     if (previousWorkerInstance) {
       const retire = workerImportRetirements.get(previousWorkerInstance);
       workerImportRetirements.delete(previousWorkerInstance);
@@ -1742,21 +1765,9 @@ function user_imports({
       },
 
       // memory:
-      read(to, from, n) {
-        const length = wasm_size_to_number(n);
-        if (!context) return length;
-        return read_user_memory(kernel_memory, to, context.memory, from, length);
-      },
-      write(to, from, n) {
-        const length = wasm_size_to_number(n);
-        if (!context) return length;
-        return write_user_memory(context.memory, to, kernel_memory, from, length);
-      },
-      write_zeroes(to, n) {
-        const length = wasm_size_to_number(n);
-        if (!context) return length;
-        return clear_user_memory(context.memory, to, length);
-      },
+      read: access.imports.read,
+      write: access.imports.write,
+      write_zeroes: access.imports.write_zeroes,
       futex_atomic_op(oldval, uaddr, op, oparg) {
         const word = context && user_atomic_word(context.memory, uaddr);
         if (!word) return -14; // bad address
@@ -1805,10 +1816,7 @@ function user_imports({
       },
     },
     imports_signal_v1: {
-      stack_pointer(to) {
-        if (!instance || !context) return -95;
-        return write_stack_pointer(instance.exports, context.memory, context.address, to);
-      },
+      stack_pointer: access.imports.stack_pointer,
       call_handler(trampoline, fn, sig, sp, base, size, flags) {
         if (!instance || !context) return -95;
         return call_on_signal_stack(

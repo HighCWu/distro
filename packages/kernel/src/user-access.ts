@@ -1,0 +1,158 @@
+// SPDX-License-Identifier: MIT
+import type { Imports, WasmAddressType } from "./wasm.ts";
+
+type Access = Pick<Imports["user"], "read" | "write" | "write_zeroes"> &
+  Pick<Imports["user_signal_v1"], "stack_pointer">;
+
+// The kernel imports these four functions before the first user image exists.
+// A private, fixed-size table keeps the imports stable across exec. Only the
+// worker can bind the implementations. Neither memory is exported to the other.
+const names = ["read", "write", "write_zeroes", "stack_pointer"] as const;
+const arity = [3, 3, 2, 1] as const;
+const indices = names.map((_, i) => i);
+const leb = (n: number): number[] =>
+  n < 128 ? [n] : [(n % 128) | 128, ...leb(Math.floor(n / 128))];
+const string = (s: string) => [s.length, ...new TextEncoder().encode(s)];
+const section = (id: number, bytes: number[]) => [id, ...leb(bytes.length), ...bytes];
+const local = (i: number) => [0x20, i];
+const args = (i: number) => indices.slice(0, arity[i]).flatMap(local);
+
+function build(width: WasmAddressType, relay: boolean) {
+  const wide = width === "i64";
+  const word = wide ? 0x7e : 0x7f;
+  // Match the supported shared memory limits. A larger image on a future
+  // engine keeps its JS accessors if it cannot link these imports.
+  const memory = [2, wide ? 7 : 3, 0, ...leb(wide ? 262144 : 65536)];
+  const imports = names.flatMap((name, i) => [...string("slow"), ...string(name), 0, i]);
+  if (!relay)
+    imports.push(
+      ...string("env"),
+      ...string("kernel"),
+      ...memory,
+      ...string("env"),
+      ...string("user"),
+      ...memory,
+      ...string("env"),
+      ...string("sp"),
+      3,
+      word,
+      1,
+    );
+
+  // Compute byte limits in i64, including the 4 GiB end of a full memory32.
+  // Use unsigned comparisons without ever adding two unchecked words.
+  const extend = wide ? [] : [0xad]; // i64.extend_i32_u
+  const bytes = (mem: number) => [0x3f, mem, ...extend, 0x42, 16, 0x86];
+  const range = (mem: number, ptr: number, length: number[]) => [
+    ...length,
+    ...bytes(mem),
+    0x58, // length <= size
+    ...local(ptr),
+    ...extend,
+    ...bytes(mem),
+    ...length,
+    0x7d,
+    0x58, // ptr <= size - length
+    0x71, // i32.and
+  ];
+  const sp = [0x23, 0]; // global.get
+  const body = (i: number) => {
+    if (relay) return [...args(i), 0x41, i, 0x11, i, 0]; // call_indirect
+    const check: number[] = [];
+    const action: number[] = [];
+    if (names[i] === "stack_pointer") {
+      check.push(...sp, ...extend, ...bytes(1), 0x58, ...range(0, 0, [0x42, wide ? 8 : 4]), 0x71);
+      action.push(...local(0), ...sp, wide ? 0x37 : 0x36, 0, 0); // unaligned store
+    } else {
+      const read = names[i] === "read";
+      const clear = names[i] === "write_zeroes";
+      const user = read ? 1 : 0;
+      const length = [...local(clear ? 1 : 2), ...extend];
+      check.push(
+        ...local(user),
+        wide ? 0x50 : 0x45,
+        0x45, // user != NULL
+        ...range(1, user, length),
+        0x71,
+      );
+      if (clear) {
+        action.push(...local(0), 0x41, 0, ...local(1), 0xfc, 11, 1); // memory.fill
+      } else {
+        check.push(...range(0, 1 - user, length), 0x71);
+        action.push(...args(i), 0xfc, 10, 1 - user, user); // memory.copy dst src
+      }
+    }
+    // Leave partial transfers, NULL, invalid ranges and errno selection to
+    // the original imports. No bytes have been touched on the slow path.
+    return [...check, 0x04, 0x7f, ...action, 0x41, 0, 0x05, ...args(i), 0x10, i, 0x0b];
+  };
+  const code = indices.flatMap((i) => {
+    const fn = [0, ...body(i), 0x0b];
+    return [...leb(fn.length), ...fn];
+  });
+  const count = names.length;
+  const exports = names.flatMap((name, i) => [...string(name), 0, count + i]);
+  if (relay) exports.push(...string("targets"), 1, 0);
+  return new WebAssembly.Module(
+    new Uint8Array([
+      0,
+      97,
+      115,
+      109,
+      1,
+      0,
+      0,
+      0,
+      ...section(1, [count, ...arity.flatMap((n) => [0x60, n, ...Array(n).fill(word), 1, 0x7f])]),
+      ...section(2, [relay ? count : count + 3, ...imports]),
+      ...section(3, [count, ...indices]),
+      ...(relay ? section(4, [1, 0x70, 1, count, count]) : []),
+      ...section(7, [relay ? count + 1 : count, ...exports]),
+      ...(relay ? section(9, [1, 0, 0x41, 0, 0x0b, count, ...indices]) : []),
+      ...section(10, [count, ...code]),
+    ]),
+  );
+}
+
+type Modules = { relay: WebAssembly.Module; access: WebAssembly.Module };
+const modules = new Map<WasmAddressType, Modules | null>();
+
+export function create_user_access(
+  kernel: WebAssembly.Memory,
+  width: WasmAddressType,
+  slow: Access,
+) {
+  let pair = modules.get(width);
+  if (pair === undefined) {
+    try {
+      pair = { relay: build(width, true), access: build(width, false) };
+    } catch (e) {
+      if (!(e instanceof WebAssembly.CompileError)) throw e;
+      pair = null; // e.g. a runtime without multi-memory
+    }
+    modules.set(width, pair);
+  }
+  if (!pair) return { imports: slow, reset() {}, bind: () => false };
+  const relay = new WebAssembly.Instance(pair.relay, { slow }).exports;
+  const targets = relay.targets as WebAssembly.Table;
+  const defaults = indices.map((i) => targets.get(i));
+  const reset = () => defaults.forEach((fn, i) => targets.set(i, fn));
+  const { access } = pair;
+  return {
+    imports: relay as unknown as Access,
+    reset,
+    bind(user: WebAssembly.Memory, sp: WebAssembly.ExportValue | undefined) {
+      reset();
+      if (!(sp instanceof WebAssembly.Global)) return false;
+      let leaf;
+      try {
+        leaf = new WebAssembly.Instance(access, { slow, env: { kernel, user, sp } });
+      } catch (e) {
+        if (!(e instanceof WebAssembly.LinkError)) throw e;
+        return false; // absent/incompatible stack export or memory descriptor
+      }
+      names.forEach((name, i) => targets.set(i, leaf.exports[name]));
+      return true;
+    },
+  };
+}
