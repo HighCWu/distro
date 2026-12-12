@@ -438,9 +438,15 @@ export class ProcessDylink {
         throw new Error(`missing dynamic main exception tag: ${name}`);
       this.#tags.set(name, { value, signature });
     }
-    for (let index = 3n; index < this.#cursor; index++) {
-      const fn = wasm_table_get(table, this.#word(index, options.tableType.address));
-      if (fn && !this.#pointers.has(fn)) this.#pointers.set(fn, index);
+    // With no libraries to relink, the saved table is the first observable
+    // image. Indexing and wrapping the instance's initial elements would
+    // populate maps that replay immediately replaces.
+    const mainOnlyReplay = options.replay?.files.length === 0;
+    if (!mainOnlyReplay) {
+      for (let index = 3n; index < this.#cursor; index++) {
+        const fn = wasm_table_get(table, this.#word(index, options.tableType.address));
+        if (fn && !this.#pointers.has(fn)) this.#pointers.set(fn, index);
+      }
     }
     if (options.functionMetadata)
       this.#registerFunctions(0, options.main, options.functionMetadata);
@@ -454,12 +460,14 @@ export class ProcessDylink {
             addressOwner: 0,
             ...(signature === undefined ? {} : { signature }),
           });
+        if (mainOnlyReplay) continue;
         this.#symbols.set(name, {
           value,
           signature,
           address: this.#pointers.get(value),
         });
       } else if (
+        !mainOnlyReplay &&
         value instanceof WebAssembly.Global &&
         (typeof value.value === "number" || typeof value.value === "bigint")
       )
@@ -472,7 +480,7 @@ export class ProcessDylink {
       const info = this.#functions.get(dlsym);
       if (info) this.#functions.set(dlsym, { ...info, owner: null });
     }
-    this.#settleTable();
+    if (!mainOnlyReplay) this.#settleTable();
     if (options.replay) this.#restoreWorkerSnapshot(options.replay);
     if (options.workerPublicationState) {
       const state = options.workerPublicationState;
@@ -1365,29 +1373,32 @@ export class ProcessDylink {
     const tailSet = this.#tailTable?.set as
       | ((index: WasmAddress, value: CallableFunction | null) => void)
       | undefined;
-    for (let index = 0; index < snapshot.main.tableSlots.length; index++) {
-      const entry = snapshot.main.tableSlots[index];
-      if (!entry || entry.moduleKey !== "main") continue;
-      const value = this.#resolveWorkerExport("main", entry.exportAlias);
-      if (typeof value !== "function")
-        throw new DylinkWorkerSnapshotError(
-          "EINVAL",
-          `main table export ${entry.exportAlias} is unavailable`,
-        );
-      const address = this.#word(BigInt(index), this.#options.tableType.address);
-      tableSet.call(this.#table, address, this.#callable(value));
-      if (this.#tailTable) tailSet!.call(this.#tailTable, address, this.#tailCallable(value));
+    // Only library instantiation needs the main entries before the final
+    // image is installed. Library aliases are consumed by register() below.
+    const tableAliasesByModule = new Map<string, [number, string][]>();
+    if (snapshot.groups.length) {
+      for (const [index, entry] of snapshot.main.tableSlots.entries()) {
+        if (!entry) continue;
+        if (entry.moduleKey !== "main") {
+          const aliases = tableAliasesByModule.get(entry.moduleKey) ?? [];
+          aliases.push([index, entry.exportAlias]);
+          tableAliasesByModule.set(entry.moduleKey, aliases);
+          continue;
+        }
+        const value = this.#resolveWorkerExport("main", entry.exportAlias);
+        if (typeof value !== "function")
+          throw new DylinkWorkerSnapshotError(
+            "EINVAL",
+            `main table export ${entry.exportAlias} is unavailable`,
+          );
+        const address = this.#word(BigInt(index), this.#options.tableType.address);
+        tableSet.call(this.#table, address, this.#callable(value));
+        if (this.#tailTable) tailSet!.call(this.#tailTable, address, this.#tailCallable(value));
+      }
     }
 
     const bytes = new Map(snapshot.files.map((file) => [file.key, file.bytes]));
     const replayedGroups: Group[] = [];
-    const tableAliasesByModule = new Map<string, [number, string][]>();
-    for (const [index, entry] of snapshot.main.tableSlots.entries()) {
-      if (!entry) continue;
-      const aliases = tableAliasesByModule.get(entry.moduleKey) ?? [];
-      aliases.push([index, entry.exportAlias]);
-      tableAliasesByModule.set(entry.moduleKey, aliases);
-    }
     for (const sourceGroup of snapshot.groups) {
       const externalSymbols = new Map<string, DylinkExternalSymbol>();
       for (const entry of sourceGroup.externalSymbols)
@@ -1589,7 +1600,10 @@ export class ProcessDylink {
       tableSet.call(this.#table, address, this.#callable(value));
       if (this.#tailTable) tailSet!.call(this.#tailTable, address, this.#tailCallable(value));
     }
-    this.#settleTable();
+    // For a main-only image, every occupied slot names a validated main
+    // alias. Both raw and wrapped pointers were bound in functionSlots, and
+    // no library could have mutated the table or requested a tail table.
+    if (snapshot.groups.length) this.#settleTable();
   }
   /** Prepare new Worker instances for one append-only graph publication. This
    * method never publishes functions, symbols, handles or groups. The only

@@ -616,6 +616,70 @@ test("worker snapshot establishes a stable main link_map before replay", () => {
   );
 });
 
+test("main-only replay installs the saved table once and keeps canonical alias pointers", () => {
+  const memory = new WebAssembly.Memory({ initial: 4, maximum: 4, shared: true });
+  const callbacks = loaderCallbacks(memory);
+  const privateExports = new Set(Object.keys(callbacks));
+  const source = mainModule(3, 8);
+  const signatures = prepare_dylink_call_metadata(source, true).signatures.exports;
+  const main = new WebAssembly.Instance(new WebAssembly.Module(source));
+  const parent = new ProcessDylink(
+    processOptions(memory, main, callbacks, signatures, privateExports),
+  );
+  const parentTable = main.exports.__indirect_function_table as WebAssembly.Table;
+  parentTable.set(6, parentTable.get(3));
+  const snapshot = parent.exportWorkerSnapshot();
+  assert.equal(snapshot.files.length, 0);
+
+  const module = new WebAssembly.Module(mainModule(3));
+  const child = new WebAssembly.Instance(module);
+  const table = child.exports.__indirect_function_table as WebAssembly.Table;
+  table.set(1, table.get(4)); // Cleared by the saved image.
+  const writes: number[] = [];
+  const set = table.set.bind(table);
+  table.set = (index, fn) => {
+    writes.push(index);
+    set(index, fn);
+  };
+  const worker = new ProcessDylink(
+    processOptions(memory, child, loaderCallbacks(memory), signatures, privateExports, snapshot),
+  );
+  assert.deepEqual(writes, [0, 1, 2, 3, 4, 5, 6, 7]);
+  assert.equal(table.get(1), null);
+  assert.equal(table.get(7), null);
+  const strong = lookUpFunction(worker, memory, table, 0, "collision_strong");
+  assert.equal(strong, lookUpFunction(worker, memory, table, 0, "collision_alias"));
+  assert.equal(strong, table.get(3));
+  assert.equal(strong, table.get(6));
+  assert.notEqual(strong, child.exports.collision_strong, "the caller wrapper is still required");
+  assert.equal(strong(), 7);
+  assert.deepEqual(worker.exportWorkerSnapshot().main, snapshot.main);
+
+  const conflicting = {
+    ...snapshot,
+    main: {
+      ...snapshot.main,
+      functionSlots: snapshot.main.functionSlots.map(
+        ([name, slot]) => [name, name === "collision_strong" ? 6n : slot] as const,
+      ),
+    },
+  };
+  assert.throws(
+    () =>
+      new ProcessDylink(
+        processOptions(
+          memory,
+          new WebAssembly.Instance(module),
+          callbacks,
+          signatures,
+          privateExports,
+          conflicting,
+        ),
+      ),
+    /main function slot conflicts/,
+  );
+});
+
 test("replayed Worker prepares and commits only an appended dynamic group", () => {
   const memory = new WebAssembly.Memory({ initial: 4, maximum: 4, shared: true });
   const functionCount = 3;
