@@ -366,6 +366,54 @@ export function allocate_shared_memory(
   }
 }
 
+// A timer check can run on every syscall. Only the relative clock crosses
+// from JS as f64. Round it exactly as before, then add the epoch in i64 to
+// avoid allocating a BigInt on every read or rounding the Unix timestamp.
+function kernel_clock() {
+  const header = [0, 97, 115, 109, 1, 0, 0, 0];
+  const types = [1, 9, 2, 0x60, 0, 1, 0x7c, 0x60, 0, 1, 0x7e]; // () -> f64, () -> i64
+  const now = [1, 101, 1, 110, 0, 0]; // e.n, function type 0
+  const origin = [1, 101, 1, 111, 3, 0x7e, 0]; // e.o, immutable i64
+  const body = [0, 0x23, 0, 0x10, 0, 0xb0, 0x7c, 0x0b]; // global.get 0, call 0, i64.trunc_f64_s, i64.add
+  const module = new WebAssembly.Module(
+    new Uint8Array([
+      ...header,
+      ...types,
+      2,
+      14,
+      2,
+      ...now,
+      ...origin,
+      3,
+      2,
+      1,
+      1, // function 1 has type 1
+      7,
+      5,
+      1,
+      1,
+      110,
+      0,
+      1, // export n
+      10,
+      10,
+      1,
+      body.length,
+      ...body,
+    ]),
+  );
+  return new WebAssembly.Instance(module, {
+    e: {
+      o: new WebAssembly.Global(
+        { value: "i64" },
+        BigInt(Math.round(performance.timeOrigin * 200)) * 5000n,
+      ),
+      n: () => Math.round(performance.now() * 200) * 5000,
+    },
+  }).exports.n as () => bigint;
+}
+const get_now_nsec = kernel_clock();
+
 /*
  * Read memory.buffer immediately before constructing a view so growth in
  * another worker is visible. Turn invalid bounds and host exceptions into an
@@ -374,8 +422,6 @@ export function allocate_shared_memory(
  * Omitting length returns the remainder of the current memory. Fork uses this
  * to derive the child's initial page count and bytes from the same view.
  */
-const TIME_ORIGIN_NS = BigInt(Math.round(performance.timeOrigin * 200)) * 5000n;
-
 export function memory_bytes(
   memory: WebAssembly.Memory,
   address_value: WasmAddress,
@@ -659,14 +705,7 @@ export function kernel_imports({
       return wasm_address_from_number(0, address);
     },
 
-    get_now_nsec: () => {
-      /*
-        Pre-computed TIME_ORIGIN_NS avoids re-reading performance.timeOrigin and
-        eliminates the BigInt multiplication on every clock read while preserving
-        the exact 5μs rounding semantics.
-      */
-      return TIME_ORIGIN_NS + BigInt(Math.round(performance.now() * 200) * 5000);
-    },
+    get_now_nsec,
 
     get_stacktrace: (buf, size) => {
       const capacity = wasm_size_to_number(size);

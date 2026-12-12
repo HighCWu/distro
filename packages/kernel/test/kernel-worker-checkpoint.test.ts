@@ -3,6 +3,20 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { kernel_imports } from "../src/wasm.ts";
 
+test("kernel clock samples each read and keeps the epoch separate from five-microsecond rounding", (t) => {
+  const clock = imports().get_now_nsec;
+  const epoch = BigInt(Math.round(performance.timeOrigin * 200)) * 5000n;
+  let elapsed = 0;
+  const now = t.mock.method(performance, "now", () => elapsed);
+  // Include both sides of a tie, a value beyond 32-bit nanoseconds, and a
+  // long-running worker whose relative nanoseconds no longer fit in 53 bits.
+  const values = [0, 0.002499999, 0.0025, 0.002500001, 4982.9075, 10_000_000_000.0125];
+  for (elapsed of values) {
+    assert.equal(clock(), epoch + BigInt(Math.round(elapsed * 200) * 5000));
+  }
+  assert.equal(now.mock.callCount(), values.length);
+});
+
 function imports(checkpoint?: () => number, checkpointV2?: () => 0 | 1 | 2) {
   return kernel_imports({
     address: "i32",
