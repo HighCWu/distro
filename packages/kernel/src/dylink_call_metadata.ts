@@ -73,20 +73,23 @@ function concatenate(parts: readonly Uint8Array<ArrayBuffer>[]): Uint8Array<Arra
   return result;
 }
 
-/** Internal compiler input. Public admission and signatures are checked before
- * private function aliases are added. The aliases include imported functions;
- * callers must filter privateExports from all public symbol lookup scopes.
+/** Read the original signatures before adding private function aliases. Main
+ * definitions with public names already have ownership and signature metadata
+ * through ProcessDylink's export walk. Imports (even re-exports) need a private
+ * entry to keep their owner unset. Side modules use the full private index.
  */
 export function prepare_dylink_call_metadata(
   bytes: Uint8Array,
-  allowDefinedTable = false,
+  main = false,
 ): {
   bytes: Uint8Array<ArrayBuffer>;
+  signatures: ReturnType<typeof read_wasm_dynamic_signatures>;
   functions: ReadonlyMap<string, { signature: string; imported: boolean }>;
   privateExports: ReadonlySet<string>;
 } {
   const source = new Uint8Array(bytes);
-  const signatures = read_wasm_dynamic_signatures(source, allowDefinedTable);
+  const signatures = read_wasm_dynamic_signatures(source, main);
+  const publicDefinitions = new Set<number>();
   const functions = new Map<string, { signature: string; imported: boolean }>();
   const privateExports = new Set<string>();
   const publicNames = new Set<string>();
@@ -121,17 +124,27 @@ export function prepare_dylink_call_metadata(
         const name = part.text();
         if (publicNames.has(name)) part.fail("duplicate export name");
         publicNames.add(name);
-        if (part.byte() > 4) part.fail("invalid export kind");
-        part.u32();
+        const kind = part.byte();
+        if (kind > 4) part.fail("invalid export kind");
+        const position = part.u32();
+        if (
+          main &&
+          kind === 0 &&
+          position >= signatures.imports.length &&
+          name.length > 0 &&
+          !name.includes("\0") &&
+          signatures.exports.has(name)
+        )
+          publicDefinitions.add(position);
       }
       if (part.offset !== end) part.fail("trailing bytes in export section");
       entries = source.subarray(entriesStart, end);
     }
     input.offset = end;
   }
-  if (!signatures.functions.length) return { bytes: source, functions, privateExports };
   const additions: Uint8Array<ArrayBuffer>[] = [];
   for (const [index, signature] of signatures.functions.entries()) {
+    if (publicDefinitions.has(index)) continue;
     const base = `__wasm_private_call_${index}`;
     let name = base,
       suffix = 0;
@@ -141,10 +154,12 @@ export function prepare_dylink_call_metadata(
     const text = encoder.encode(name);
     additions.push(u32(text.length), text, new Uint8Array([0]), u32(index));
   }
+  if (!additions.length) return { bytes: source, signatures, functions, privateExports };
   const payload = concatenate([u32(exportCount + functions.size), entries, ...additions]);
   const replacement = concatenate([new Uint8Array([7]), u32(payload.length), payload]);
   return {
     bytes: concatenate([source.subarray(0, exportStart), replacement, source.subarray(exportEnd)]),
+    signatures,
     functions,
     privateExports,
   };

@@ -101,10 +101,17 @@ for (const width of [32, 64] as const)
     assert.deepEqual(original, saved);
     assert.notEqual(prepared.bytes.buffer, original.buffer);
     assert.equal(prepared.privateExports.has("__wasm_private_call_0"), false);
-    assert.equal(prepared.functions.size, 4);
+    assert.deepEqual(prepared.signatures, signatures);
+    assert.deepEqual(
+      [...prepared.privateExports],
+      ["__wasm_private_call_0_1", "__wasm_private_call_1"],
+    );
+    assert.equal(prepared.functions.size, 2);
     assert.deepEqual(
       [...prepared.functions.values()],
-      signatures.functions.map((signature, index) => ({ signature, imported: index === 0 })),
+      signatures.functions
+        .slice(0, 2)
+        .map((signature, index) => ({ signature, imported: index === 0 })),
     );
     const module = new WebAssembly.Module(prepared.bytes);
     const instance = new WebAssembly.Instance(module, {

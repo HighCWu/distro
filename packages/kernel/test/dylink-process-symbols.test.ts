@@ -414,30 +414,22 @@ test("per-group dynamic snapshots retain only names in the full load graph", () 
   const unusedMainExportCount = 2048;
   const functionCount = unusedMainExportCount + 3;
   const memory = new WebAssembly.Memory({ initial: 4, maximum: 4, shared: true });
-  const parentModule = new WebAssembly.Module(mainModule(functionCount));
+  const source = mainModule(functionCount);
+  const metadata = prepare_dylink_call_metadata(source, true);
+  assert.deepEqual(metadata.bytes, source, "every main definition already has a public export");
+  assert.equal(metadata.functions.size, 0);
+  const parentModule = new WebAssembly.Module(metadata.bytes);
   const parentMain = new WebAssembly.Instance(parentModule);
   const parentTable = parentMain.exports.__indirect_function_table as WebAssembly.Table;
   const callbacks = loaderCallbacks(memory);
   const privateExports = new Set(
     Object.keys(callbacks).filter((name) => name !== "__stack_pointer"),
   );
-  const signatures = new Map<string, string>();
-  for (let index = 0; index < functionCount; index++) {
-    const name =
-      index === 0
-        ? "collision_strong"
-        : index === 1
-          ? "collision_weak"
-          : index === 2
-            ? "collision_got"
-            : `unused_export_${(index - 3).toString().padStart(4, "0")}`;
-    signatures.set(name, "[[],[127]]");
-  }
-  signatures.set("collision_alias", "[[],[127]]");
-
-  const parent = new ProcessDylink(
-    processOptions(memory, parentMain, callbacks, signatures, privateExports),
-  );
+  const signatures = metadata.signatures.exports;
+  const parent = new ProcessDylink({
+    ...processOptions(memory, parentMain, callbacks, signatures, privateExports),
+    functionMetadata: metadata.functions,
+  });
   const pathAddress = 256;
   writeString(memory, pathAddress, "/plugins/root.so");
   const compileInputs = ["/plugins/root.so", "/usr/lib/libdep.so"].flatMap((path) => {
@@ -538,14 +530,25 @@ test("per-group dynamic snapshots retain only names in the full load graph", () 
   );
 
   const workerTableLength = Number(snapshot.main.tableLength);
-  const workerMain = new WebAssembly.Instance(
-    new WebAssembly.Module(mainModule(functionCount, workerTableLength)),
-  );
+  const replay = prepare_dylink_call_metadata(mainModule(functionCount, workerTableLength), true);
+  const workerMain = new WebAssembly.Instance(new WebAssembly.Module(replay.bytes));
   const workerCallbacks = loaderCallbacks(memory);
-  const worker = new ProcessDylink(
-    processOptions(memory, workerMain, workerCallbacks, signatures, privateExports, snapshot),
-  );
+  const worker = new ProcessDylink({
+    ...processOptions(
+      memory,
+      workerMain,
+      workerCallbacks,
+      replay.signatures.exports,
+      privateExports,
+      snapshot,
+    ),
+    functionMetadata: replay.functions,
+  });
   const workerTable = workerMain.exports.__indirect_function_table as WebAssembly.Table;
+  const strong = lookUpFunction(worker, memory, workerTable, 0, "collision_strong");
+  assert.equal(strong, lookUpFunction(worker, memory, workerTable, 0, "collision_alias"));
+  assert.equal(strong, workerTable.get(3));
+  assert.equal(strong(), 7);
   const replayedInvoke = lookUpFunction(worker, memory, workerTable, Number(rootHandle), "invoke");
   assert.equal(replayedInvoke(), 18, "replay keeps the original external binding");
   const replayedGotFunction = lookUpFunction(
