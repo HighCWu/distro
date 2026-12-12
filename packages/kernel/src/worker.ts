@@ -79,6 +79,7 @@ import {
 } from "./user-copy.ts";
 import { assert } from "./util.ts";
 import { create_user_access } from "./user-access.ts";
+import { bind_syscall64 } from "./syscall-entry.ts";
 import {
   read_user_memory,
   write_user_memory,
@@ -1023,11 +1024,7 @@ function user_imports({
       if (state >= 0) return 0;
       return 95;
     };
-    const finish_syscall = (
-      original: WebAssembly.Instance | null,
-      nr: WasmAddress,
-      result: WasmAddress,
-    ) => {
+    const finish_syscall = (original: WebAssembly.Instance | null, nr: WasmAddress) => {
       if (instance !== original) {
         call_entry = call_start;
         throw HALT_USER;
@@ -1037,6 +1034,11 @@ function user_imports({
       // Always read the kernel value, never a possibly rejected argument.
       if (nr === 244 || nr === 244n || nr === 178 || nr === 178n) poll_thread?.refresh();
       service_worker_checkpoint_at_boundary();
+    };
+    const ordinary_syscall = <T>(nr: WasmAddress, invoke: () => T): T => {
+      const original = instance;
+      const result = fork ? fork.kernelCall(invoke) : invoke();
+      finish_syscall(original, nr);
       return result;
     };
     const clone_syscall =
@@ -1177,11 +1179,12 @@ function user_imports({
           layout,
           strict,
         );
-        return finish_syscall(original_instance, nr, ret);
+        finish_syscall(original_instance, nr);
+        return ret;
       };
     const syscall = (layout: CloneSyscallLayout) => {
       const clone = clone_syscall(layout);
-      return (
+      const slow = (
         nr: WasmAddress,
         arg0: WasmAddress,
         arg1: WasmAddress,
@@ -1200,10 +1203,13 @@ function user_imports({
         if (nr === 220 || nr === 220n || nr === 435 || nr === 435n) {
           return clone(nr, [arg0, arg1, arg2, arg3, arg4, arg5], invoke);
         }
-        const original = instance;
-        const result = fork ? fork.kernelCall(invoke) : invoke();
-        return finish_syscall(original, nr, result);
+        return ordinary_syscall(nr, invoke);
       };
+      if (kernel_address !== "i64") return slow;
+      return bind_syscall64(kernel_instance.exports.syscall, slow, (nr, invoke) => {
+        service_worker_checkpoint_at_boundary();
+        ordinary_syscall(nr, () => enter_kernel(invoke));
+      });
     };
     const checkpoint = () => {
       if (!created) return -95;
