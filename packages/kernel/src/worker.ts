@@ -1003,21 +1003,27 @@ function user_imports({
       if (state >= 0) return 0;
       return 95;
     };
-    const syscall =
+    const finish_syscall = (
+      original: WebAssembly.Instance | null,
+      nr: WasmAddress,
+      result: WasmAddress,
+    ) => {
+      if (instance !== original) {
+        call_entry = call_start;
+        throw HALT_USER;
+      }
+      // Publish after TLS installation or clone's pre-callback gettid return.
+      // Other startup syscalls may still see the old exec image's TP.
+      // Always read the kernel value, never a possibly rejected argument.
+      if (nr === 244 || nr === 244n || nr === 178 || nr === 178n) poll_thread?.refresh();
+      service_worker_checkpoint_at_boundary();
+      return result;
+    };
+    const clone_syscall =
       (layout: CloneSyscallLayout) =>
-      (
-        nr: WasmAddress,
-        arg0: WasmAddress,
-        arg1: WasmAddress,
-        arg2: WasmAddress,
-        arg3: WasmAddress,
-        arg4: WasmAddress,
-        arg5: WasmAddress,
-      ) => {
-        service_worker_checkpoint_at_boundary();
+      (nr: WasmAddress, args: WasmAddress[], kernelInvoke: () => WasmAddress) => {
         const strict = kernel_instance.exports.seccomp_strict_v1?.() === 1;
         const clone = nr === 220 || nr === 220n;
-        const clone3 = nr === 435 || nr === 435n;
         const dynamicVfork =
           Boolean(context.dynamic) &&
           !strict &&
@@ -1027,7 +1033,7 @@ function user_imports({
             loaderCreated: dynamic !== undefined,
             layout,
             number: nr,
-            args: [arg0, arg1, arg2, arg3, arg4, arg5],
+            args,
             signalDepth: signal_depth,
             callEntryIsStart: call_entry === call_start || call_entry === thread_entry,
             dynamicOperationDepth,
@@ -1041,7 +1047,7 @@ function user_imports({
             context,
             layout,
             number: nr,
-            args: [arg0, arg1, arg2, arg3, arg4, arg5],
+            args,
             signalDepth: signal_depth,
             callEntryIsNormal: call_entry === call_start || call_entry === thread_entry,
             dynamicOperationDepth,
@@ -1058,7 +1064,7 @@ function user_imports({
             context,
             layout,
             number: nr,
-            args: [arg0, arg1, arg2, arg3, arg4, arg5],
+            args,
             signalDepth: signal_depth,
             callEntryIsNormal: call_entry === call_start || call_entry === thread_entry,
             dynamicOperationDepth,
@@ -1121,20 +1127,9 @@ function user_imports({
         // Strict seccomp always reaches the actual kernel entry first. Outside
         // strict mode, dynamic images select callback vfork, shared pthread,
         // or a private process copy. Linux validates the remaining clone ABI.
-        if (
-          context.dynamic &&
-          !strict &&
-          (clone || clone3) &&
-          !dynamicVfork &&
-          !dynamicThread &&
-          !dynamicCopy
-        )
+        if (context.dynamic && !strict && !dynamicVfork && !dynamicThread && !dynamicCopy)
           return kernel_address === "i64" ? -95n : -95;
         const original_instance = instance;
-        const kernelInvoke = () =>
-          enter_kernel(() =>
-            kernel_instance.exports.syscall(nr, arg0, arg1, arg2, arg3, arg4, arg5),
-          );
         const invoke = () => {
           if (copyContext) {
             process_copy_context = copyContext;
@@ -1156,23 +1151,40 @@ function user_imports({
         const ret = dispatch_fork_syscall(
           fork,
           nr,
-          [arg0, arg1, arg2, arg3, arg4, arg5],
+          args,
           signal_depth === 0 && call_entry === call_start,
           invoke,
           layout,
           strict,
         );
-        if (instance !== original_instance) {
-          call_entry = call_start;
-          throw HALT_USER;
-        }
-        // Publish after TLS installation or clone's pre-callback gettid return.
-        // Other startup syscalls may still see the old exec image's TP.
-        // Always read the kernel value, never a possibly rejected argument.
-        if (nr === 244 || nr === 244n || nr === 178 || nr === 178n) poll_thread?.refresh();
-        service_worker_checkpoint_at_boundary();
-        return ret;
+        return finish_syscall(original_instance, nr, ret);
       };
+    const syscall = (layout: CloneSyscallLayout) => {
+      const clone = clone_syscall(layout);
+      return (
+        nr: WasmAddress,
+        arg0: WasmAddress,
+        arg1: WasmAddress,
+        arg2: WasmAddress,
+        arg3: WasmAddress,
+        arg4: WasmAddress,
+        arg5: WasmAddress,
+      ) => {
+        service_worker_checkpoint_at_boundary();
+        const invoke = () =>
+          enter_kernel(() =>
+            kernel_instance.exports.syscall(nr, arg0, arg1, arg2, arg3, arg4, arg5),
+          );
+        // Only clone and clone3 can be handled by a host adapter. All other
+        // calls go straight to Linux, including its ptrace and seccomp checks.
+        if (nr === 220 || nr === 220n || nr === 435 || nr === 435n) {
+          return clone(nr, [arg0, arg1, arg2, arg3, arg4, arg5], invoke);
+        }
+        const original = instance;
+        const result = fork ? fork.kernelCall(invoke) : invoke();
+        return finish_syscall(original, nr, result);
+      };
+    };
     const checkpoint = () => {
       if (!created) return -95;
       if (fork && !fork.userPollAllowed(signal_depth !== 0)) return 0;
