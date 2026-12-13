@@ -45,6 +45,7 @@ import { user_brk_layout, user_brk_update } from "./user-brk.ts";
 import {
   call_user_poll,
   call_user_maintenance,
+  create_cached_thread_area,
   user_poll_thread,
   call_fork_child_return,
   fork_child_return_supported,
@@ -538,6 +539,10 @@ function user_imports({
       (entry) => entry.module === "linux_user_poll_v2",
     );
     const poll_thread = poll2 ? user_poll_thread(context.address, read_thread_area) : undefined;
+    const thread_area_cache =
+      !uses_fork_continuation(context.module) && !poll_thread
+        ? create_cached_thread_area(context.address, kernel_instance.exports.get_thread_area)
+        : undefined;
     let created: WebAssembly.Instance;
     const workerImportImports = Object.create(null) as Record<string, Record<string, unknown>>;
     const workerImportHostFunctions = new Map<string, ReadonlyMap<string, CallableFunction>>();
@@ -1037,7 +1042,10 @@ function user_imports({
       // Publish after TLS installation or clone's pre-callback gettid return.
       // Other startup syscalls may still see the old exec image's TP.
       // Always read the kernel value, never a possibly rejected argument.
-      if (nr === 244 || nr === 244n || nr === 178 || nr === 178n) poll_thread?.refresh();
+      if (nr === 244 || nr === 244n || nr === 178 || nr === 178n) {
+        thread_area_cache?.invalidate();
+        poll_thread?.refresh();
+      }
       if (worker_checkpoint.membership) service_worker_checkpoint_at_boundary();
     };
     const ordinary_syscall = <T>(nr: WasmAddress, invoke: () => T): T => {
@@ -1227,10 +1235,16 @@ function user_imports({
                   arg2: bigint,
                 ) => bigint)
               : undefined;
+          const vdsoClockMonoNs =
+            typeof kernel_instance.exports.vdso_clock_mono_ns_v1 === "function"
+              ? (kernel_instance.exports.vdso_clock_mono_ns_v1 as () => bigint)
+              : undefined;
           const direct = bind_direct_syscall64({
             kernel: kernel_instance.exports.syscall,
             kernelFast0,
             kernelFast3,
+            vdsoClockMonoNs,
+            userMemory: context.memory,
             slow,
             ...directFrame,
             joined: worker_checkpoint.joinedGlobal,
@@ -1364,7 +1378,7 @@ function user_imports({
           get_thread_area: !uses_fork_continuation(context.module)
             ? poll_thread
               ? poll_thread.bindGetThreadArea(kernel_instance.exports.get_thread_area)
-              : kernel_instance.exports.get_thread_area
+              : thread_area_cache!.get
             : () => {
                 const value = fork ? fork.kernelCall(read_thread_area) : read_thread_area();
                 poll_thread?.publish(value);

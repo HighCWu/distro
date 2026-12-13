@@ -9,9 +9,9 @@ import {
   recover_unwound_kernel_frame,
 } from "../src/signal-stack.ts";
 import { bind_direct_syscall64 } from "../src/syscall-entry.ts";
-import { user_poll_thread } from "../src/user-poll.ts";
+import { create_cached_thread_area, user_poll_thread } from "../src/user-poll.ts";
 import { WorkerCheckpoint } from "../src/worker-checkpoint.ts";
-import type { Instance } from "../src/wasm.ts";
+import { allocate_shared_memory, type Instance } from "../src/wasm.ts";
 
 type Syscall = Instance["exports"]["syscall"];
 const args = [-1n, 1n << 60n, -1n << 63n, 0x123456789abcdefn, 0n, 33n] as const;
@@ -358,4 +358,93 @@ test("direct wasm64 narrow routing dispatches fast0/fast3 and unwinds exceptions
     assert.equal(frame.stage.value, 0);
     assert.equal(k.getPhase(), 1);
   }
+});
+
+test("create_cached_thread_area caches steady-state reads and refreshes after invalidate", () => {
+  for (const width of ["i32", "i64"] as const) {
+    let rawCalls = 0;
+    let current = width === "i64" ? 0x1000n : 0x1000;
+    const cache = create_cached_thread_area(width, () => {
+      rawCalls++;
+      return current;
+    });
+    assert.equal(cache.get(), current);
+    assert.equal(cache.get(), current);
+    assert.equal(rawCalls, 1);
+    current = width === "i64" ? 0x2000n : 0x2000;
+    assert.equal(cache.get(), width === "i64" ? 0x1000n : 0x1000);
+    assert.equal(rawCalls, 1);
+    cache.invalidate();
+    assert.equal(cache.get(), current);
+    assert.equal(cache.get(), current);
+    assert.equal(rawCalls, 2);
+  }
+});
+
+test("direct wasm64 vDSO clock_gettime writes userMemory directly and falls back safely", () => {
+  const originalStack = (1n << 52n) + 7n;
+  const k = makeKernelExports(1, originalStack);
+  const frame = direct_kernel_frame64(k.exports)!;
+  const checkpoint = new WorkerCheckpoint<{ id: number }>();
+  const { memory } = allocate_shared_memory(1, 3, undefined, "i64");
+  const view = new DataView(memory.buffer);
+  let monoNs = 123_456_789_012n;
+  let vdsoCalls = 0;
+  let fast3Calls = 0;
+  let vdsoErr: unknown = null;
+
+  const dispatch = bind_direct_syscall64({
+    kernel: () => assert.fail("unexpected generic kernel"),
+    kernelFast0: () => assert.fail("unexpected fast0"),
+    kernelFast3: (nr, clkid) => {
+      fast3Calls++;
+      return nr + clkid;
+    },
+    vdsoClockMonoNs: () => {
+      vdsoCalls++;
+      if (vdsoErr) {
+        k.stack.value = 7777n;
+        throw vdsoErr;
+      }
+      return monoNs;
+    },
+    userMemory: memory,
+    slow: () => assert.fail("unexpected slow"),
+    ...frame,
+    joined: checkpoint.joinedGlobal,
+    refreshGettid: false,
+  })!;
+
+  const tp = 4096n;
+  assert.equal(dispatch(113n, 1n, tp, 0n, 0n, 0n, 0n), 0n);
+  assert.equal(vdsoCalls, 1);
+  assert.equal(fast3Calls, 0);
+  assert.equal(view.getBigInt64(Number(tp), true), 123n);
+  assert.equal(view.getBigInt64(Number(tp) + 8, true), 456_789_012n);
+
+  // Fallback when vdsoClockMonoNs returns -1n
+  monoNs = -1n;
+  assert.equal(dispatch(113n, 1n, tp, 0n, 0n, 0n, 0n), 114n);
+  assert.equal(vdsoCalls, 2);
+  assert.equal(fast3Calls, 1);
+
+  // Fallback when clkid != CLOCK_MONOTONIC, tp == 0n, or tp out of bounds
+  monoNs = 5_000_000_001n;
+  assert.equal(dispatch(113n, 0n, tp, 0n, 0n, 0n, 0n), 113n);
+  assert.equal(dispatch(113n, 1n, 0n, 0n, 0n, 0n, 0n), 114n);
+  assert.equal(dispatch(113n, 1n, 65536n - 8n, 0n, 0n, 0n, 0n), 114n);
+  assert.equal(vdsoCalls, 2);
+  assert.equal(fast3Calls, 4);
+
+  // Exception unwind restores stack & stage
+  vdsoErr = new Error("vdso-boom");
+  k.setPhase(1);
+  k.stack.value = originalStack;
+  assert.throws(
+    () => dispatch(113n, 1n, tp, 0n, 0n, 0n, 0n),
+    (e) => e === vdsoErr,
+  );
+  assert.equal(k.stack.value, originalStack);
+  assert.equal(frame.stage.value, 0);
+  assert.equal(k.getPhase(), 1);
 });

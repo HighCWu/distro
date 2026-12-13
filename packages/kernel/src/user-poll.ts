@@ -15,7 +15,7 @@ function compile_thread_area_module(address: WasmAddressType): WebAssembly.Modul
   const word = address === "i64" ? 0x7e : 0x7f;
   const sec = (id: number, b: number[]) => [id, b.length, ...b];
   const imports = [
-    3,
+    5,
     1,
     101,
     1,
@@ -36,15 +36,39 @@ function compile_thread_area_module(address: WasmAddressType): WebAssembly.Modul
     3,
     0x7f,
     1, // e.s: (mut i32)
+    1,
+    101,
+    1,
+    118,
+    3,
+    0x7f,
+    1, // e.v: (mut i32) cache valid
+    1,
+    101,
+    1,
+    99,
+    3,
+    word,
+    1, // e.c: (mut word) cached tp
   ];
   const code = [
     1,
     1,
     word, // 1 local
+    0x23,
+    2, // global.get $v
+    0x04,
+    0x40, // if
+    0x23,
+    3, // global.get $c
+    0x0f, // return
+    0x0b, // end
     0x10,
     0, // call $r
-    0x21,
-    0, // local.set 0
+    0x22,
+    0, // local.tee 0
+    0x24,
+    3, // global.set $c
     0x23,
     1, // global.get $s
     0x45, // i32.eqz
@@ -54,6 +78,10 @@ function compile_thread_area_module(address: WasmAddressType): WebAssembly.Modul
     0, // local.get 0
     0x24,
     0, // global.set $t
+    0x41,
+    1,
+    0x24,
+    2, // global.set $v = 1
     0x0b, // end
     0x20,
     0, // local.get 0
@@ -80,40 +108,71 @@ function compile_thread_area_module(address: WasmAddressType): WebAssembly.Modul
   return mod;
 }
 
+/** Pure-Wasm cached `get_thread_area` wrapper when `poll_thread` is absent. */
+export function create_cached_thread_area(
+  address: WasmAddressType,
+  raw: () => WasmAddress,
+): { get: () => WasmAddress; invalidate: () => void } {
+  const zero = address === "i64" ? 0n : 0;
+  const dummy = new WebAssembly.Global({ value: address, mutable: true }, zero);
+  const suspended = new WebAssembly.Global({ value: "i32", mutable: true }, 0);
+  const valid = new WebAssembly.Global({ value: "i32", mutable: true }, 0);
+  const cached = new WebAssembly.Global({ value: address, mutable: true }, zero);
+  const instance = new WebAssembly.Instance(compile_thread_area_module(address), {
+    e: { r: raw, t: dummy, s: suspended, v: valid, c: cached },
+  });
+  return {
+    get: instance.exports.g as () => WasmAddress,
+    invalidate() {
+      valid.value = 0;
+    },
+  };
+}
+
 /** Per-instance readiness; never inherit an old exec or another Worker's TP. */
 export function user_poll_thread(address: WasmAddressType, read: () => WasmAddress) {
   let suspended = 0;
   const suspendedGlobal = new WebAssembly.Global({ value: "i32", mutable: true }, 0);
-  const global = new WebAssembly.Global(
-    { value: address, mutable: true },
-    address === "i64" ? 0n : 0,
-  );
+  const validGlobal = new WebAssembly.Global({ value: "i32", mutable: true }, 0);
+  const zero = address === "i64" ? 0n : 0;
+  const cachedGlobal = new WebAssembly.Global({ value: address, mutable: true }, zero);
+  const global = new WebAssembly.Global({ value: address, mutable: true }, zero);
   const publish = (value: WasmAddress) => {
-    if (!suspended) global.value = value;
+    cachedGlobal.value = value;
+    if (!suspended) {
+      global.value = value;
+      validGlobal.value = 1;
+    }
   };
   return {
     global,
     publish,
+    invalidate() {
+      validGlobal.value = 0;
+    },
     refresh: () => {
+      validGlobal.value = 0;
       if (!suspended) publish(read());
     },
     bindGetThreadArea(raw: () => WasmAddress): () => WasmAddress {
       const instance = new WebAssembly.Instance(compile_thread_area_module(address), {
-        e: { r: raw, t: global, s: suspendedGlobal },
+        e: { r: raw, t: global, s: suspendedGlobal, v: validGlobal, c: cachedGlobal },
       });
       return instance.exports.g as () => WasmAddress;
     },
     suspend<T>(invoke: () => T): T {
       const before = global.value;
-      global.value = address === "i64" ? 0n : 0;
+      global.value = zero;
       suspended++;
       suspendedGlobal.value = suspended;
+      validGlobal.value = 0;
       try {
         return invoke();
       } finally {
         suspended--;
         suspendedGlobal.value = suspended;
         global.value = before;
+        validGlobal.value = 0;
       }
     },
   };

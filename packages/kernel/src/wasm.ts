@@ -50,6 +50,7 @@ export interface Instance extends WebAssembly.Instance {
       arg1: WasmAddress,
       arg2: WasmAddress,
     ): WasmAddress;
+    vdso_clock_mono_ns_v1?(): bigint;
     syscall(
       nr: WasmAddress,
       arg0: WasmAddress,

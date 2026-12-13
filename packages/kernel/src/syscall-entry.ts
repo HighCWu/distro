@@ -6,16 +6,17 @@ type Syscall = Instance["exports"]["syscall"];
 let module64: WebAssembly.Module | undefined;
 let directModule64: WebAssembly.Module | null | undefined;
 let directNarrowModule64: WebAssembly.Module | null | undefined;
+let directVdsoModule64: WebAssembly.Module | null | undefined;
 
 const leb = (n: number): number[] => (n < 128 ? [n] : [(n & 0x7f) | 0x80, ...leb(n >>> 7)]);
 
-const i64Const = (n: number): number[] => {
+const i64Const = (n: number | bigint): number[] => {
   const bytes: number[] = [];
-  let v = n;
+  let v = BigInt(n);
   for (;;) {
-    const byte = v & 0x7f;
-    v >>= 7;
-    const done = (v === 0 && (byte & 0x40) === 0) || (v === -1 && (byte & 0x40) !== 0);
+    const byte = Number(v & 0x7fn);
+    v >>= 7n;
+    const done = (v === 0n && (byte & 0x40) === 0) || (v === -1n && (byte & 0x40) !== 0);
     bytes.push(done ? byte : byte | 0x80);
     if (done) return bytes;
   }
@@ -153,6 +154,8 @@ export type DirectSyscall64Options = {
   kernel: Syscall;
   kernelFast0?: (nr: bigint) => bigint;
   kernelFast3?: (nr: bigint, arg0: bigint, arg1: bigint, arg2: bigint) => bigint;
+  vdsoClockMonoNs?: () => bigint;
+  userMemory?: WebAssembly.Memory;
   slow: Syscall;
   stack: WebAssembly.Global;
   restore: (phase: number) => number;
@@ -163,7 +166,7 @@ export type DirectSyscall64Options = {
   refreshGettid: boolean;
 };
 
-function compile_direct_entry(narrow: boolean): WebAssembly.Module {
+function compile_direct_entry(narrow: boolean, vdso: boolean): WebAssembly.Module {
   const header = [0, 97, 115, 109, 1, 0, 0, 0];
   const section = (id: number, bytes: number[]) => [id, ...leb(bytes.length), ...bytes];
   const name = (s: string) => [s.length, ...new TextEncoder().encode(s)];
@@ -172,6 +175,7 @@ function compile_direct_entry(narrow: boolean): WebAssembly.Module {
   const sig0 = [0x60, 0, 0];
   const sigFast0 = [0x60, 1, 0x7e, 1, 0x7e];
   const sigFast3 = [0x60, 4, 0x7e, 0x7e, 0x7e, 0x7e, 1, 0x7e];
+  const sigVdso = [0x60, 0, 1, 0x7e];
 
   const funcImport = (key: string, typeIdx: number) => [...name("e"), ...name(key), 0, typeIdx];
   const globalImport = (key: string, valType: number, mut: number) => [
@@ -181,11 +185,13 @@ function compile_direct_entry(narrow: boolean): WebAssembly.Module {
     valType,
     mut,
   ];
+  const memImport = [...name("e"), ...name("user"), 2, 7, 0, ...leb(262144)];
   const imports = [
     ...funcImport("kernel", 0),
     ...funcImport("slow", 0),
     ...funcImport("on_unwind", 1),
     ...(narrow ? [...funcImport("kernel_fast0", 2), ...funcImport("kernel_fast3", 3)] : []),
+    ...(vdso ? [...funcImport("vdso_mono_ns", 4), ...memImport] : []),
     ...globalImport("stack", 0x7e, 1),
     ...globalImport("depth", 0x7f, 1),
     ...globalImport("stage", 0x7f, 1),
@@ -194,7 +200,7 @@ function compile_direct_entry(narrow: boolean): WebAssembly.Module {
     ...globalImport("refresh_gettid", 0x7f, 0),
   ];
 
-  const rethrowIndex = narrow ? 5 : 3;
+  const rethrowIndex = vdso ? 6 : narrow ? 5 : 3;
   const exnGlobal = [0x69, 1, 0xd0, 0x69, 0x0b]; // (mut exnref) = ref.null exn
   const exports = [...name("rethrow"), 0, rethrowIndex, ...name("call"), 0, rethrowIndex + 1];
 
@@ -314,10 +320,92 @@ function compile_direct_entry(narrow: boolean): WebAssembly.Module {
       ]
     : [...registers.flatMap((i) => [0x20, i]), 0x10, 0];
 
+  const vdsoClock = vdso
+    ? [
+        ...nrEq(113),
+        0x20,
+        1,
+        0x42,
+        1,
+        0x51, // arg0 == CLOCK_MONOTONIC
+        0x71,
+        0x20,
+        2,
+        0x42,
+        0,
+        0x52, // arg1 != 0
+        0x71,
+        0x04,
+        0x40, // if
+        0x3f,
+        0x00, // memory.size 0
+        0x42,
+        16,
+        0x86, // << 16
+        0x22,
+        9, // local.tee 9 (memBytes)
+        0x42,
+        16,
+        0x5a, // >= 16 (unsigned)
+        0x04,
+        0x40, // if
+        0x20,
+        2, // tp
+        0x20,
+        9, // memBytes
+        0x42,
+        16,
+        0x7d, // memBytes - 16
+        0x58, // <= (unsigned)
+        0x04,
+        0x40, // if
+        0x10,
+        5, // call $vdso_mono_ns
+        0x22,
+        8, // local.tee 8 (ns)
+        0x42,
+        0,
+        0x59, // >= 0 (signed)
+        0x04,
+        0x40, // if
+        0x20,
+        2,
+        0x20,
+        8,
+        0x42,
+        ...i64Const(1_000_000_000n),
+        0x80, // i64.div_u
+        0x37,
+        0x00,
+        0x00, // i64.store align=0 offset=0
+        0x20,
+        2,
+        0x20,
+        8,
+        0x42,
+        ...i64Const(1_000_000_000n),
+        0x82, // i64.rem_u
+        0x37,
+        0x00,
+        0x08, // i64.store align=0 offset=8
+        0x41,
+        0,
+        0x24,
+        2, // stage = 0
+        0x42,
+        0,
+        0x0f, // return 0
+        0x0b,
+        0x0b,
+        0x0b,
+        0x0b,
+      ]
+    : [];
+
   const callCode = [
     1,
-    1,
-    0x7e, // local 7 = res(i64)
+    vdso ? 3 : 1,
+    0x7e, // local 7 = res(i64) [, local 8 = ns, local 9 = memBytes]
     ...slowGuard,
     0x23,
     0,
@@ -334,6 +422,7 @@ function compile_direct_entry(narrow: boolean): WebAssembly.Module {
     1,
     0x03,
     0, // try_table () (catch_all_ref 0)
+    ...vdsoClock,
     ...dispatchKernel,
     0x21,
     7, // res = result
@@ -355,14 +444,17 @@ function compile_direct_entry(narrow: boolean): WebAssembly.Module {
     0x0b, // end func
   ];
 
+  const types = vdso
+    ? [5, ...sig7, ...sig0, ...sigFast0, ...sigFast3, ...sigVdso]
+    : narrow
+      ? [4, ...sig7, ...sig0, ...sigFast0, ...sigFast3]
+      : [2, ...sig7, ...sig0];
+
   return new WebAssembly.Module(
     new Uint8Array([
       ...header,
-      ...section(
-        1,
-        narrow ? [4, ...sig7, ...sig0, ...sigFast0, ...sigFast3] : [2, ...sig7, ...sig0],
-      ),
-      ...section(2, [narrow ? 11 : 9, ...imports]),
+      ...section(1, types),
+      ...section(2, [vdso ? 13 : narrow ? 11 : 9, ...imports]),
       ...section(3, [2, 1, 0]),
       ...section(6, [1, ...exnGlobal]),
       ...section(7, [2, ...exports]),
@@ -384,6 +476,8 @@ export function bind_direct_syscall64(options: DirectSyscall64Options): Syscall 
     kernel,
     kernelFast0,
     kernelFast3,
+    vdsoClockMonoNs,
+    userMemory,
     slow,
     stack,
     restore,
@@ -394,16 +488,27 @@ export function bind_direct_syscall64(options: DirectSyscall64Options): Syscall 
     refreshGettid,
   } = options;
   const narrow = Boolean(kernelFast0 && kernelFast3);
-  let module = narrow ? directNarrowModule64 : directModule64;
-  if (module === undefined) {
-    try {
-      module = compile_direct_entry(narrow);
-    } catch (error) {
-      if (!(error instanceof WebAssembly.CompileError)) throw error;
-      module = null;
+  const wantVdso = Boolean(narrow && vdsoClockMonoNs && userMemory);
+  const getModule = (useVdso: boolean): WebAssembly.Module | null => {
+    let mod = useVdso ? directVdsoModule64 : narrow ? directNarrowModule64 : directModule64;
+    if (mod === undefined) {
+      try {
+        mod = compile_direct_entry(narrow, useVdso);
+      } catch (error) {
+        if (!(error instanceof WebAssembly.CompileError)) throw error;
+        mod = null;
+      }
+      if (useVdso) directVdsoModule64 = mod;
+      else if (narrow) directNarrowModule64 = mod;
+      else directModule64 = mod;
     }
-    if (narrow) directNarrowModule64 = module;
-    else directModule64 = module;
+    return mod;
+  };
+  let useVdso = wantVdso;
+  let module = getModule(useVdso);
+  if (!module && useVdso) {
+    useVdso = false;
+    module = getModule(false);
   }
   if (!module) return null;
 
@@ -426,10 +531,11 @@ export function bind_direct_syscall64(options: DirectSyscall64Options): Syscall 
       throw error;
     }
   };
-  const bridge = new WebAssembly.Instance(module, {
+  const makeImports = (withVdso: boolean): WebAssembly.Imports => ({
     e: {
       kernel,
       ...(narrow ? { kernel_fast0: kernelFast0, kernel_fast3: kernelFast3 } : {}),
+      ...(withVdso ? { vdso_mono_ns: vdsoClockMonoNs, user: userMemory } : {}),
       slow,
       on_unwind,
       stack,
@@ -443,6 +549,15 @@ export function bind_direct_syscall64(options: DirectSyscall64Options): Syscall 
       ),
     },
   });
+  let bridge: WebAssembly.Instance;
+  try {
+    bridge = new WebAssembly.Instance(module, makeImports(useVdso));
+  } catch (error) {
+    if (!useVdso || !(error instanceof WebAssembly.LinkError)) throw error;
+    const fallback = getModule(false);
+    if (!fallback) return null;
+    bridge = new WebAssembly.Instance(fallback, makeImports(false));
+  }
   rethrow = bridge.exports.rethrow as () => never;
   return bridge.exports.call as Syscall;
 }
