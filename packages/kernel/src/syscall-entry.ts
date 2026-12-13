@@ -409,9 +409,29 @@ function compile_direct_entry(narrow: boolean, vdso: boolean, tryLeaf0: boolean)
 
   const dispatchKernel = narrow
     ? [
-        ...nrEq(63),
-        ...nrEq(64),
-        0x72,
+        0x20,
+        0,
+        0x42,
+        ...i64Const(-172),
+        0x7c,
+        0x42,
+        1,
+        0x58, // (nr - 172) <=u 1
+        0x04,
+        0x7e, // if (result i64) getpid / getppid
+        0x20,
+        0,
+        0x10,
+        kernelFast0Idx, // call $kernel_fast0
+        0x05,
+        0x20,
+        0,
+        0x42,
+        ...i64Const(-63),
+        0x7c,
+        0x42,
+        1,
+        0x58, // (nr - 63) <=u 1
         0x04,
         0x7e, // if (result i64) read / write
         0x20,
@@ -426,13 +446,11 @@ function compile_direct_entry(narrow: boolean, vdso: boolean, tryLeaf0: boolean)
         kernelFast3Idx, // call $kernel_fast3
         0x05,
         ...vdsoClock,
-        ...nrEq(173),
-        ...nrEq(172),
-        0x72,
-        ...nrEq(178),
-        0x72,
+        ...(tryLeaf0
+          ? nrEq(178)
+          : [...nrEq(178)]),
         0x04,
-        0x7e, // if (result i64) getppid / getpid / gettid
+        0x7e, // if (result i64) gettid
         0x20,
         0,
         0x10,
@@ -455,6 +473,7 @@ function compile_direct_entry(narrow: boolean, vdso: boolean, tryLeaf0: boolean)
         ...registers.flatMap((i) => [0x20, i]),
         0x10,
         0, // call $kernel
+        0x0b,
         0x0b,
         0x0b,
         0x0b,
@@ -549,7 +568,7 @@ export function bind_direct_syscall64(options: DirectSyscall64Options): Syscall 
   } = options;
   const narrow = Boolean(kernelFast0 && kernelFast3);
   const wantVdso = Boolean(narrow && vdsoClockMonoNs && userMemory);
-  const wantTryLeaf0 = Boolean(narrow && kernelTryLeaf0);
+  const wantTryLeaf0 = false;
   const getModule = (useVdso: boolean, useTryLeaf0: boolean): WebAssembly.Module | null => {
     const key = (narrow ? 1 : 0) | (useVdso ? 2 : 0) | (useTryLeaf0 ? 4 : 0);
     let mod = directModules64.get(key);
