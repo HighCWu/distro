@@ -37,6 +37,7 @@ function build(width: WasmAddressType, relay: boolean, simd = false) {
   const wordConst = (n: number) => [wide ? 0x42 : 0x41, ...sleb(n)];
   const wordAdd = wide ? 0x7c : 0x6a;
   const wordSub = wide ? 0x7d : 0x6b;
+  const wordEq = wide ? 0x51 : 0x46;
   const wordEqz = wide ? 0x50 : 0x45;
   const wordLtU = wide ? 0x54 : 0x49;
   const wordLeU = wide ? 0x58 : 0x4d;
@@ -170,23 +171,45 @@ function build(width: WasmAddressType, relay: boolean, simd = false) {
           wordLeU,
           0x04,
           0x40,
-          // 64B v128 unrolled loop
-          0x02,
-          0x40,
-          0x03,
-          0x40,
+          // Straight-line 64B / 128B v128 fast path with early return
           ...local(lenLocal),
           ...wordConst(64),
-          wordLtU,
-          0x0d,
-          1,
+          wordGeU,
+          0x04,
+          0x40,
           ...copy16(0),
           ...copy16(16),
           ...copy16(32),
           ...copy16(48),
-          ...advance(64),
-          0x0c,
+          ...local(lenLocal),
+          ...wordConst(64),
+          wordEq,
+          0x04,
+          0x40,
+          0x41,
           0,
+          0x0f,
+          0x0b,
+          ...advance(64),
+          ...local(lenLocal),
+          ...wordConst(64),
+          wordGeU,
+          0x04,
+          0x40,
+          ...copy16(0),
+          ...copy16(16),
+          ...copy16(32),
+          ...copy16(48),
+          ...local(lenLocal),
+          ...wordConst(64),
+          wordEq,
+          0x04,
+          0x40,
+          0x41,
+          0,
+          0x0f,
+          0x0b,
+          ...advance(64),
           0x0b,
           0x0b,
           // 16B v128 loop

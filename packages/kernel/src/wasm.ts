@@ -384,7 +384,29 @@ function kernel_clock() {
   const types = [1, 9, 2, 0x60, 0, 1, 0x7c, 0x60, 0, 1, 0x7e]; // () -> f64, () -> i64
   const now = [1, 101, 1, 110, 0, 0]; // e.n, function type 0
   const origin = [1, 101, 1, 111, 3, 0x7e, 0]; // e.o, immutable i64
-  const body = [0, 0x23, 0, 0x10, 0, 0xb0, 0x7c, 0x0b]; // global.get 0, call 0, i64.trunc_f64_s, i64.add
+  const f64 = (n: number) => [...new Uint8Array(new Float64Array([n]).buffer)];
+  const leb = (n: number): number[] => (n < 128 ? [n] : [(n & 0x7f) | 0x80, ...leb(n >>> 7)]);
+  const body = [
+    0,
+    0x23,
+    0, // global.get 0 (epoch_ns)
+    0x10,
+    0, // call 0 (performance.now())
+    0x44,
+    ...f64(200),
+    0xa2, // f64.mul
+    0x44,
+    ...f64(0.5),
+    0xa0, // f64.add
+    0x9c, // f64.floor
+    0x44,
+    ...f64(5000),
+    0xa2, // f64.mul
+    0xb0, // i64.trunc_f64_s
+    0x7c, // i64.add
+    0x0b,
+  ];
+  const codeSec = [1, ...leb(body.length), ...body];
   const module = new WebAssembly.Module(
     new Uint8Array([
       ...header,
@@ -406,10 +428,8 @@ function kernel_clock() {
       0,
       1, // export n
       10,
-      10,
-      1,
-      body.length,
-      ...body,
+      ...leb(codeSec.length),
+      ...codeSec,
     ]),
   );
   return new WebAssembly.Instance(module, {
@@ -418,7 +438,7 @@ function kernel_clock() {
         { value: "i64" },
         BigInt(Math.round(performance.timeOrigin * 200)) * 5000n,
       ),
-      n: () => Math.round(performance.now() * 200) * 5000,
+      n: () => performance.now(),
     },
   }).exports.n as () => bigint;
 }

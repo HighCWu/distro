@@ -375,6 +375,8 @@ function compile_direct_entry(narrow: boolean, vdso: boolean): WebAssembly.Modul
         0x42,
         ...i64Const(1_000_000_000n),
         0x80, // i64.div_u
+        0x22,
+        10, // local.tee 10 (sec)
         0x37,
         0x00,
         0x00, // i64.store align=0 offset=0
@@ -382,9 +384,12 @@ function compile_direct_entry(narrow: boolean, vdso: boolean): WebAssembly.Modul
         2,
         0x20,
         8,
+        0x20,
+        10,
         0x42,
         ...i64Const(1_000_000_000n),
-        0x82, // i64.rem_u
+        0x7e, // i64.mul
+        0x7d, // i64.sub
         0x37,
         0x00,
         0x08, // i64.store align=0 offset=8
@@ -404,8 +409,8 @@ function compile_direct_entry(narrow: boolean, vdso: boolean): WebAssembly.Modul
 
   const callCode = [
     1,
-    vdso ? 3 : 1,
-    0x7e, // local 7 = res(i64) [, local 8 = ns, local 9 = memBytes]
+    vdso ? 4 : 1,
+    0x7e, // local 7 = res(i64) [, local 8 = ns, local 9 = memBytes, local 10 = sec]
     ...slowGuard,
     0x23,
     0,
