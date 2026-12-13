@@ -5,6 +5,7 @@ import type { Instance } from "./wasm.ts";
 type Syscall = Instance["exports"]["syscall"];
 let module64: WebAssembly.Module | undefined;
 let directModule64: WebAssembly.Module | null | undefined;
+let directNarrowModule64: WebAssembly.Module | null | undefined;
 
 const leb = (n: number): number[] => (n < 128 ? [n] : [(n & 0x7f) | 0x80, ...leb(n >>> 7)]);
 
@@ -150,6 +151,8 @@ export function bind_syscall64(
 
 export type DirectSyscall64Options = {
   kernel: Syscall;
+  kernelFast0?: (nr: bigint) => bigint;
+  kernelFast3?: (nr: bigint, arg0: bigint, arg1: bigint, arg2: bigint) => bigint;
   slow: Syscall;
   stack: WebAssembly.Global;
   restore: (phase: number) => number;
@@ -160,13 +163,15 @@ export type DirectSyscall64Options = {
   refreshGettid: boolean;
 };
 
-function compile_direct_entry(): WebAssembly.Module {
+function compile_direct_entry(narrow: boolean): WebAssembly.Module {
   const header = [0, 97, 115, 109, 1, 0, 0, 0];
   const section = (id: number, bytes: number[]) => [id, ...leb(bytes.length), ...bytes];
   const name = (s: string) => [s.length, ...new TextEncoder().encode(s)];
   const registers = [0, 1, 2, 3, 4, 5, 6];
   const sig7 = [0x60, 7, ...registers.map(() => 0x7e), 1, 0x7e];
   const sig0 = [0x60, 0, 0];
+  const sigFast0 = [0x60, 1, 0x7e, 1, 0x7e];
+  const sigFast3 = [0x60, 4, 0x7e, 0x7e, 0x7e, 0x7e, 1, 0x7e];
 
   const funcImport = (key: string, typeIdx: number) => [...name("e"), ...name(key), 0, typeIdx];
   const globalImport = (key: string, valType: number, mut: number) => [
@@ -180,6 +185,7 @@ function compile_direct_entry(): WebAssembly.Module {
     ...funcImport("kernel", 0),
     ...funcImport("slow", 0),
     ...funcImport("on_unwind", 1),
+    ...(narrow ? [...funcImport("kernel_fast0", 2), ...funcImport("kernel_fast3", 3)] : []),
     ...globalImport("stack", 0x7e, 1),
     ...globalImport("depth", 0x7f, 1),
     ...globalImport("stage", 0x7f, 1),
@@ -188,8 +194,9 @@ function compile_direct_entry(): WebAssembly.Module {
     ...globalImport("refresh_gettid", 0x7f, 0),
   ];
 
+  const rethrowIndex = narrow ? 5 : 3;
   const exnGlobal = [0x69, 1, 0xd0, 0x69, 0x0b]; // (mut exnref) = ref.null exn
-  const exports = [...name("rethrow"), 0, 3, ...name("call"), 0, 4];
+  const exports = [...name("rethrow"), 0, rethrowIndex, ...name("call"), 0, rethrowIndex + 1];
 
   const rethrowCode = [
     1,
@@ -267,6 +274,46 @@ function compile_direct_entry(): WebAssembly.Module {
     0x0b, // end
   ];
 
+  const dispatchKernel = narrow
+    ? [
+        ...nrEq(173),
+        ...nrEq(172),
+        0x72,
+        ...nrEq(178),
+        0x72,
+        0x04,
+        0x7e, // if (result i64) getppid / getpid / gettid
+        0x20,
+        0,
+        0x10,
+        3, // call $kernel_fast0
+        0x05,
+        ...nrEq(63),
+        ...nrEq(64),
+        0x72,
+        ...nrEq(113),
+        0x72,
+        0x04,
+        0x7e, // if (result i64) read / write / clock_gettime
+        0x20,
+        0,
+        0x20,
+        1,
+        0x20,
+        2,
+        0x20,
+        3,
+        0x10,
+        4, // call $kernel_fast3
+        0x05,
+        ...registers.flatMap((i) => [0x20, i]),
+        0x10,
+        0, // call $kernel
+        0x0b,
+        0x0b,
+      ]
+    : [...registers.flatMap((i) => [0x20, i]), 0x10, 0];
+
   const callCode = [
     1,
     1,
@@ -287,9 +334,7 @@ function compile_direct_entry(): WebAssembly.Module {
     1,
     0x03,
     0, // try_table () (catch_all_ref 0)
-    ...registers.flatMap((i) => [0x20, i]),
-    0x10,
-    0, // call $kernel
+    ...dispatchKernel,
     0x21,
     7, // res = result
     0x41,
@@ -313,8 +358,11 @@ function compile_direct_entry(): WebAssembly.Module {
   return new WebAssembly.Module(
     new Uint8Array([
       ...header,
-      ...section(1, [2, ...sig7, ...sig0]),
-      ...section(2, [9, ...imports]),
+      ...section(
+        1,
+        narrow ? [4, ...sig7, ...sig0, ...sigFast0, ...sigFast3] : [2, ...sig7, ...sig0],
+      ),
+      ...section(2, [narrow ? 11 : 9, ...imports]),
       ...section(3, [2, 1, 0]),
       ...section(6, [1, ...exnGlobal]),
       ...section(7, [2, ...exports]),
@@ -332,17 +380,33 @@ function compile_direct_entry(): WebAssembly.Module {
 /** Direct Wasm->Wasm wasm64 syscall fast path using standard Wasm EH try_table.
  * Returns null if the engine does not support try_table / exnref. */
 export function bind_direct_syscall64(options: DirectSyscall64Options): Syscall | null {
-  if (directModule64 === undefined) {
+  const {
+    kernel,
+    kernelFast0,
+    kernelFast3,
+    slow,
+    stack,
+    restore,
+    depth,
+    stage,
+    saved,
+    joined,
+    refreshGettid,
+  } = options;
+  const narrow = Boolean(kernelFast0 && kernelFast3);
+  let module = narrow ? directNarrowModule64 : directModule64;
+  if (module === undefined) {
     try {
-      directModule64 = compile_direct_entry();
+      module = compile_direct_entry(narrow);
     } catch (error) {
       if (!(error instanceof WebAssembly.CompileError)) throw error;
-      directModule64 = null;
+      module = null;
     }
+    if (narrow) directNarrowModule64 = module;
+    else directModule64 = module;
   }
-  if (!directModule64) return null;
+  if (!module) return null;
 
-  const { kernel, slow, stack, restore, depth, stage, saved, joined, refreshGettid } = options;
   let rethrow: () => never;
   const on_unwind = () => {
     try {
@@ -362,9 +426,10 @@ export function bind_direct_syscall64(options: DirectSyscall64Options): Syscall 
       throw error;
     }
   };
-  const bridge = new WebAssembly.Instance(directModule64, {
+  const bridge = new WebAssembly.Instance(module, {
     e: {
       kernel,
+      ...(narrow ? { kernel_fast0: kernelFast0, kernel_fast3: kernelFast3 } : {}),
       slow,
       on_unwind,
       stack,

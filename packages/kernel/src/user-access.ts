@@ -12,14 +12,35 @@ const arity = [3, 3, 2, 1] as const;
 const indices = names.map((_, i) => i);
 const leb = (n: number): number[] =>
   n < 128 ? [n] : [(n % 128) | 128, ...leb(Math.floor(n / 128))];
+const sleb = (n: number): number[] => {
+  const bytes: number[] = [];
+  let v = n;
+  for (;;) {
+    const byte = v & 0x7f;
+    v >>= 7;
+    const done = (v === 0 && (byte & 0x40) === 0) || (v === -1 && (byte & 0x40) !== 0);
+    bytes.push(done ? byte : byte | 0x80);
+    if (done) return bytes;
+  }
+};
 const string = (s: string) => [s.length, ...new TextEncoder().encode(s)];
 const section = (id: number, bytes: number[]) => [id, ...leb(bytes.length), ...bytes];
 const local = (i: number) => [0x20, i];
 const args = (i: number) => indices.slice(0, arity[i]).flatMap(local);
+const v128Zero = [0xfd, 0x0c, ...Array(16).fill(0)];
+const memarg = (mem: number, align: number, off = 0) =>
+  mem === 0 ? [align, ...leb(off)] : [align | 0x40, mem, ...leb(off)];
 
-function build(width: WasmAddressType, relay: boolean) {
+function build(width: WasmAddressType, relay: boolean, simd = false) {
   const wide = width === "i64";
   const word = wide ? 0x7e : 0x7f;
+  const wordConst = (n: number) => [wide ? 0x42 : 0x41, ...sleb(n)];
+  const wordAdd = wide ? 0x7c : 0x6a;
+  const wordSub = wide ? 0x7d : 0x6b;
+  const wordEqz = wide ? 0x50 : 0x45;
+  const wordLtU = wide ? 0x54 : 0x49;
+  const wordLeU = wide ? 0x58 : 0x4d;
+  const wordGeU = wide ? 0x5a : 0x4f;
   // Match the supported shared memory limits. A larger image on a future
   // engine keeps its JS accessors if it cannot link these imports.
   const memory = [2, wide ? 7 : 3, 0, ...leb(wide ? 262144 : 65536)];
@@ -95,12 +116,148 @@ function build(width: WasmAddressType, relay: boolean) {
         ...range(uSize, user, length),
         0x71,
       );
+      const inlineTransfer = (
+        dstMem: number,
+        srcMem: number | null,
+        dstLocal: number,
+        srcLocal: number,
+        lenLocal: number,
+        bulk: number[],
+      ) => {
+        if (!simd) return bulk;
+        const copy16 = (off: number) =>
+          srcMem === null
+            ? [...local(dstLocal), ...v128Zero, 0xfd, 0x0b, ...memarg(dstMem, 0, off)]
+            : [
+                ...local(dstLocal),
+                ...local(srcLocal),
+                0xfd,
+                0x00,
+                ...memarg(srcMem, 0, off),
+                0xfd,
+                0x0b,
+                ...memarg(dstMem, 0, off),
+              ];
+        const copyTyped = (loadOp: number, storeOp: number, zeroConst: number[], off: number) =>
+          srcMem === null
+            ? [...local(dstLocal), ...zeroConst, storeOp, ...memarg(dstMem, 0, off)]
+            : [
+                ...local(dstLocal),
+                ...local(srcLocal),
+                loadOp,
+                ...memarg(srcMem, 0, off),
+                storeOp,
+                ...memarg(dstMem, 0, off),
+              ];
+        const advance = (n: number) => [
+          ...local(dstLocal),
+          ...wordConst(n),
+          wordAdd,
+          0x21,
+          dstLocal,
+          ...(srcMem === null
+            ? []
+            : [...local(srcLocal), ...wordConst(n), wordAdd, 0x21, srcLocal]),
+          ...local(lenLocal),
+          ...wordConst(n),
+          wordSub,
+          0x21,
+          lenLocal,
+        ];
+        return [
+          ...local(lenLocal),
+          ...wordConst(128),
+          wordLeU,
+          0x04,
+          0x40,
+          // 64B v128 unrolled loop
+          0x02,
+          0x40,
+          0x03,
+          0x40,
+          ...local(lenLocal),
+          ...wordConst(64),
+          wordLtU,
+          0x0d,
+          1,
+          ...copy16(0),
+          ...copy16(16),
+          ...copy16(32),
+          ...copy16(48),
+          ...advance(64),
+          0x0c,
+          0,
+          0x0b,
+          0x0b,
+          // 16B v128 loop
+          0x02,
+          0x40,
+          0x03,
+          0x40,
+          ...local(lenLocal),
+          ...wordConst(16),
+          wordLtU,
+          0x0d,
+          1,
+          ...copy16(0),
+          ...advance(16),
+          0x0c,
+          0,
+          0x0b,
+          0x0b,
+          // Scalar tail (< 16B)
+          ...local(lenLocal),
+          wordEqz,
+          0x04,
+          0x40,
+          0x05,
+          ...local(lenLocal),
+          ...wordConst(8),
+          wordGeU,
+          0x04,
+          0x40,
+          ...copyTyped(0x29, 0x37, [0x42, 0], 0),
+          ...advance(8),
+          0x0b,
+          ...local(lenLocal),
+          ...wordConst(4),
+          wordGeU,
+          0x04,
+          0x40,
+          ...copyTyped(0x28, 0x36, [0x41, 0], 0),
+          ...advance(4),
+          0x0b,
+          ...local(lenLocal),
+          ...wordConst(2),
+          wordGeU,
+          0x04,
+          0x40,
+          ...copyTyped(0x2f, 0x3b, [0x41, 0], 0),
+          ...advance(2),
+          0x0b,
+          ...local(lenLocal),
+          ...wordConst(1),
+          wordGeU,
+          0x04,
+          0x40,
+          ...copyTyped(0x2d, 0x3a, [0x41, 0], 0),
+          0x0b,
+          0x0b,
+          0x05,
+          ...bulk,
+          0x0b,
+        ];
+      };
       if (clear) {
-        action.push(...local(0), 0x41, 0, ...local(1), 0xfc, 11, 1); // memory.fill
+        action.push(
+          ...inlineTransfer(1, null, 0, 0, 1, [...local(0), 0x41, 0, ...local(1), 0xfc, 11, 1]),
+        );
       } else {
         const kSize = nArgs + 1;
         check.push(...bytes(0), 0x21, kSize, ...range(kSize, 1 - user, length), 0x71);
-        action.push(...args(i), 0xfc, 10, 1 - user, user); // memory.copy dst src
+        action.push(
+          ...inlineTransfer(1 - user, user, 0, 1, 2, [...args(i), 0xfc, 10, 1 - user, user]),
+        );
       }
     }
     // Leave partial transfers, NULL, invalid ranges and errno selection to
@@ -147,7 +304,15 @@ export function create_user_access(
   let pair = modules.get(width);
   if (pair === undefined) {
     try {
-      pair = { relay: build(width, true), access: build(width, false) };
+      const relay = build(width, true);
+      let access: WebAssembly.Module;
+      try {
+        access = build(width, false, true);
+      } catch (e) {
+        if (!(e instanceof WebAssembly.CompileError)) throw e;
+        access = build(width, false, false);
+      }
+      pair = { relay, access };
     } catch (e) {
       if (!(e instanceof WebAssembly.CompileError)) throw e;
       pair = null; // e.g. a runtime without multi-memory

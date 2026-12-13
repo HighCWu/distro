@@ -295,3 +295,67 @@ test("bindGetThreadArea publishes TP via Wasm when unsuspended and respects susp
     assert.equal(poll.global.value, val(0x56780));
   }
 });
+
+test("direct wasm64 narrow routing dispatches fast0/fast3 and unwinds exceptions cleanly", () => {
+  const originalStack = (1n << 52n) + 7n;
+  const k = makeKernelExports(1, originalStack);
+  const frame = direct_kernel_frame64(k.exports)!;
+  const checkpoint = new WorkerCheckpoint<{ id: number }>();
+  const seen: string[] = [];
+  let fastErr: unknown = null;
+
+  const dispatch = bind_direct_syscall64({
+    kernel: (nr, ...rest) => {
+      assert.deepEqual(rest, args);
+      seen.push(`k:${nr}`);
+      return 1000n + (nr as bigint);
+    },
+    kernelFast0: (nr) => {
+      seen.push(`f0:${nr}`);
+      if (fastErr) {
+        k.stack.value = 9999n;
+        throw fastErr;
+      }
+      return 2000n + nr;
+    },
+    kernelFast3: (nr, a0, a1, a2) => {
+      assert.deepEqual([a0, a1, a2], args.slice(0, 3));
+      seen.push(`f3:${nr}`);
+      if (fastErr) {
+        k.stack.value = 8888n;
+        throw fastErr;
+      }
+      return 3000n + nr;
+    },
+    slow: (nr) => {
+      seen.push(`s:${nr}`);
+      return -(nr as bigint);
+    },
+    ...frame,
+    joined: checkpoint.joinedGlobal,
+    refreshGettid: true,
+  })!;
+
+  assert.equal(dispatch(173n, ...args), 2173n);
+  assert.equal(dispatch(172n, ...args), 2172n);
+  assert.equal(dispatch(178n, ...args), -178n); // refreshGettid routes gettid to slow
+  assert.equal(dispatch(63n, ...args), 3063n);
+  assert.equal(dispatch(64n, ...args), 3064n);
+  assert.equal(dispatch(113n, ...args), 3113n);
+  assert.equal(dispatch(20n, ...args), 1020n);
+  assert.deepEqual(seen, ["f0:173", "f0:172", "s:178", "f3:63", "f3:64", "f3:113", "k:20"]);
+
+  const boom = new Error("narrow-boom");
+  fastErr = boom;
+  for (const nr of [173n, 63n]) {
+    k.setPhase(1);
+    k.stack.value = originalStack;
+    assert.throws(
+      () => dispatch(nr, ...args),
+      (e) => e === boom,
+    );
+    assert.equal(k.stack.value, originalStack);
+    assert.equal(frame.stage.value, 0);
+    assert.equal(k.getPhase(), 1);
+  }
+});

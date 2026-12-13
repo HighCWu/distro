@@ -1214,8 +1214,23 @@ function user_imports({
       if (!uses_fork_continuation(context.module)) {
         const directFrame = direct_kernel_frame64(kernel_instance.exports);
         if (directFrame) {
+          const kernelFast0 =
+            typeof kernel_instance.exports.syscall_fast0_v1 === "function"
+              ? (kernel_instance.exports.syscall_fast0_v1 as (nr: bigint) => bigint)
+              : undefined;
+          const kernelFast3 =
+            typeof kernel_instance.exports.syscall_fast3_v1 === "function"
+              ? (kernel_instance.exports.syscall_fast3_v1 as (
+                  nr: bigint,
+                  arg0: bigint,
+                  arg1: bigint,
+                  arg2: bigint,
+                ) => bigint)
+              : undefined;
           const direct = bind_direct_syscall64({
             kernel: kernel_instance.exports.syscall,
+            kernelFast0,
+            kernelFast3,
             slow,
             ...directFrame,
             joined: worker_checkpoint.joinedGlobal,

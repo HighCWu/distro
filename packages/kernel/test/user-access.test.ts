@@ -94,4 +94,48 @@ for (const width of ["i32", "i64"] as const) {
     assert.deepEqual([...kernel.slice(0, 4)], [7, 8, 9, 10]);
     assert.deepEqual([...user.slice(0, 3)], [19, 19, 19]);
   });
+
+  test(
+    width + " user access inline SIMD and scalar transfers preserve exact bytes and guards",
+    () => {
+      const k = memory();
+      const u = memory();
+      const sp = stack(65536);
+      const access = create_user_access(k, width, {
+        read: () => assert.fail("unexpected slow read"),
+        write: () => assert.fail("unexpected slow write"),
+        write_zeroes: () => assert.fail("unexpected slow write_zeroes"),
+        stack_pointer: () => assert.fail("unexpected slow stack_pointer"),
+      });
+      assert.equal(access.bind(u, sp), true);
+      const { read, write, write_zeroes } = access.imports;
+      const kernel = new Uint8Array(k.buffer);
+      const user = new Uint8Array(u.buffer);
+      const lengths = [0, 1, 2, 3, 4, 7, 8, 9, 15, 16, 17, 31, 32, 63, 64, 65, 127, 128, 129, 256];
+      const kBase = 1025; // intentionally unaligned
+      const uBase = 2051; // intentionally unaligned
+
+      for (const len of lengths) {
+        kernel.fill(0xa5);
+        user.fill(0x5a);
+        const expected = Uint8Array.from({ length: len }, (_, i) => (i * 37 + len + 1) & 0xff || 1);
+        user.set(expected, uBase);
+        assert.equal(read(w(kBase), w(uBase), w(len)), 0);
+        assert.deepEqual([...kernel.slice(kBase, kBase + len)], [...expected]);
+        assert.equal(kernel[kBase - 1], 0xa5);
+        assert.equal(kernel[kBase + len], 0xa5);
+
+        user.fill(0x5a);
+        assert.equal(write(w(uBase), w(kBase), w(len)), 0);
+        assert.deepEqual([...user.slice(uBase, uBase + len)], [...expected]);
+        assert.equal(user[uBase - 1], 0x5a);
+        assert.equal(user[uBase + len], 0x5a);
+
+        assert.equal(write_zeroes(w(uBase), w(len)), 0);
+        assert.deepEqual([...user.slice(uBase, uBase + len)], Array(len).fill(0));
+        assert.equal(user[uBase - 1], 0x5a);
+        assert.equal(user[uBase + len], 0x5a);
+      }
+    },
+  );
 }
