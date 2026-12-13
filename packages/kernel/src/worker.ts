@@ -55,6 +55,8 @@ import {
   call_signal_callback,
   bind_kernel_entry,
   bind_kernel_syscall64,
+  direct_kernel_frame64,
+  recover_unwound_kernel_frame,
   call_kernel_entry,
   call_plain_signal_handler,
   call_user_callback,
@@ -80,7 +82,7 @@ import {
 } from "./user-copy.ts";
 import { assert } from "./util.ts";
 import { create_user_access } from "./user-access.ts";
-import { bind_syscall64 } from "./syscall-entry.ts";
+import { bind_direct_syscall64, bind_syscall64 } from "./syscall-entry.ts";
 import { WorkerCheckpoint } from "./worker-checkpoint.ts";
 import {
   read_user_memory,
@@ -1209,6 +1211,19 @@ function user_imports({
         return ordinary_syscall(nr, invoke);
       };
       if (kernel_address !== "i64") return slow;
+      if (!uses_fork_continuation(context.module)) {
+        const directFrame = direct_kernel_frame64(kernel_instance.exports);
+        if (directFrame) {
+          const direct = bind_direct_syscall64({
+            kernel: kernel_instance.exports.syscall,
+            slow,
+            ...directFrame,
+            joined: worker_checkpoint.joinedGlobal,
+            refreshGettid: poll_thread !== undefined,
+          });
+          if (direct) return direct;
+        }
+      }
       return bind_syscall64(
         kernel_instance.exports.syscall,
         slow,
@@ -1331,11 +1346,15 @@ function user_imports({
         linux: {
           syscall: syscall("callback-v1"),
           syscall_v2: syscall("flags-v2"),
-          get_thread_area: () => {
-            const value = fork ? fork.kernelCall(read_thread_area) : read_thread_area();
-            poll_thread?.publish(value);
-            return value;
-          },
+          get_thread_area: !uses_fork_continuation(context.module)
+            ? poll_thread
+              ? poll_thread.bindGetThreadArea(kernel_instance.exports.get_thread_area)
+              : kernel_instance.exports.get_thread_area
+            : () => {
+                const value = fork ? fork.kernelCall(read_thread_area) : read_thread_area();
+                poll_thread?.publish(value);
+                return value;
+              },
           copy_siginfo: (to: WasmAddress) => {
             const invoke = () => kernel_leaf(() => kernel_instance.exports.copy_siginfo(to));
             const result = fork ? fork.kernelCall(invoke) : invoke();
@@ -1662,6 +1681,7 @@ function user_imports({
               );
             }
           } catch (error) {
+            recover_unwound_kernel_frame(get_kernel_instance().exports, error);
             if (error === HALT_USER) continue;
             if (error === HALT_KERNEL) throw error;
             console.error("error running user module:", error);

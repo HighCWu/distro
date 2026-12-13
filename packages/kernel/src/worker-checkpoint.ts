@@ -62,6 +62,10 @@ export class WorkerCheckpoint<T extends object> {
     return this.#membership;
   }
 
+  get joinedGlobal(): WebAssembly.Global {
+    return this.#joined;
+  }
+
   set membership(token: T | null) {
     this.#joined.value = token === null ? 0 : 1;
     this.#membership = token;

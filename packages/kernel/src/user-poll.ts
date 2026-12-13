@@ -7,9 +7,83 @@ import {
 } from "./signal-stack.ts";
 import type { Instance, WasmAddress, WasmAddressType } from "./wasm.ts";
 
+const threadAreaModules = new Map<WasmAddressType, WebAssembly.Module>();
+
+function compile_thread_area_module(address: WasmAddressType): WebAssembly.Module {
+  let mod = threadAreaModules.get(address);
+  if (mod) return mod;
+  const word = address === "i64" ? 0x7e : 0x7f;
+  const sec = (id: number, b: number[]) => [id, b.length, ...b];
+  const imports = [
+    3,
+    1,
+    101,
+    1,
+    114,
+    0,
+    0, // e.r: () -> word
+    1,
+    101,
+    1,
+    116,
+    3,
+    word,
+    1, // e.t: (mut word)
+    1,
+    101,
+    1,
+    115,
+    3,
+    0x7f,
+    1, // e.s: (mut i32)
+  ];
+  const code = [
+    1,
+    1,
+    word, // 1 local
+    0x10,
+    0, // call $r
+    0x21,
+    0, // local.set 0
+    0x23,
+    1, // global.get $s
+    0x45, // i32.eqz
+    0x04,
+    0x40, // if
+    0x20,
+    0, // local.get 0
+    0x24,
+    0, // global.set $t
+    0x0b, // end
+    0x20,
+    0, // local.get 0
+    0x0b, // end
+  ];
+  mod = new WebAssembly.Module(
+    new Uint8Array([
+      0,
+      97,
+      115,
+      109,
+      1,
+      0,
+      0,
+      0,
+      ...sec(1, [1, 0x60, 0, 1, word]),
+      ...sec(2, imports),
+      ...sec(3, [1, 0]),
+      ...sec(7, [1, 1, 103, 0, 1]),
+      ...sec(10, [1, code.length, ...code]),
+    ]),
+  );
+  threadAreaModules.set(address, mod);
+  return mod;
+}
+
 /** Per-instance readiness; never inherit an old exec or another Worker's TP. */
 export function user_poll_thread(address: WasmAddressType, read: () => WasmAddress) {
   let suspended = 0;
+  const suspendedGlobal = new WebAssembly.Global({ value: "i32", mutable: true }, 0);
   const global = new WebAssembly.Global(
     { value: address, mutable: true },
     address === "i64" ? 0n : 0,
@@ -23,14 +97,22 @@ export function user_poll_thread(address: WasmAddressType, read: () => WasmAddre
     refresh: () => {
       if (!suspended) publish(read());
     },
+    bindGetThreadArea(raw: () => WasmAddress): () => WasmAddress {
+      const instance = new WebAssembly.Instance(compile_thread_area_module(address), {
+        e: { r: raw, t: global, s: suspendedGlobal },
+      });
+      return instance.exports.g as () => WasmAddress;
+    },
     suspend<T>(invoke: () => T): T {
       const before = global.value;
       global.value = address === "i64" ? 0n : 0;
       suspended++;
+      suspendedGlobal.value = suspended;
       try {
         return invoke();
       } finally {
         suspended--;
+        suspendedGlobal.value = suspended;
         global.value = before;
       }
     },

@@ -12,14 +12,26 @@ import {
 
 import { kernel_frame64, type KernelFrame } from "./kernel-frame.ts";
 
-type KernelEntries = { depth: number; frame?: KernelFrame };
+type KernelEntries = {
+  depthNum: number;
+  hasDirect: boolean;
+  depth: WebAssembly.Global;
+  stage: WebAssembly.Global;
+  saved: WebAssembly.Global;
+  phase: WebAssembly.Global;
+  frame?: KernelFrame;
+};
 const kernel_entries = new WeakMap<WebAssembly.Exports, KernelEntries>();
 const user_callback_depth = new WeakMap<WebAssembly.Exports, number>();
 
 function entry_active(state: KernelEntries): boolean {
   // A context query or restore is outside the live syscall, including
   // callbacks caused by re-enabling interrupts during restore.
-  return state.depth !== 0 || state.frame?.stage.value === 1;
+  return (
+    state.depthNum !== 0 ||
+    (state.hasDirect && state.stage.value === 1) ||
+    state.frame?.stage.value === 1
+  );
 }
 
 export function user_callback_active(exports: WebAssembly.Exports): boolean {
@@ -228,7 +240,7 @@ export function bind_kernel_syscall64(
   const restore = context_bridge(exports)!;
   const frame = kernel_frame64(stack, context, invoke);
   return () => {
-    if (state.depth || state.frame) return slow();
+    if (state.depthNum || (state.hasDirect && state.stage.value) || state.frame) return slow();
     state.frame = frame;
     try {
       frame.run();
@@ -261,7 +273,14 @@ export function bind_kernel_entry(exports: WebAssembly.Exports, address: WasmAdd
   const bridge = context_bridge(exports);
   let existing = kernel_entries.get(exports);
   if (!existing) {
-    existing = { depth: 0 };
+    existing = {
+      depthNum: 0,
+      hasDirect: false,
+      depth: new WebAssembly.Global({ value: "i32", mutable: true }, 0),
+      stage: new WebAssembly.Global({ value: "i32", mutable: true }, 0),
+      saved: new WebAssembly.Global({ value: "i64", mutable: true }, 0n),
+      phase: new WebAssembly.Global({ value: "i32", mutable: true }, 0),
+    };
     kernel_entries.set(exports, existing);
   }
   const state = existing;
@@ -269,7 +288,7 @@ export function bind_kernel_entry(exports: WebAssembly.Exports, address: WasmAdd
     // Engine exceptions unwind Wasm call frames. Save the live C stack on
     // every entry so a non-local return can restore its kernel caller.
     const saved = global?.value;
-    const depth = state.depth;
+    const depth = state.depthNum;
     // The syscall entry performs its own generic transition; leaf execution
     // exports do not. Both need exception restoration to the live caller.
     const phase = bridge?.(2);
@@ -283,7 +302,8 @@ export function bind_kernel_entry(exports: WebAssembly.Exports, address: WasmAdd
       irq = flags;
     }
     let exited = false;
-    state.depth = depth + 1;
+    state.depthNum = depth + 1;
+    if (state.hasDirect && depth === 0) state.depth.value = 1;
     try {
       if (leaf) bridge?.(0);
       return invoke();
@@ -292,7 +312,8 @@ export function bind_kernel_entry(exports: WebAssembly.Exports, address: WasmAdd
       if (global) global.value = saved;
       throw error;
     } finally {
-      state.depth = depth;
+      state.depthNum = depth;
+      if (state.hasDirect && depth === 0) state.depth.value = 0;
       // A non-local user jump may resume inside the allocator. Restore its
       // live kernel caller, but never enter C after do_exit handed the CPU away.
       if (!exited) {
@@ -368,5 +389,55 @@ export function call_on_signal_stack(
     // Restore this instance, never a replacement image installed by exec.
     // A non-local exit's enclosing compiler catchpad restores its own SP next.
     global.value = saved;
+  }
+}
+
+export type DirectKernelFrame64 = {
+  stack: WebAssembly.Global;
+  context: WebAssembly.ExportValue;
+  restore: (phase: number) => number;
+  depth: WebAssembly.Global;
+  stage: WebAssembly.Global;
+  saved: WebAssembly.Global;
+  phase: WebAssembly.Global;
+};
+
+/** Shared Wasm globals protecting direct top-level wasm64 syscalls without JS. */
+export function direct_kernel_frame64(exports: WebAssembly.Exports): DirectKernelFrame64 | null {
+  bind_kernel_entry(exports, "i64");
+  const stack = stack_global(exports, "i64");
+  const context = exports.user_context_v1;
+  const restore = context_bridge(exports);
+  if (!stack || typeof context !== "function" || !restore) return null;
+  const state = kernel_entries.get(exports)!;
+  state.hasDirect = true;
+  state.depth.value = state.depthNum;
+  return {
+    stack,
+    context,
+    restore,
+    depth: state.depth,
+    stage: state.stage,
+    saved: state.saved,
+    phase: state.phase,
+  };
+}
+
+/** Recover a kernel frame when a genuine Wasm trap (such as HALT_USER)
+ * bypasses try_table and unwinds straight to the worker's JS boundary. */
+export function recover_unwound_kernel_frame(exports: WebAssembly.Exports, error: unknown): void {
+  const state = kernel_entries.get(exports);
+  if (!state || state.stage.value === 0) return;
+  const stage = state.stage.value as number;
+  const stack = stack_global(exports, "i64");
+  if (stack && stage !== 0) stack.value = state.saved.value;
+  state.stage.value = 0;
+  if (stage === 1 && error !== HALT_KERNEL) {
+    try {
+      context_bridge(exports)?.(state.phase.value as number);
+    } catch (failure) {
+      if (stack) stack.value = state.saved.value;
+      throw failure;
+    }
   }
 }

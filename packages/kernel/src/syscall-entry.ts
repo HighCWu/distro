@@ -1,8 +1,24 @@
 // SPDX-License-Identifier: MIT
+import { HALT_KERNEL } from "./kernel-halt.ts";
 import type { Instance } from "./wasm.ts";
 
 type Syscall = Instance["exports"]["syscall"];
 let module64: WebAssembly.Module | undefined;
+let directModule64: WebAssembly.Module | null | undefined;
+
+const leb = (n: number): number[] => (n < 128 ? [n] : [(n & 0x7f) | 0x80, ...leb(n >>> 7)]);
+
+const i64Const = (n: number): number[] => {
+  const bytes: number[] = [];
+  let v = n;
+  for (;;) {
+    const byte = v & 0x7f;
+    v >>= 7;
+    const done = (v === 0 && (byte & 0x40) === 0) || (v === -1 && (byte & 0x40) !== 0);
+    bytes.push(done ? byte : byte | 0x80);
+    if (done) return bytes;
+  }
+};
 
 // Both sides of a wasm64 syscall already speak (i64 x 7) -> i64. Pass just
 // the syscall number to the JS entry guard. The arguments and return value
@@ -129,5 +145,305 @@ export function bind_syscall64(
   const busy = bridge.exports.busy as WebAssembly.Global;
   const raw = bridge.exports.invoke as () => void;
   const invoke = protect ? protect(raw) : raw;
+  return bridge.exports.call as Syscall;
+}
+
+export type DirectSyscall64Options = {
+  kernel: Syscall;
+  slow: Syscall;
+  stack: WebAssembly.Global;
+  context: WebAssembly.ExportValue;
+  restore: (phase: number) => number;
+  depth: WebAssembly.Global;
+  stage: WebAssembly.Global;
+  saved: WebAssembly.Global;
+  phase: WebAssembly.Global;
+  joined: WebAssembly.Global;
+  refreshGettid: boolean;
+};
+
+function compile_direct_entry(): WebAssembly.Module {
+  const header = [0, 97, 115, 109, 1, 0, 0, 0];
+  const section = (id: number, bytes: number[]) => [id, ...leb(bytes.length), ...bytes];
+  const name = (s: string) => [s.length, ...new TextEncoder().encode(s)];
+  const registers = [0, 1, 2, 3, 4, 5, 6];
+  const sig7 = [0x60, 7, ...registers.map(() => 0x7e), 1, 0x7e];
+  const sig1 = [0x60, 1, 0x7f, 1, 0x7f];
+  const sig0 = [0x60, 0, 0];
+
+  const funcImport = (key: string, typeIdx: number) => [...name("e"), ...name(key), 0, typeIdx];
+  const globalImport = (key: string, valType: number, mut: number) => [
+    ...name("e"),
+    ...name(key),
+    3,
+    valType,
+    mut,
+  ];
+  const imports = [
+    ...funcImport("kernel", 0),
+    ...funcImport("slow", 0),
+    ...funcImport("context", 1),
+    ...funcImport("invalid", 2),
+    ...funcImport("on_unwind", 2),
+    ...globalImport("stack", 0x7e, 1),
+    ...globalImport("depth", 0x7f, 1),
+    ...globalImport("stage", 0x7f, 1),
+    ...globalImport("saved", 0x7e, 1),
+    ...globalImport("phase", 0x7f, 1),
+    ...globalImport("joined", 0x7f, 1),
+    ...globalImport("refresh_gettid", 0x7f, 0),
+  ];
+
+  const exnGlobal = [0x69, 1, 0xd0, 0x69, 0x0b]; // (mut exnref) = ref.null exn
+  const exports = [...name("rethrow"), 0, 5, ...name("call"), 0, 6];
+
+  const rethrowCode = [
+    1,
+    1,
+    0x69, // 1 local exnref
+    0x23,
+    7, // global.get $exn
+    0x21,
+    0, // local.set 0
+    0xd0,
+    0x69, // ref.null exn
+    0x24,
+    7, // global.set $exn
+    0x20,
+    0, // local.get 0
+    0x0a, // throw_ref
+    0x0b,
+  ];
+
+  const nrEq = (n: number) => [0x20, 0, 0x42, ...i64Const(n), 0x51];
+  const slowReturn = [
+    ...registers.flatMap((i) => [0x20, i]),
+    0x10,
+    1, // call $slow
+    0x0f, // return
+  ];
+  const slowGuard = [
+    0x23,
+    1, // global.get $depth
+    0x23,
+    2,
+    0x72, // | global.get $stage
+    0x23,
+    5,
+    0x72, // | global.get $joined
+    0x04,
+    0x40, // if
+    ...slowReturn,
+    0x0b, // end
+    0x20,
+    0,
+    0x42,
+    ...i64Const(178),
+    0x5a, // nr >= 178 (unsigned)
+    0x04,
+    0x40, // if
+    0x20,
+    0,
+    0x42,
+    0xff,
+    0xff,
+    0xff,
+    0xff,
+    7,
+    0x56, // nr > INT_MAX (unsigned)
+    ...nrEq(220),
+    0x72, // | nr == clone
+    ...nrEq(435),
+    0x72, // | nr == clone3
+    ...nrEq(221),
+    0x72, // | nr == execve
+    ...nrEq(281),
+    0x72, // | nr == execveat
+    ...nrEq(244),
+    0x72, // | nr == set_thread_area
+    ...nrEq(178),
+    0x23,
+    6,
+    0x71,
+    0x72, // | (nr == gettid & refresh_gettid)
+    0x04,
+    0x40, // if
+    ...slowReturn,
+    0x0b, // end
+    0x0b, // end
+  ];
+
+  const callCode = [
+    2,
+    1,
+    0x7f,
+    1,
+    0x7e, // locals: 7=p(i32), 8=res(i64)
+    ...slowGuard,
+    0x23,
+    0,
+    0x24,
+    3, // saved = stack
+    0x41,
+    2,
+    0x10,
+    2, // context(2)
+    0x22,
+    7,
+    0x24,
+    4, // p = phase = context(2)
+    0x20,
+    7,
+    0x41,
+    1,
+    0x4b,
+    0x04,
+    0x40,
+    0x10,
+    3,
+    0x0b, // if (p > 1) invalid()
+    0x41,
+    1,
+    0x24,
+    2, // stage = 1
+    0x02,
+    0x69, // block (result exnref)
+    0x1f,
+    0x40,
+    1,
+    0x03,
+    0, // try_table () (catch_all_ref 0)
+    ...registers.flatMap((i) => [0x20, i]),
+    0x10,
+    0, // call $kernel
+    0x21,
+    8, // res = result
+    0x20,
+    7,
+    0x45,
+    0x04,
+    0x40, // if (p == 0)
+    0x41,
+    2,
+    0x24,
+    2, // stage = 2
+    0x41,
+    0,
+    0x10,
+    2,
+    0x41,
+    1,
+    0x4b,
+    0x04,
+    0x40,
+    0x10,
+    3,
+    0x0b, // if (context(0) > 1) invalid()
+    0x0b, // end if (p == 0)
+    0x41,
+    0,
+    0x24,
+    2, // stage = 0
+    0x20,
+    8,
+    0x0f, // return res
+    0x0b, // end try_table
+    0x00, // unreachable
+    0x0b, // end block
+    0x24,
+    7, // global.set $exn
+    0x10,
+    4, // call $on_unwind
+    0x00, // unreachable
+    0x0b, // end func
+  ];
+
+  return new WebAssembly.Module(
+    new Uint8Array([
+      ...header,
+      ...section(1, [3, ...sig7, ...sig1, ...sig0]),
+      ...section(2, [12, ...imports]),
+      ...section(3, [2, 2, 0]),
+      ...section(6, [1, ...exnGlobal]),
+      ...section(7, [2, ...exports]),
+      ...section(10, [
+        2,
+        ...leb(rethrowCode.length),
+        ...rethrowCode,
+        ...leb(callCode.length),
+        ...callCode,
+      ]),
+    ]),
+  );
+}
+
+/** Direct Wasm->Wasm wasm64 syscall fast path using standard Wasm EH try_table.
+ * Returns null if the engine does not support try_table / exnref. */
+export function bind_direct_syscall64(options: DirectSyscall64Options): Syscall | null {
+  if (directModule64 === undefined) {
+    try {
+      directModule64 = compile_direct_entry();
+    } catch (error) {
+      if (!(error instanceof WebAssembly.CompileError)) throw error;
+      directModule64 = null;
+    }
+  }
+  if (!directModule64) return null;
+
+  const {
+    kernel,
+    slow,
+    stack,
+    context,
+    restore,
+    depth,
+    stage,
+    saved,
+    phase,
+    joined,
+    refreshGettid,
+  } = options;
+  let rethrow: () => never;
+  const invalid = () => {
+    throw new Error("invalid user context execution ABI");
+  };
+  const on_unwind = () => {
+    try {
+      rethrow();
+    } catch (error) {
+      const currentStage = stage.value as number;
+      if (currentStage !== 0) stack.value = saved.value;
+      stage.value = 0;
+      if (currentStage === 1 && error !== HALT_KERNEL) {
+        try {
+          restore(phase.value as number);
+        } catch (failure) {
+          stack.value = saved.value;
+          throw failure;
+        }
+      }
+      throw error;
+    }
+  };
+  const bridge = new WebAssembly.Instance(directModule64, {
+    e: {
+      kernel,
+      slow,
+      context,
+      invalid,
+      on_unwind,
+      stack,
+      depth,
+      stage,
+      saved,
+      phase,
+      joined,
+      refresh_gettid: new WebAssembly.Global(
+        { value: "i32", mutable: false },
+        refreshGettid ? 1 : 0,
+      ),
+    },
+  });
+  rethrow = bridge.exports.rethrow as () => never;
   return bridge.exports.call as Syscall;
 }
