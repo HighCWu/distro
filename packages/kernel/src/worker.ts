@@ -1226,6 +1226,10 @@ function user_imports({
             typeof kernel_instance.exports.syscall_fast0_v1 === "function"
               ? (kernel_instance.exports.syscall_fast0_v1 as (nr: bigint) => bigint)
               : undefined;
+          const kernelTryLeaf0 =
+            typeof kernel_instance.exports.syscall_try_leaf0_v1 === "function"
+              ? (kernel_instance.exports.syscall_try_leaf0_v1 as (nr: bigint) => bigint)
+              : undefined;
           const kernelFast3 =
             typeof kernel_instance.exports.syscall_fast3_v1 === "function"
               ? (kernel_instance.exports.syscall_fast3_v1 as (
@@ -1242,6 +1246,7 @@ function user_imports({
           const direct = bind_direct_syscall64({
             kernel: kernel_instance.exports.syscall,
             kernelFast0,
+            kernelTryLeaf0,
             kernelFast3,
             vdsoClockMonoNs,
             userMemory: context.memory,

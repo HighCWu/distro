@@ -44,6 +44,7 @@ export interface Instance extends WebAssembly.Instance {
     /** Optional hint tracking active dynamic Worker checkpoint membership. */
     worker_checkpoint_hint_v1?(delta: number): void;
     syscall_fast0_v1?(nr: WasmAddress): WasmAddress;
+    syscall_try_leaf0_v1?(nr: WasmAddress): WasmAddress;
     syscall_fast3_v1?(
       nr: WasmAddress,
       arg0: WasmAddress,

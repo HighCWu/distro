@@ -4,9 +4,7 @@ import type { Instance } from "./wasm.ts";
 
 type Syscall = Instance["exports"]["syscall"];
 let module64: WebAssembly.Module | undefined;
-let directModule64: WebAssembly.Module | null | undefined;
-let directNarrowModule64: WebAssembly.Module | null | undefined;
-let directVdsoModule64: WebAssembly.Module | null | undefined;
+const directModules64 = new Map<number, WebAssembly.Module | null>();
 
 const leb = (n: number): number[] => (n < 128 ? [n] : [(n & 0x7f) | 0x80, ...leb(n >>> 7)]);
 
@@ -153,6 +151,7 @@ export function bind_syscall64(
 export type DirectSyscall64Options = {
   kernel: Syscall;
   kernelFast0?: (nr: bigint) => bigint;
+  kernelTryLeaf0?: (nr: bigint) => bigint;
   kernelFast3?: (nr: bigint, arg0: bigint, arg1: bigint, arg2: bigint) => bigint;
   vdsoClockMonoNs?: () => bigint;
   userMemory?: WebAssembly.Memory;
@@ -166,7 +165,7 @@ export type DirectSyscall64Options = {
   refreshGettid: boolean;
 };
 
-function compile_direct_entry(narrow: boolean, vdso: boolean): WebAssembly.Module {
+function compile_direct_entry(narrow: boolean, vdso: boolean, tryLeaf0: boolean): WebAssembly.Module {
   const header = [0, 97, 115, 109, 1, 0, 0, 0];
   const section = (id: number, bytes: number[]) => [id, ...leb(bytes.length), ...bytes];
   const name = (s: string) => [s.length, ...new TextEncoder().encode(s)];
@@ -186,12 +185,18 @@ function compile_direct_entry(narrow: boolean, vdso: boolean): WebAssembly.Modul
     mut,
   ];
   const memImport = [...name("e"), ...name("user"), 2, 7, 0, ...leb(262144)];
+  let nextFuncIdx = 3;
+  const kernelFast0Idx = narrow ? nextFuncIdx++ : -1;
+  const kernelFast3Idx = narrow ? nextFuncIdx++ : -1;
+  const vdsoIdx = vdso ? nextFuncIdx++ : -1;
+  const tryLeaf0Idx = tryLeaf0 ? nextFuncIdx++ : -1;
   const imports = [
     ...funcImport("kernel", 0),
     ...funcImport("slow", 0),
     ...funcImport("on_unwind", 1),
     ...(narrow ? [...funcImport("kernel_fast0", 2), ...funcImport("kernel_fast3", 3)] : []),
     ...(vdso ? [...funcImport("vdso_mono_ns", 4), ...memImport] : []),
+    ...(tryLeaf0 ? [...funcImport("kernel_try_leaf0", 2)] : []),
     ...globalImport("stack", 0x7e, 1),
     ...globalImport("depth", 0x7f, 1),
     ...globalImport("stage", 0x7f, 1),
@@ -200,7 +205,7 @@ function compile_direct_entry(narrow: boolean, vdso: boolean): WebAssembly.Modul
     ...globalImport("refresh_gettid", 0x7f, 0),
   ];
 
-  const rethrowIndex = vdso ? 6 : narrow ? 5 : 3;
+  const rethrowIndex = nextFuncIdx;
   const exnGlobal = [0x69, 1, 0xd0, 0x69, 0x0b]; // (mut exnref) = ref.null exn
   const exports = [...name("rethrow"), 0, rethrowIndex, ...name("call"), 0, rethrowIndex + 1];
 
@@ -229,7 +234,7 @@ function compile_direct_entry(narrow: boolean, vdso: boolean): WebAssembly.Modul
     1, // call $slow
     0x0f, // return
   ];
-  const slowGuard = [
+  const slowGuardPrefix = [
     0x23,
     1, // global.get $depth
     0x23,
@@ -242,6 +247,41 @@ function compile_direct_entry(narrow: boolean, vdso: boolean): WebAssembly.Modul
     0x40, // if
     ...slowReturn,
     0x0b, // end
+  ];
+  const leaf0Fast = tryLeaf0
+    ? [
+        ...nrEq(173),
+        ...nrEq(172),
+        0x72,
+        ...nrEq(178),
+        0x23,
+        5, // global.get $refresh_gettid
+        0x45, // i32.eqz
+        0x71, // &
+        0x72, // |
+        0x04,
+        0x40, // if getppid / getpid / gettid(!refresh_gettid)
+        0x20,
+        0,
+        0x10,
+        tryLeaf0Idx, // call $kernel_try_leaf0
+        0x22,
+        7, // local.tee 7
+        0x42,
+        0,
+        0x59, // >= 0 (signed)
+        0x04,
+        0x40, // if
+        0x20,
+        7,
+        0x0f, // return
+        0x0b, // end
+        0x0b, // end
+      ]
+    : [];
+  const slowGuard = [
+    ...slowGuardPrefix,
+    ...leaf0Fast,
     0x20,
     0,
     0x42,
@@ -279,46 +319,6 @@ function compile_direct_entry(narrow: boolean, vdso: boolean): WebAssembly.Modul
     0x0b, // end
     0x0b, // end
   ];
-
-  const dispatchKernel = narrow
-    ? [
-        ...nrEq(173),
-        ...nrEq(172),
-        0x72,
-        ...nrEq(178),
-        0x72,
-        0x04,
-        0x7e, // if (result i64) getppid / getpid / gettid
-        0x20,
-        0,
-        0x10,
-        3, // call $kernel_fast0
-        0x05,
-        ...nrEq(63),
-        ...nrEq(64),
-        0x72,
-        ...nrEq(113),
-        0x72,
-        0x04,
-        0x7e, // if (result i64) read / write / clock_gettime
-        0x20,
-        0,
-        0x20,
-        1,
-        0x20,
-        2,
-        0x20,
-        3,
-        0x10,
-        4, // call $kernel_fast3
-        0x05,
-        ...registers.flatMap((i) => [0x20, i]),
-        0x10,
-        0, // call $kernel
-        0x0b,
-        0x0b,
-      ]
-    : [...registers.flatMap((i) => [0x20, i]), 0x10, 0];
 
   const vdsoClock = vdso
     ? [
@@ -360,7 +360,7 @@ function compile_direct_entry(narrow: boolean, vdso: boolean): WebAssembly.Modul
         0x04,
         0x40, // if
         0x10,
-        5, // call $vdso_mono_ns
+        vdsoIdx, // call $vdso_mono_ns
         0x22,
         8, // local.tee 8 (ns)
         0x42,
@@ -407,6 +407,60 @@ function compile_direct_entry(narrow: boolean, vdso: boolean): WebAssembly.Modul
       ]
     : [];
 
+  const dispatchKernel = narrow
+    ? [
+        ...nrEq(63),
+        ...nrEq(64),
+        0x72,
+        0x04,
+        0x7e, // if (result i64) read / write
+        0x20,
+        0,
+        0x20,
+        1,
+        0x20,
+        2,
+        0x20,
+        3,
+        0x10,
+        kernelFast3Idx, // call $kernel_fast3
+        0x05,
+        ...vdsoClock,
+        ...nrEq(173),
+        ...nrEq(172),
+        0x72,
+        ...nrEq(178),
+        0x72,
+        0x04,
+        0x7e, // if (result i64) getppid / getpid / gettid
+        0x20,
+        0,
+        0x10,
+        kernelFast0Idx, // call $kernel_fast0
+        0x05,
+        ...nrEq(113),
+        0x04,
+        0x7e, // if (result i64) clock_gettime
+        0x20,
+        0,
+        0x20,
+        1,
+        0x20,
+        2,
+        0x20,
+        3,
+        0x10,
+        kernelFast3Idx, // call $kernel_fast3
+        0x05,
+        ...registers.flatMap((i) => [0x20, i]),
+        0x10,
+        0, // call $kernel
+        0x0b,
+        0x0b,
+        0x0b,
+      ]
+    : [...registers.flatMap((i) => [0x20, i]), 0x10, 0];
+
   const callCode = [
     1,
     vdso ? 4 : 1,
@@ -427,7 +481,6 @@ function compile_direct_entry(narrow: boolean, vdso: boolean): WebAssembly.Modul
     1,
     0x03,
     0, // try_table () (catch_all_ref 0)
-    ...vdsoClock,
     ...dispatchKernel,
     0x21,
     7, // res = result
@@ -455,11 +508,12 @@ function compile_direct_entry(narrow: boolean, vdso: boolean): WebAssembly.Modul
       ? [4, ...sig7, ...sig0, ...sigFast0, ...sigFast3]
       : [2, ...sig7, ...sig0];
 
+  const importCount = 9 + (narrow ? 2 : 0) + (vdso ? 2 : 0) + (tryLeaf0 ? 1 : 0);
   return new WebAssembly.Module(
     new Uint8Array([
       ...header,
       ...section(1, types),
-      ...section(2, [vdso ? 13 : narrow ? 11 : 9, ...imports]),
+      ...section(2, [importCount, ...imports]),
       ...section(3, [2, 1, 0]),
       ...section(6, [1, ...exnGlobal]),
       ...section(7, [2, ...exports]),
@@ -480,6 +534,7 @@ export function bind_direct_syscall64(options: DirectSyscall64Options): Syscall 
   const {
     kernel,
     kernelFast0,
+    kernelTryLeaf0,
     kernelFast3,
     vdsoClockMonoNs,
     userMemory,
@@ -494,26 +549,31 @@ export function bind_direct_syscall64(options: DirectSyscall64Options): Syscall 
   } = options;
   const narrow = Boolean(kernelFast0 && kernelFast3);
   const wantVdso = Boolean(narrow && vdsoClockMonoNs && userMemory);
-  const getModule = (useVdso: boolean): WebAssembly.Module | null => {
-    let mod = useVdso ? directVdsoModule64 : narrow ? directNarrowModule64 : directModule64;
+  const wantTryLeaf0 = Boolean(narrow && kernelTryLeaf0);
+  const getModule = (useVdso: boolean, useTryLeaf0: boolean): WebAssembly.Module | null => {
+    const key = (narrow ? 1 : 0) | (useVdso ? 2 : 0) | (useTryLeaf0 ? 4 : 0);
+    let mod = directModules64.get(key);
     if (mod === undefined) {
       try {
-        mod = compile_direct_entry(narrow, useVdso);
+        mod = compile_direct_entry(narrow, useVdso, useTryLeaf0);
       } catch (error) {
         if (!(error instanceof WebAssembly.CompileError)) throw error;
         mod = null;
       }
-      if (useVdso) directVdsoModule64 = mod;
-      else if (narrow) directNarrowModule64 = mod;
-      else directModule64 = mod;
+      directModules64.set(key, mod);
     }
     return mod;
   };
   let useVdso = wantVdso;
-  let module = getModule(useVdso);
+  let useTryLeaf0 = wantTryLeaf0;
+  let module = getModule(useVdso, useTryLeaf0);
   if (!module && useVdso) {
     useVdso = false;
-    module = getModule(false);
+    module = getModule(false, useTryLeaf0);
+  }
+  if (!module && useTryLeaf0) {
+    useTryLeaf0 = false;
+    module = getModule(useVdso, false);
   }
   if (!module) return null;
 
@@ -536,11 +596,12 @@ export function bind_direct_syscall64(options: DirectSyscall64Options): Syscall 
       throw error;
     }
   };
-  const makeImports = (withVdso: boolean): WebAssembly.Imports => ({
+  const makeImports = (withVdso: boolean, withTryLeaf0: boolean): WebAssembly.Imports => ({
     e: {
       kernel,
       ...(narrow ? { kernel_fast0: kernelFast0, kernel_fast3: kernelFast3 } : {}),
       ...(withVdso ? { vdso_mono_ns: vdsoClockMonoNs, user: userMemory } : {}),
+      ...(withTryLeaf0 ? { kernel_try_leaf0: kernelTryLeaf0 } : {}),
       slow,
       on_unwind,
       stack,
@@ -556,12 +617,12 @@ export function bind_direct_syscall64(options: DirectSyscall64Options): Syscall 
   });
   let bridge: WebAssembly.Instance;
   try {
-    bridge = new WebAssembly.Instance(module, makeImports(useVdso));
+    bridge = new WebAssembly.Instance(module, makeImports(useVdso, useTryLeaf0));
   } catch (error) {
-    if (!useVdso || !(error instanceof WebAssembly.LinkError)) throw error;
-    const fallback = getModule(false);
+    if (!(error instanceof WebAssembly.LinkError) || (!useVdso && !useTryLeaf0)) throw error;
+    const fallback = getModule(false, false);
     if (!fallback) return null;
-    bridge = new WebAssembly.Instance(fallback, makeImports(false));
+    bridge = new WebAssembly.Instance(fallback, makeImports(false, false));
   }
   rethrow = bridge.exports.rethrow as () => never;
   return bridge.exports.call as Syscall;
