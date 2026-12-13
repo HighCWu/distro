@@ -2411,6 +2411,11 @@ function start(
   const instance = profile
     ? profile.measure("kernel_instance_ns", instantiate_kernel)
     : instantiate_kernel();
+  const checkpointHint = instance.exports.worker_checkpoint_hint_v1;
+  if (typeof checkpointHint === "function") {
+    checkpointHint(0);
+    worker_checkpoint.setHint(checkpointHint);
+  }
   try {
     if (profile) profile.measure("user_instance_ns", () => user.prepare());
     else user.prepare();

@@ -152,12 +152,10 @@ export type DirectSyscall64Options = {
   kernel: Syscall;
   slow: Syscall;
   stack: WebAssembly.Global;
-  context: WebAssembly.ExportValue;
   restore: (phase: number) => number;
   depth: WebAssembly.Global;
   stage: WebAssembly.Global;
   saved: WebAssembly.Global;
-  phase: WebAssembly.Global;
   joined: WebAssembly.Global;
   refreshGettid: boolean;
 };
@@ -168,7 +166,6 @@ function compile_direct_entry(): WebAssembly.Module {
   const name = (s: string) => [s.length, ...new TextEncoder().encode(s)];
   const registers = [0, 1, 2, 3, 4, 5, 6];
   const sig7 = [0x60, 7, ...registers.map(() => 0x7e), 1, 0x7e];
-  const sig1 = [0x60, 1, 0x7f, 1, 0x7f];
   const sig0 = [0x60, 0, 0];
 
   const funcImport = (key: string, typeIdx: number) => [...name("e"), ...name(key), 0, typeIdx];
@@ -182,33 +179,30 @@ function compile_direct_entry(): WebAssembly.Module {
   const imports = [
     ...funcImport("kernel", 0),
     ...funcImport("slow", 0),
-    ...funcImport("context", 1),
-    ...funcImport("invalid", 2),
-    ...funcImport("on_unwind", 2),
+    ...funcImport("on_unwind", 1),
     ...globalImport("stack", 0x7e, 1),
     ...globalImport("depth", 0x7f, 1),
     ...globalImport("stage", 0x7f, 1),
     ...globalImport("saved", 0x7e, 1),
-    ...globalImport("phase", 0x7f, 1),
     ...globalImport("joined", 0x7f, 1),
     ...globalImport("refresh_gettid", 0x7f, 0),
   ];
 
   const exnGlobal = [0x69, 1, 0xd0, 0x69, 0x0b]; // (mut exnref) = ref.null exn
-  const exports = [...name("rethrow"), 0, 5, ...name("call"), 0, 6];
+  const exports = [...name("rethrow"), 0, 3, ...name("call"), 0, 4];
 
   const rethrowCode = [
     1,
     1,
     0x69, // 1 local exnref
     0x23,
-    7, // global.get $exn
+    6, // global.get $exn
     0x21,
     0, // local.set 0
     0xd0,
     0x69, // ref.null exn
     0x24,
-    7, // global.set $exn
+    6, // global.set $exn
     0x20,
     0, // local.get 0
     0x0a, // throw_ref
@@ -229,7 +223,7 @@ function compile_direct_entry(): WebAssembly.Module {
     2,
     0x72, // | global.get $stage
     0x23,
-    5,
+    4,
     0x72, // | global.get $joined
     0x04,
     0x40, // if
@@ -263,7 +257,7 @@ function compile_direct_entry(): WebAssembly.Module {
     0x72, // | nr == set_thread_area
     ...nrEq(178),
     0x23,
-    6,
+    5,
     0x71,
     0x72, // | (nr == gettid & refresh_gettid)
     0x04,
@@ -274,34 +268,14 @@ function compile_direct_entry(): WebAssembly.Module {
   ];
 
   const callCode = [
-    2,
     1,
-    0x7f,
     1,
-    0x7e, // locals: 7=p(i32), 8=res(i64)
+    0x7e, // local 7 = res(i64)
     ...slowGuard,
     0x23,
     0,
     0x24,
     3, // saved = stack
-    0x41,
-    2,
-    0x10,
-    2, // context(2)
-    0x22,
-    7,
-    0x24,
-    4, // p = phase = context(2)
-    0x20,
-    7,
-    0x41,
-    1,
-    0x4b,
-    0x04,
-    0x40,
-    0x10,
-    3,
-    0x0b, // if (p > 1) invalid()
     0x41,
     1,
     0x24,
@@ -317,43 +291,21 @@ function compile_direct_entry(): WebAssembly.Module {
     0x10,
     0, // call $kernel
     0x21,
-    8, // res = result
-    0x20,
-    7,
-    0x45,
-    0x04,
-    0x40, // if (p == 0)
-    0x41,
-    2,
-    0x24,
-    2, // stage = 2
-    0x41,
-    0,
-    0x10,
-    2,
-    0x41,
-    1,
-    0x4b,
-    0x04,
-    0x40,
-    0x10,
-    3,
-    0x0b, // if (context(0) > 1) invalid()
-    0x0b, // end if (p == 0)
+    7, // res = result
     0x41,
     0,
     0x24,
     2, // stage = 0
     0x20,
-    8,
+    7,
     0x0f, // return res
     0x0b, // end try_table
     0x00, // unreachable
     0x0b, // end block
     0x24,
-    7, // global.set $exn
+    6, // global.set $exn
     0x10,
-    4, // call $on_unwind
+    2, // call $on_unwind
     0x00, // unreachable
     0x0b, // end func
   ];
@@ -361,9 +313,9 @@ function compile_direct_entry(): WebAssembly.Module {
   return new WebAssembly.Module(
     new Uint8Array([
       ...header,
-      ...section(1, [3, ...sig7, ...sig1, ...sig0]),
-      ...section(2, [12, ...imports]),
-      ...section(3, [2, 2, 0]),
+      ...section(1, [2, ...sig7, ...sig0]),
+      ...section(2, [9, ...imports]),
+      ...section(3, [2, 1, 0]),
       ...section(6, [1, ...exnGlobal]),
       ...section(7, [2, ...exports]),
       ...section(10, [
@@ -390,23 +342,8 @@ export function bind_direct_syscall64(options: DirectSyscall64Options): Syscall 
   }
   if (!directModule64) return null;
 
-  const {
-    kernel,
-    slow,
-    stack,
-    context,
-    restore,
-    depth,
-    stage,
-    saved,
-    phase,
-    joined,
-    refreshGettid,
-  } = options;
+  const { kernel, slow, stack, restore, depth, stage, saved, joined, refreshGettid } = options;
   let rethrow: () => never;
-  const invalid = () => {
-    throw new Error("invalid user context execution ABI");
-  };
   const on_unwind = () => {
     try {
       rethrow();
@@ -416,7 +353,7 @@ export function bind_direct_syscall64(options: DirectSyscall64Options): Syscall 
       stage.value = 0;
       if (currentStage === 1 && error !== HALT_KERNEL) {
         try {
-          restore(phase.value as number);
+          restore(1);
         } catch (failure) {
           stack.value = saved.value;
           throw failure;
@@ -429,14 +366,11 @@ export function bind_direct_syscall64(options: DirectSyscall64Options): Syscall 
     e: {
       kernel,
       slow,
-      context,
-      invalid,
       on_unwind,
       stack,
       depth,
       stage,
       saved,
-      phase,
       joined,
       refresh_gettid: new WebAssembly.Global(
         { value: "i32", mutable: false },

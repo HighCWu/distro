@@ -40,10 +40,14 @@ function makeKernelExports(initialPhase = 1, initialStack = (1n << 52n) + 7n) {
   };
 }
 
-test("direct wasm64 syscall runs without slow-path calls and skips redundant user-phase restore", () => {
+test("direct wasm64 syscall runs with zero user_context_v1 calls on the normal path", () => {
   const k = makeKernelExports(1);
   const frame = direct_kernel_frame64(k.exports);
   assert.ok(frame);
+  // Only one validation call at bind time.
+  assert.deepEqual(k.contextCalls, [2]);
+  k.contextCalls.length = 0;
+
   const checkpoint = new WorkerCheckpoint<{ id: number }>();
   let slowCalls = 0;
   const expected = -(1n << 60n) + 7n;
@@ -68,16 +72,7 @@ test("direct wasm64 syscall runs without slow-path calls and skips redundant use
     assert.equal(dispatch(nr, ...args), nr === 173n ? expected : nr);
   }
   assert.equal(slowCalls, 0);
-  // phase===1 on entry: only user_context_v1(2) query per syscall, no restore(1).
-  assert.deepEqual(k.contextCalls, [2, 2, 2, 2, 2]);
-  assert.equal(kernel_entry_active(k.exports), false);
-
-  // phase===0 on entry (e.g. callback phase): restores user_context_v1(0) on return.
-  k.setPhase(0);
-  k.contextCalls.length = 0;
-  assert.equal(dispatch(173n, ...args), expected);
-  assert.deepEqual(k.contextCalls, [2, 0]);
-  assert.equal(k.getPhase(), 0);
+  assert.deepEqual(k.contextCalls, []);
   assert.equal(kernel_entry_active(k.exports), false);
 });
 
@@ -195,7 +190,7 @@ test("direct wasm64 unwinds JS/Wasm exceptions via try_table and genuine Wasm tr
   assert.equal(kernel_entry_active(k2.exports), true);
   recover_unwound_kernel_frame(k2.exports, haltUser);
   assert.equal(k2.stack.value, originalStack);
-  assert.deepEqual(k2.contextCalls, [2, 1]);
+  assert.deepEqual(k2.contextCalls, [1]);
   assert.equal(kernel_entry_active(k2.exports), false);
 
   k2.setPhase(1);
@@ -203,41 +198,31 @@ test("direct wasm64 unwinds JS/Wasm exceptions via try_table and genuine Wasm tr
   assert.throws(() => dispatchTrap(173n, ...args), WebAssembly.RuntimeError);
   recover_unwound_kernel_frame(k2.exports, HALT_KERNEL);
   assert.equal(k2.stack.value, originalStack);
-  assert.deepEqual(k2.contextCalls, [2]);
+  assert.deepEqual(k2.contextCalls, []);
   assert.equal(kernel_entry_active(k2.exports), false);
 });
 
-test("direct wasm64 rejects invalid user_context_v1 query results before invoking kernel", () => {
+test("direct_kernel_frame64 rejects invalid user_context_v1 at bind time", () => {
   const stack = new WebAssembly.Global({ value: "i64", mutable: true }, 77n);
-  let phaseQuery = -1;
-  let kernelCalls = 0;
-  const exports = {
-    __stack_pointer: stack,
-    user_context_v1(mode: number) {
-      if (mode === 2) return phaseQuery;
-      return 1;
-    },
-  };
-  const frame = direct_kernel_frame64(exports)!;
-  const checkpoint = new WorkerCheckpoint<{ id: number }>();
-  const dispatch = bind_direct_syscall64({
-    kernel: () => {
-      kernelCalls++;
-      return 0n;
-    },
-    slow: () => assert.fail(),
-    ...frame,
-    joined: checkpoint.joinedGlobal,
-    refreshGettid: false,
-  })!;
-
-  for (phaseQuery of [-1, 2]) {
-    assert.throws(() => dispatch(173n, ...args), /invalid user context/);
+  for (const phaseQuery of [-1, 2]) {
+    const exports = {
+      __stack_pointer: stack,
+      user_context_v1: () => phaseQuery,
+    };
+    assert.throws(() => direct_kernel_frame64(exports), /invalid user context/);
   }
-  assert.equal(kernelCalls, 0);
-  phaseQuery = 1;
-  assert.equal(dispatch(173n, ...args), 0n);
-  assert.equal(kernelCalls, 1);
+});
+
+test("WorkerCheckpoint.setHint tracks active membership transitions", () => {
+  const cp = new WorkerCheckpoint<{ id: number }>();
+  const deltas: number[] = [];
+  cp.setHint((d) => deltas.push(d));
+  assert.deepEqual(deltas, []);
+  cp.membership = { id: 1 };
+  cp.membership = { id: 2 };
+  cp.membership = null;
+  cp.membership = null;
+  assert.deepEqual(deltas, [1, -1]);
 });
 
 test("bindGetThreadArea publishes TP via Wasm when unsuspended and respects suspend() for i32 and i64", () => {

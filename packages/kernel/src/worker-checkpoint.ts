@@ -57,6 +57,7 @@ function compile_checkpoint() {
 export class WorkerCheckpoint<T extends object> {
   #membership: T | null = null;
   readonly #joined = new WebAssembly.Global({ value: "i32", mutable: true }, 0);
+  #hint?: (delta: number) => void;
 
   get membership(): T | null {
     return this.#membership;
@@ -66,9 +67,17 @@ export class WorkerCheckpoint<T extends object> {
     return this.#joined;
   }
 
+  setHint(hint: ((delta: number) => void) | undefined): void {
+    this.#hint = hint;
+    if (this.#membership !== null) hint?.(1);
+  }
+
   set membership(token: T | null) {
-    this.#joined.value = token === null ? 0 : 1;
+    const wasJoined = this.#membership !== null;
+    const isJoined = token !== null;
+    this.#joined.value = isJoined ? 1 : 0;
     this.#membership = token;
+    if (wasJoined !== isJoined) this.#hint?.(isJoined ? 1 : -1);
   }
 
   bind(step: () => number): () => number {

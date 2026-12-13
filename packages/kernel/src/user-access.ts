@@ -43,13 +43,13 @@ function build(width: WasmAddressType, relay: boolean) {
   // Use unsigned comparisons without ever adding two unchecked words.
   const extend = wide ? [] : [0xad]; // i64.extend_i32_u
   const bytes = (mem: number) => [0x3f, mem, ...extend, 0x42, 16, 0x86];
-  const range = (mem: number, ptr: number, length: number[]) => [
+  const range = (sizeLocal: number, ptr: number, length: number[]) => [
     ...length,
-    ...bytes(mem),
+    ...local(sizeLocal),
     0x58, // length <= size
     ...local(ptr),
     ...extend,
-    ...bytes(mem),
+    ...local(sizeLocal),
     ...length,
     0x7d,
     0x58, // ptr <= size - length
@@ -60,25 +60,46 @@ function build(width: WasmAddressType, relay: boolean) {
     if (relay) return [...args(i), 0x41, i, 0x11, i, 0]; // call_indirect
     const check: number[] = [];
     const action: number[] = [];
+    const nArgs = arity[i]!;
     if (names[i] === "stack_pointer") {
-      check.push(...sp, ...extend, ...bytes(1), 0x58, ...range(0, 0, [0x42, wide ? 8 : 4]), 0x71);
+      const kSize = nArgs;
+      const uSize = nArgs + 1;
+      check.push(
+        ...bytes(0),
+        0x21,
+        kSize,
+        ...bytes(1),
+        0x21,
+        uSize,
+        ...sp,
+        ...extend,
+        ...local(uSize),
+        0x58,
+        ...range(kSize, 0, [0x42, wide ? 8 : 4]),
+        0x71,
+      );
       action.push(...local(0), ...sp, wide ? 0x37 : 0x36, 0, 0); // unaligned store
     } else {
       const read = names[i] === "read";
       const clear = names[i] === "write_zeroes";
       const user = read ? 1 : 0;
       const length = [...local(clear ? 1 : 2), ...extend];
+      const uSize = nArgs;
       check.push(
+        ...bytes(1),
+        0x21,
+        uSize,
         ...local(user),
         wide ? 0x50 : 0x45,
         0x45, // user != NULL
-        ...range(1, user, length),
+        ...range(uSize, user, length),
         0x71,
       );
       if (clear) {
         action.push(...local(0), 0x41, 0, ...local(1), 0xfc, 11, 1); // memory.fill
       } else {
-        check.push(...range(0, 1 - user, length), 0x71);
+        const kSize = nArgs + 1;
+        check.push(...bytes(0), 0x21, kSize, ...range(kSize, 1 - user, length), 0x71);
         action.push(...args(i), 0xfc, 10, 1 - user, user); // memory.copy dst src
       }
     }
@@ -87,7 +108,8 @@ function build(width: WasmAddressType, relay: boolean) {
     return [...check, 0x04, 0x7f, ...action, 0x41, 0, 0x05, ...args(i), 0x10, i, 0x0b];
   };
   const code = indices.flatMap((i) => {
-    const fn = [0, ...body(i), 0x0b];
+    const locals = relay ? [0] : names[i] === "write_zeroes" ? [1, 1, 0x7e] : [1, 2, 0x7e];
+    const fn = [...locals, ...body(i), 0x0b];
     return [...leb(fn.length), ...fn];
   });
   const count = names.length;

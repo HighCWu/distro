@@ -41,6 +41,8 @@ export interface Instance extends WebAssembly.Instance {
     trigger_irq(irq: number): void;
     /** Wake idle Workers so their execution checkpoints can observe shared work. */
     worker_execution_notify_v1?(): void;
+    /** Optional hint tracking active dynamic Worker checkpoint membership. */
+    worker_checkpoint_hint_v1?(delta: number): void;
     syscall(
       nr: WasmAddress,
       arg0: WasmAddress,

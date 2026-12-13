@@ -394,32 +394,29 @@ export function call_on_signal_stack(
 
 export type DirectKernelFrame64 = {
   stack: WebAssembly.Global;
-  context: WebAssembly.ExportValue;
   restore: (phase: number) => number;
   depth: WebAssembly.Global;
   stage: WebAssembly.Global;
   saved: WebAssembly.Global;
-  phase: WebAssembly.Global;
 };
 
 /** Shared Wasm globals protecting direct top-level wasm64 syscalls without JS. */
 export function direct_kernel_frame64(exports: WebAssembly.Exports): DirectKernelFrame64 | null {
   bind_kernel_entry(exports, "i64");
   const stack = stack_global(exports, "i64");
-  const context = exports.user_context_v1;
   const restore = context_bridge(exports);
-  if (!stack || typeof context !== "function" || !restore) return null;
+  if (!stack || !restore) return null;
+  restore(2);
   const state = kernel_entries.get(exports)!;
   state.hasDirect = true;
   state.depth.value = state.depthNum;
+  state.phase.value = 1;
   return {
     stack,
-    context,
     restore,
     depth: state.depth,
     stage: state.stage,
     saved: state.saved,
-    phase: state.phase,
   };
 }
 
