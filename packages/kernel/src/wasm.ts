@@ -51,6 +51,19 @@ export interface Instance extends WebAssembly.Instance {
       arg1: WasmAddress,
       arg2: WasmAddress,
     ): WasmAddress;
+    syscall_direct_v2?(
+      nr: WasmAddress,
+      arg0: WasmAddress,
+      arg1: WasmAddress,
+      arg2: WasmAddress,
+      arg3: WasmAddress,
+      arg4: WasmAddress,
+      arg5: WasmAddress,
+    ): WasmAddress;
+    direct_syscall_set_flag_bit_v1?(mask: number, set: number): void;
+    direct_syscall_get_flags_v1?(): number;
+    direct_syscall_set_refresh_gettid_v1?(val: number): void;
+    direct_syscall_recover_v1?(): number;
     vdso_clock_mono_ns_v1?(): bigint;
     syscall(
       nr: WasmAddress,
@@ -562,6 +575,17 @@ export interface Imports {
   };
   user_fork_v1: {
     entry(): WasmAddress;
+  };
+  user_syscall_v1?: {
+    slow(
+      nr: WasmAddress,
+      arg0: WasmAddress,
+      arg1: WasmAddress,
+      arg2: WasmAddress,
+      arg3: WasmAddress,
+      arg4: WasmAddress,
+      arg5: WasmAddress,
+    ): WasmAddress;
   };
   user_brk_v1: {
     layout(destination: WasmAddress): number;

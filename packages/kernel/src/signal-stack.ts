@@ -20,6 +20,9 @@ type KernelEntries = {
   saved: WebAssembly.Global;
   phase: WebAssembly.Global;
   frame?: KernelFrame;
+  setFlagBit?: (mask: number, set: number) => void;
+  getFlags?: () => number;
+  recover?: () => number;
 };
 const kernel_entries = new WeakMap<WebAssembly.Exports, KernelEntries>();
 const user_callback_depth = new WeakMap<WebAssembly.Exports, number>();
@@ -30,6 +33,7 @@ function entry_active(state: KernelEntries): boolean {
   return (
     state.depthNum !== 0 ||
     (state.hasDirect && state.stage.value === 1) ||
+    ((state.getFlags?.() ?? 0) & 1) !== 0 ||
     state.frame?.stage.value === 1
   );
 }
@@ -273,6 +277,18 @@ export function bind_kernel_entry(exports: WebAssembly.Exports, address: WasmAdd
   const bridge = context_bridge(exports);
   let existing = kernel_entries.get(exports);
   if (!existing) {
+    const setFlagBit =
+      typeof exports.direct_syscall_set_flag_bit_v1 === "function"
+        ? (exports.direct_syscall_set_flag_bit_v1 as (mask: number, set: number) => void)
+        : undefined;
+    const getFlags =
+      typeof exports.direct_syscall_get_flags_v1 === "function"
+        ? (exports.direct_syscall_get_flags_v1 as () => number)
+        : undefined;
+    const recover =
+      typeof exports.direct_syscall_recover_v1 === "function"
+        ? (exports.direct_syscall_recover_v1 as () => number)
+        : undefined;
     existing = {
       depthNum: 0,
       hasDirect: false,
@@ -280,6 +296,9 @@ export function bind_kernel_entry(exports: WebAssembly.Exports, address: WasmAdd
       stage: new WebAssembly.Global({ value: "i32", mutable: true }, 0),
       saved: new WebAssembly.Global({ value: "i64", mutable: true }, 0n),
       phase: new WebAssembly.Global({ value: "i32", mutable: true }, 0),
+      setFlagBit,
+      getFlags,
+      recover,
     };
     kernel_entries.set(exports, existing);
   }
@@ -304,6 +323,7 @@ export function bind_kernel_entry(exports: WebAssembly.Exports, address: WasmAdd
     let exited = false;
     state.depthNum = depth + 1;
     if (state.hasDirect && depth === 0) state.depth.value = 1;
+    if (depth === 0) state.setFlagBit?.(4, 1);
     try {
       if (leaf) bridge?.(0);
       return invoke();
@@ -314,6 +334,7 @@ export function bind_kernel_entry(exports: WebAssembly.Exports, address: WasmAdd
     } finally {
       state.depthNum = depth;
       if (state.hasDirect && depth === 0) state.depth.value = 0;
+      if (depth === 0) state.setFlagBit?.(4, 0);
       // A non-local user jump may resume inside the allocator. Restore its
       // live kernel caller, but never enter C after do_exit handed the CPU away.
       if (!exited) {
@@ -424,7 +445,21 @@ export function direct_kernel_frame64(exports: WebAssembly.Exports): DirectKerne
  * bypasses try_table and unwinds straight to the worker's JS boundary. */
 export function recover_unwound_kernel_frame(exports: WebAssembly.Exports, error: unknown): void {
   const state = kernel_entries.get(exports);
-  if (!state || state.stage.value === 0) return;
+  if (!state) return;
+  if (state.recover && state.recover() !== 0) {
+    if (error !== HALT_KERNEL) {
+      const stack = stack_global(exports, "i64");
+      const saved = stack?.value;
+      try {
+        context_bridge(exports)?.(1);
+      } catch (failure) {
+        if (stack && saved !== undefined) stack.value = saved;
+        throw failure;
+      }
+    }
+    return;
+  }
+  if (state.stage.value === 0) return;
   const stage = state.stage.value as number;
   const stack = stack_global(exports, "i64");
   if (stack && stage !== 0) stack.value = state.saved.value;

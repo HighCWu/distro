@@ -424,10 +424,12 @@ function user_imports({
   imports_mmap_init_v1: Imports["user_mmap_init_v1"];
   imports_mmap_stream_v1: Imports["user_mmap_stream_v1"];
   imports_fork_v1: Imports["user_fork_v1"];
+  imports_syscall_v1: NonNullable<Imports["user_syscall_v1"]>;
   imports_brk_v1: Imports["user_brk_v1"];
   imports_mmap_query_v1: Imports["user_mmap_query_v1"];
 } {
   const HALT_USER = create_wasm_halt();
+  let current_direct_slow: Instance["exports"]["syscall"] | undefined;
   const workerImportFunctions: WorkerImportFunctionSignature[] = workerImportProviders.flatMap(
     ({ functionImports }) => functionImports,
   );
@@ -1222,6 +1224,13 @@ function user_imports({
       if (!uses_fork_continuation(context.module)) {
         const directFrame = direct_kernel_frame64(kernel_instance.exports);
         if (directFrame) {
+          const directV2 = kernel_instance.exports.syscall_direct_v2;
+          const setRefresh = kernel_instance.exports.direct_syscall_set_refresh_gettid_v1;
+          if (layout === "flags-v2" && typeof directV2 === "function") {
+            current_direct_slow = slow;
+            if (typeof setRefresh === "function") setRefresh(poll_thread !== undefined ? 1 : 0);
+            return directV2;
+          }
           const kernelFast0 =
             typeof kernel_instance.exports.syscall_fast0_v1 === "function"
               ? (kernel_instance.exports.syscall_fast0_v1 as (nr: bigint) => bigint)
@@ -1561,6 +1570,12 @@ function user_imports({
           : wasm_address_from_number(wasm_pointer_to_number(entry), kernel_address);
       },
     },
+    imports_syscall_v1: {
+      slow(nr, arg0, arg1, arg2, arg3, arg4, arg5) {
+        if (!current_direct_slow) return kernel_address === "i64" ? -38n : -38;
+        return current_direct_slow(nr, arg0, arg1, arg2, arg3, arg4, arg5);
+      },
+    },
     get context() {
       return process_copy_context ?? dynamic_vfork.context(context);
     },
@@ -1801,6 +1816,9 @@ function user_imports({
             () => kernel_leaf(() => get_kernel_instance().exports.clear_siginfo()),
             HALT_KERNEL,
           );
+        } catch (error) {
+          if (signal_depth === 1) recover_unwound_kernel_frame(get_kernel_instance().exports, error);
+          throw error;
         } finally {
           signal_depth--;
         }
@@ -1826,6 +1844,9 @@ function user_imports({
             () => kernel_leaf(() => get_kernel_instance().exports.clear_siginfo()),
             HALT_KERNEL,
           );
+        } catch (error) {
+          if (signal_depth === 1) recover_unwound_kernel_frame(get_kernel_instance().exports, error);
+          throw error;
         } finally {
           signal_depth--;
           siginfo_copy_results.pop();
@@ -2169,6 +2190,7 @@ function start(
     user: user.imports,
     user_context_v1: user_context_imports(),
     user_fork_v1: user.imports_fork_v1,
+    user_syscall_v1: user.imports_syscall_v1,
     user_brk_v1: user.imports_brk_v1,
     user_mmap_query_v1: user.imports_mmap_query_v1,
     user_v2: user.imports_v2,
@@ -2449,6 +2471,10 @@ function start(
   if (typeof checkpointHint === "function") {
     checkpointHint(0);
     worker_checkpoint.setHint(checkpointHint);
+  }
+  const directSetFlagBit = instance.exports.direct_syscall_set_flag_bit_v1;
+  if (typeof directSetFlagBit === "function") {
+    worker_checkpoint.setDirectFlagHook((joined) => directSetFlagBit(2, joined ? 1 : 0));
   }
   try {
     if (profile) profile.measure("user_instance_ns", () => user.prepare());

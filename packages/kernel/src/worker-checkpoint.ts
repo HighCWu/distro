@@ -58,6 +58,7 @@ export class WorkerCheckpoint<T extends object> {
   #membership: T | null = null;
   readonly #joined = new WebAssembly.Global({ value: "i32", mutable: true }, 0);
   #hint?: (delta: number) => void;
+  #directFlagHook?: (joined: boolean) => void;
 
   get membership(): T | null {
     return this.#membership;
@@ -72,10 +73,16 @@ export class WorkerCheckpoint<T extends object> {
     if (this.#membership !== null) hint?.(1);
   }
 
+  setDirectFlagHook(hook: ((joined: boolean) => void) | undefined): void {
+    this.#directFlagHook = hook;
+    hook?.(this.#membership !== null);
+  }
+
   set membership(token: T | null) {
     const wasJoined = this.#membership !== null;
     const isJoined = token !== null;
     this.#joined.value = isJoined ? 1 : 0;
+    this.#directFlagHook?.(isJoined);
     this.#membership = token;
     if (wasJoined !== isJoined) this.#hint?.(isJoined ? 1 : -1);
   }
