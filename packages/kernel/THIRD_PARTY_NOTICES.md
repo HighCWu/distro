@@ -5,6 +5,10 @@
 `src/virtio/sound-ring.ts` adapts the lock-free SharedArrayBuffer SPSC PCM and
 state-event ring buffer from `pithings/unkernel` (`js/core/sound-ring.ts`).
 
+`src/virtio/vk-formats.ts` and `src/virtio/gpu.ts` adapt the MIT-licensed
+VkFormat capability table (`js/core/vk-formats.ts`) and VirtIO-GPU device
+protocol (`js/core/virtio-gpu.ts`) from `pithings/unkernel`.
+
 ```text
 MIT License
 

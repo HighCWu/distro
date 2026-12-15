@@ -98,6 +98,37 @@ export {
   VirtioSndStatus,
 } from "./virtio/sound.ts";
 export {
+  GPU_CMD,
+  GPU_FMT,
+  GPU_RESP,
+  type GpuBackend,
+  type GpuDevice,
+  type GpuDeviceOptions,
+  type GpuFlushEvent,
+  type GpuRect,
+  type GpuStats,
+  gpuDevice,
+  VIRTIO_GPU_F_EDID,
+  VIRTIO_GPU_F_VIRGL,
+  VIRTIO_ID_GPU,
+} from "./virtio/gpu.ts";
+export {
+  CAP_BLEND,
+  CAP_COLOR,
+  CAP_DEPTH,
+  CAP_FILTER,
+  CAP_SAMPLED,
+  CAP_STORAGE,
+  CAP_VERTEX,
+  formatCaps,
+  formatTable,
+  hasDepth,
+  hasStencil,
+  texFormatInfo,
+  vkFormat,
+  type VkFormatInfo,
+} from "./virtio/vk-formats.ts";
+export {
   createSoundRing,
   SOUND_FORMAT_S16_LE,
   SOUND_FORMAT_U8,

@@ -397,6 +397,12 @@ export class VirtioController {
   readonly close: () => void;
   /** Merges extra methods into the public device object; callable once. */
   readonly expose: <API extends object>(api: API) => VirtioDevice & API;
+  #memory: WebAssembly.Memory | undefined;
+
+  /** The guest memory once connected to a machine. */
+  get memory(): WebAssembly.Memory | undefined {
+    return this.#memory;
+  }
 
   /** Creates a virtio device backed by `driver`. */
   constructor(options: VirtioDeviceOptions, driver: VirtioDriver) {
@@ -445,8 +451,9 @@ export class VirtioController {
       config,
       queues: driver.queues.length,
       closed: close_completion.promise,
-      connect: (context) =>
-        connect_local_virtio_device(context, {
+      connect: (context) => {
+        this.#memory = context.memory;
+        return connect_local_virtio_device(context, {
           features,
           config,
           attach: (next_get_config, next_raise_config) => {
@@ -494,7 +501,8 @@ export class VirtioController {
             }
             guest_config.subarray(0, end).set(config.subarray(0, end));
           },
-        }),
+        });
+      },
       close: start_close,
     };
     this.device = create_virtio_device(endpoint);
