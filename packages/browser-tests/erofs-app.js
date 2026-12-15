@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-import { blockDevice, bootMachine, consoleDevice, entropyDevice } from "@lowland/kernel";
-import { snapshot_block_device } from "/node_modules/@lowland/kernel/dist/immutable-image.js";
+import { blockDevice, bootMachine, consoleDevice, entropyDevice } from "@wasys-dev/kernel";
+import { snapshot_block_device } from "/node_modules/@wasys-dev/kernel/dist/immutable-image.js";
 import { LineDecoder, parseResult } from "./protocol.js";
 
 async function load(path) {

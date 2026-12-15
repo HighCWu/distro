@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { VsockConnection, VsockDevice } from "@lowland/kernel";
+import type { VsockConnection, VsockDevice } from "@wasys-dev/kernel";
 import { ProtocolError } from "../src/abi.ts";
 import { GuestSession, type AgentAbi } from "../src/conn.ts";
 import { fstat64, GuestFd } from "../src/syscalls.ts";

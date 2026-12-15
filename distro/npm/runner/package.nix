@@ -43,9 +43,9 @@ let
       cp ${kernel}/vmlinux.wasm packages/kernel/vmlinux.wasm
       cp -r ${kernel}/dist packages/kernel/dist
       cp -r ${bytes}/dist packages/bytes/dist
-      rm packages/runner/node_modules/@lowland/guest
-      ln -s ${linux-guest.package} packages/runner/node_modules/@lowland/guest
-      pnpm --filter=@lowland/linux-runner check
+      rm packages/runner/node_modules/@wasys-dev/guest
+      ln -s ${linux-guest.package} packages/runner/node_modules/@wasys-dev/guest
+      pnpm --filter=@wasys-dev/linux-runner check
 
       runHook postBuild
     '';
@@ -53,18 +53,18 @@ let
     installPhase = ''
       runHook preInstall
 
-      mkdir -p $out/node_modules/@lowland/bytes $out/node_modules/@tombl
+      mkdir -p $out/node_modules/@wasys-dev/bytes
       cp packages/runner/src/run.ts $out/run.ts
       cp packages/runner/src/disk-worker.ts $out/disk-worker.ts
       cp packages/runner/src/disk-storage.ts $out/disk-storage.ts
       cp packages/runner/src/http-disk-storage.ts $out/http-disk-storage.ts
       cp packages/runner/src/shares.ts $out/shares.ts
       cp packages/runner/package.json $out/package.json
-      cp -RL ${bytes}/. $out/node_modules/@lowland/bytes/
-      cp -RL packages/runner/node_modules/@lowland/kernel $out/node_modules/@lowland/kernel
-      mkdir $out/node_modules/@lowland/guest
-      cp ${linux-guest.package}/package.json $out/node_modules/@lowland/guest/package.json
-      cp -r ${linux-guest.package}/dist $out/node_modules/@lowland/guest/dist
+      cp -RL ${bytes}/. $out/node_modules/@wasys-dev/bytes/
+      cp -RL packages/runner/node_modules/@wasys-dev/kernel $out/node_modules/@wasys-dev/kernel
+      mkdir $out/node_modules/@wasys-dev/guest
+      cp ${linux-guest.package}/package.json $out/node_modules/@wasys-dev/guest/package.json
+      cp -r ${linux-guest.package}/dist $out/node_modules/@wasys-dev/guest/dist
 
       runHook postInstall
     '';
@@ -106,15 +106,15 @@ let
       cp ${kernel}/vmlinux.wasm packages/kernel/vmlinux.wasm
       cp -r ${kernel}/dist packages/kernel/dist
       cp -r ${bytes}/dist packages/bytes/dist
-      rm packages/runner/node_modules/@lowland/guest
-      ln -s ${linux-guest.package} packages/runner/node_modules/@lowland/guest
-      pnpm --filter=@lowland/linux-runner check
+      rm packages/runner/node_modules/@wasys-dev/guest
+      ln -s ${linux-guest.package} packages/runner/node_modules/@wasys-dev/guest
+      pnpm --filter=@wasys-dev/linux-runner check
       LINUX_RUNNER_TEST_RUNNER=${package}/bin/wasm-linux-runner \
         LINUX_RUNNER_TEST_BOOT_INITRAMFS=${image.bootInitramfs} \
         LINUX_RUNNER_TEST_CONSOLE_DISK=${console-rootfs} \
         LINUX_RUNNER_TEST_LIFECYCLE_DISK=${lifecycle-rootfs} \
         LINUX_RUNNER_TEST_ROOT_DISK=${rootfs} \
-        timeout --kill-after=5 300 pnpm --filter=@lowland/linux-runner test
+        timeout --kill-after=5 300 pnpm --filter=@wasys-dev/linux-runner test
 
       runHook postBuild
     '';

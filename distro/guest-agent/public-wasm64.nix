@@ -45,8 +45,8 @@ pkgs.stdenvNoCC.mkDerivation {
     cp ${kernel}/vmlinux.wasm packages/kernel/vmlinux.wasm
     cp -rT ${kernel}/dist packages/kernel/dist
     cp -rT ${bytes}/dist packages/bytes/dist
-    pnpm --filter=@lowland/guest-tests check
-    timeout --kill-after=5 180 pnpm --filter=@lowland/guest-tests exec \
+    pnpm --filter=@wasys-dev/guest-tests check
+    timeout --kill-after=5 180 pnpm --filter=@wasys-dev/guest-tests exec \
       node --test ${pkgs.lib.escapeShellArg testFile}
     runHook postBuild
   '';

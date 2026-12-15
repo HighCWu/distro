@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: MIT -->
 
-# `@lowland/host-abi-spec`
+# `@wasys-dev/host-abi-spec`
 
 The C header and TypeScript types describe the Linux on Wasm execution ABI.
 JavaScript hosts can import `HOST_ABI_NAMESPACES` from the package root.
@@ -21,7 +21,7 @@ alongside the standard Linux syscall interface.
 ## Host code arenas
 
 A host that opts into generated code uses `createGeneratedCodeImports`
-from `@lowland/code-arena`. The returned adapter exposes
+from `@wasys-dev/code-arena`. The returned adapter exposes
 `wasm_code_arena_v1` for memory64 modules. It owns the arena handles,
 published generations and entry slots. Call `close()` when tearing down
 the execution environment. The legacy import namespace shares the same

@@ -89,9 +89,9 @@ let
 
   baseSuite = pkgs.runCommand "browser-tests" { } ''
     mkdir -p \
-      $out/node_modules/@lowland/bytes \
-      $out/node_modules/@lowland/kernel \
-      $out/node_modules/@lowland/guest
+      $out/node_modules/@wasys-dev/bytes \
+      $out/node_modules/@wasys-dev/kernel \
+      $out/node_modules/@wasys-dev/guest
     ${playwright.linkRuntime "$out"}
     cp ${source}/app.js $out/app.js
     cp ${source}/index.html $out/index.html
@@ -110,9 +110,9 @@ let
     cp ${source}/tests/remote-memory.spec.js $out/tests/
     cp ${source}/tests/spawn-stress.spec.js $out/tests/
     cp ${source}/tests/virtio-fs.spec.js $out/tests/
-    cp -r ${bytes}/. $out/node_modules/@lowland/bytes/
-    cp -r ${kernel}/. $out/node_modules/@lowland/kernel/
-    tar -xzf ${linux-guest.package}/package.tgz --strip-components=1 -C $out/node_modules/@lowland/guest
+    cp -r ${bytes}/. $out/node_modules/@wasys-dev/bytes/
+    cp -r ${kernel}/. $out/node_modules/@wasys-dev/kernel/
+    tar -xzf ${linux-guest.package}/package.tgz --strip-components=1 -C $out/node_modules/@wasys-dev/guest
   '';
 
   runtimeSuite =
@@ -182,8 +182,8 @@ let
     in
     pkgs.runCommand "wasm${toString bits}-runtime-browser-tests" { } ''
       mkdir -p \
-        $out/node_modules/@lowland/bytes \
-        $out/node_modules/@lowland/kernel \
+        $out/node_modules/@wasys-dev/bytes \
+        $out/node_modules/@wasys-dev/kernel \
         $out/tests
       ${playwright.linkRuntime "$out"}
       cp ${source}/memory64-app.js $out/app.js
@@ -212,8 +212,8 @@ let
       cp ${source}/playwright.config.js $out/playwright.config.js
       cp ${source}/server.js $out/server.js
       cp ${source}/memory64-tests/memory64.spec.js $out/tests/
-      cp -r ${bytes}/. $out/node_modules/@lowland/bytes/
-      cp -r ${runtimeKernel}/. $out/node_modules/@lowland/kernel/
+      cp -r ${bytes}/. $out/node_modules/@wasys-dev/bytes/
+      cp -r ${runtimeKernel}/. $out/node_modules/@wasys-dev/kernel/
     '';
 
   suite = baseSuite // {
@@ -606,7 +606,7 @@ let
         }
       );
       suite = pkgs.runCommand "ninep-wasm${toString bits}-browser-tests" { } ''
-        mkdir -p $out/node_modules/@lowland/bytes $out/node_modules/@lowland/kernel
+        mkdir -p $out/node_modules/@wasys-dev/bytes $out/node_modules/@wasys-dev/kernel
         ${playwright.linkRuntime "$out"}
         cp ${source}/memory64-index.html $out/index.html
         cp ${source}/ninep-app.js $out/app.js
@@ -616,8 +616,8 @@ let
         cp ${../vm-test/protocol.js} $out/protocol.js
         cp ${profile} $out/profile.json
         cp ${assets.initramfs} $out/ninep-memory.cpio
-        cp -r ${bytes}/. $out/node_modules/@lowland/bytes/
-        cp -r ${runtimeKernel}/. $out/node_modules/@lowland/kernel/
+        cp -r ${bytes}/. $out/node_modules/@wasys-dev/bytes/
+        cp -r ${runtimeKernel}/. $out/node_modules/@wasys-dev/kernel/
       '';
     in
     playwright.mkCheck {
@@ -644,7 +644,7 @@ let
             (cd root; printf '%s\n' . dev sys init | cpio -o -H newc) > "$out"
           '';
       indexedDbSuite = pkgs.runCommand "indexeddb-block-wasm64-browser-tests" { } ''
-        mkdir -p $out/tests $out/node_modules/@lowland/bytes $out/node_modules/@lowland/kernel
+        mkdir -p $out/tests $out/node_modules/@wasys-dev/bytes $out/node_modules/@wasys-dev/kernel
         ${playwright.linkRuntime "$out"}
         cp ${source}/memory64-index.html $out/index.html
         touch $out/app.js
@@ -652,8 +652,8 @@ let
         cp ${../vm-test/protocol.js} $out/protocol.js
         cp ${source}/tests/indexeddb-block-storage.spec.js ${source}/tests/block-discard-linux.spec.js $out/tests/
         cp ${initramfs} $out/block-discard.cpio
-        cp -r ${bytes}/. $out/node_modules/@lowland/bytes/
-        cp -r ${kernel-wasm64}/. $out/node_modules/@lowland/kernel/
+        cp -r ${bytes}/. $out/node_modules/@wasys-dev/bytes/
+        cp -r ${kernel-wasm64}/. $out/node_modules/@wasys-dev/kernel/
       '';
     in
     playwright.mkCheck {
@@ -743,7 +743,7 @@ let
             2
         );
     pkgs.runCommand "${corpus}-wasm${toString bits}-browser-suite" { } ''
-      mkdir -p $out/node_modules/@lowland/kernel $out/node_modules/@lowland/bytes
+      mkdir -p $out/node_modules/@wasys-dev/kernel $out/node_modules/@wasys-dev/bytes
       ${playwright.linkRuntime "$out"}
       cp ${source}/${if corpus == "resolver" then "process-root-app.js" else "process-app.js"} $out/app.js
       cp ${source}/process-browser-check.mjs $out/process-browser-check.mjs
@@ -755,8 +755,8 @@ let
       cp ${profile} $out/profile.json
       cp ${assets.initramfs} $out/runtime.cpio
       ${lib.optionalString (corpus == "resolver") "cp ${builtins.head assets.disks} $out/root.ext4"}
-      cp -r ${bytes}/. $out/node_modules/@lowland/bytes/
-      cp -r ${runtimeKernel}/. $out/node_modules/@lowland/kernel/
+      cp -r ${bytes}/. $out/node_modules/@wasys-dev/bytes/
+      cp -r ${runtimeKernel}/. $out/node_modules/@wasys-dev/kernel/
     '';
 
   forkSuite =
@@ -791,7 +791,7 @@ let
       && childSignalAssets.cpus == 2
     ) "fork browser fixture requires two CPUs and no disks";
     pkgs.runCommand "fork-wasm${toString bits}-browser-tests" { } ''
-      mkdir -p $out/node_modules/@lowland/bytes $out/node_modules/@lowland/kernel
+      mkdir -p $out/node_modules/@wasys-dev/bytes $out/node_modules/@wasys-dev/kernel
       ${playwright.linkRuntime "$out"}
       cp ${source}/fork-app.js $out/app.js
       cp ${source}/fork-browser-check.mjs $out/fork-browser-check.mjs
@@ -806,16 +806,16 @@ let
       cp ${signalAssets.initramfs} $out/signals.cpio
       cp ${resumeSignalAssets.initramfs} $out/resume-signals.cpio
       cp ${childSignalAssets.initramfs} $out/child-signals.cpio
-      cp -r ${bytes}/. $out/node_modules/@lowland/bytes/
-      cp -r ${(if bits == 64 then kernel-wasm64 else kernel)}/. $out/node_modules/@lowland/kernel/
-      mkdir -p $out/node_modules/@lowland/kernel-faults
-      cp -r ${faultKernel}/. $out/node_modules/@lowland/kernel-faults/
-      mkdir -p $out/node_modules/@lowland/kernel-signals
-      cp -r ${signalKernel}/. $out/node_modules/@lowland/kernel-signals/
-      mkdir -p $out/node_modules/@lowland/kernel-resume-signals
-      cp -r ${resumeSignalKernel}/. $out/node_modules/@lowland/kernel-resume-signals/
-      mkdir -p $out/node_modules/@lowland/kernel-child-signals
-      cp -r ${childSignalKernel}/. $out/node_modules/@lowland/kernel-child-signals/
+      cp -r ${bytes}/. $out/node_modules/@wasys-dev/bytes/
+      cp -r ${(if bits == 64 then kernel-wasm64 else kernel)}/. $out/node_modules/@wasys-dev/kernel/
+      mkdir -p $out/node_modules/@wasys-dev/kernel-faults
+      cp -r ${faultKernel}/. $out/node_modules/@wasys-dev/kernel-faults/
+      mkdir -p $out/node_modules/@wasys-dev/kernel-signals
+      cp -r ${signalKernel}/. $out/node_modules/@wasys-dev/kernel-signals/
+      mkdir -p $out/node_modules/@wasys-dev/kernel-resume-signals
+      cp -r ${resumeSignalKernel}/. $out/node_modules/@wasys-dev/kernel-resume-signals/
+      mkdir -p $out/node_modules/@wasys-dev/kernel-child-signals
+      cp -r ${childSignalKernel}/. $out/node_modules/@wasys-dev/kernel-child-signals/
     '';
 
   gitSuite =
@@ -834,7 +834,7 @@ let
       name: builtins.length assets.${name}.disks == 1
     ) variants) "Git browser checks require exactly one installed root disk";
     pkgs.runCommand "git-wasm${toString bits}-browser-tests" { } ''
-      mkdir -p $out/node_modules/@lowland/bytes $out/node_modules/@lowland/kernel $out/tests
+      mkdir -p $out/node_modules/@wasys-dev/bytes $out/node_modules/@wasys-dev/kernel $out/tests
       ${playwright.linkRuntime "$out"}
       cp ${source}/git-app.js $out/app.js
       cp ${source}/git-tests/git.spec.js $out/tests/
@@ -848,8 +848,8 @@ let
         cp ${assets.${variant}.initramfs} $out/runtime-${variant}.cpio
         cp ${builtins.head assets.${variant}.disks} $out/root-${variant}.ext4
       '') variants}
-      cp -r ${bytes}/. $out/node_modules/@lowland/bytes/
-      cp -r ${(if bits == 64 then kernel-wasm64 else kernel)}/. $out/node_modules/@lowland/kernel/
+      cp -r ${bytes}/. $out/node_modules/@wasys-dev/bytes/
+      cp -r ${(if bits == 64 then kernel-wasm64 else kernel)}/. $out/node_modules/@wasys-dev/kernel/
     '';
 
   pythonSuite =
@@ -864,7 +864,7 @@ let
       "mmap"
     ]) "Python browser checks require exactly one installed root disk";
     pkgs.runCommand "python-wasm${toString bits}-browser-tests" { } ''
-      mkdir -p $out/node_modules/@lowland/bytes $out/node_modules/@lowland/kernel $out/tests
+      mkdir -p $out/node_modules/@wasys-dev/bytes $out/node_modules/@wasys-dev/kernel $out/tests
       ${playwright.linkRuntime "$out"}
       cp ${source}/python-app.js $out/app.js
       cp ${source}/python-tests/python.spec.js $out/tests/
@@ -878,8 +878,8 @@ let
       cp ${builtins.head assets.interpreter.disks} $out/root-interpreter.ext4
       cp ${assets.mmap.initramfs} $out/runtime-mmap.cpio
       cp ${builtins.head assets.mmap.disks} $out/root-mmap.ext4
-      cp -r ${bytes}/. $out/node_modules/@lowland/bytes/
-      cp -r ${(if bits == 64 then kernel-wasm64 else kernel)}/. $out/node_modules/@lowland/kernel/
+      cp -r ${bytes}/. $out/node_modules/@wasys-dev/bytes/
+      cp -r ${(if bits == 64 then kernel-wasm64 else kernel)}/. $out/node_modules/@wasys-dev/kernel/
     '';
 
   agentSuite =
@@ -894,11 +894,11 @@ let
         nativeBuildInputs = [ pkgs.esbuild ];
       }
       ''
-        mkdir -p $out/node_modules/@lowland/bytes $out/node_modules/@lowland/kernel $out/tests
+        mkdir -p $out/node_modules/@wasys-dev/bytes $out/node_modules/@wasys-dev/kernel $out/tests
         ${playwright.linkRuntime "$out"}
         esbuild ${../..}/packages/linux-guest/tests/agent-wasm64-suite.ts \
           --bundle --platform=browser --format=esm --target=es2022 \
-          --external:@lowland/kernel --external:@lowland/bytes --outfile=$out/agent-suite.js
+          --external:@wasys-dev/kernel --external:@wasys-dev/bytes --outfile=$out/agent-suite.js
         cp ${source}/agent-app.js $out/app.js
         cp ${source}/agent-assertions.js $out/agent-assertions.js
         cp ${source}/agent-tests/agent-check.js $out/tests/
@@ -908,8 +908,8 @@ let
         cp ${source}/server.js $out/server.js
         cp ${runtime.runtimeInitramfs} $out/agent-runtime.cpio
         ${lib.optionalString productionRoot "cp ${runtime.runtimeRootfs} $out/agent-root.erofs"}
-        cp -r ${bytes}/. $out/node_modules/@lowland/bytes/
-        cp -r ${kernel-wasm64}/. $out/node_modules/@lowland/kernel/
+        cp -r ${bytes}/. $out/node_modules/@wasys-dev/bytes/
+        cp -r ${kernel-wasm64}/. $out/node_modules/@wasys-dev/kernel/
       '';
 
   agentPublicSuite =
@@ -930,12 +930,12 @@ let
         nativeBuildInputs = [ pkgs.esbuild ];
       }
       ''
-        mkdir -p $out/node_modules/@lowland/bytes $out/node_modules/@lowland/kernel $out/tests
+        mkdir -p $out/node_modules/@wasys-dev/bytes $out/node_modules/@wasys-dev/kernel $out/tests
         ${playwright.linkRuntime "$out"}
         esbuild ${../..}/packages/linux-guest/tests/agent-wasm64-public-suite.ts \
           --bundle --platform=browser --format=esm --target=es2022 \
-          --external:@lowland/kernel --external:@lowland/kernel/plugin \
-          --external:@lowland/bytes --outfile=$out/agent-public-suite.js
+          --external:@wasys-dev/kernel --external:@wasys-dev/kernel/plugin \
+          --external:@wasys-dev/bytes --outfile=$out/agent-public-suite.js
         cp ${source}/agent-public-app.js $out/app.js
         cp ${source}/agent-assertions.js $out/agent-assertions.js
         cp ${source}/agent-tests/agent-public-check.js $out/tests/
@@ -945,8 +945,8 @@ let
         cp ${source}/server.js $out/server.js
         cp ${assets.runtimeBootDisk} $out/agent-boot.img
         cp ${assets.runtimeRootfs} $out/agent-root.erofs
-        cp -r ${bytes}/. $out/node_modules/@lowland/bytes/
-        cp -r ${kernel-wasm64}/. $out/node_modules/@lowland/kernel/
+        cp -r ${bytes}/. $out/node_modules/@wasys-dev/bytes/
+        cp -r ${kernel-wasm64}/. $out/node_modules/@wasys-dev/kernel/
       '';
 
   pythonGitRootSuite =
@@ -964,12 +964,12 @@ let
         nativeBuildInputs = [ pkgs.esbuild ];
       }
       ''
-        mkdir -p $out/node_modules/@lowland/bytes $out/node_modules/@lowland/kernel $out/tests
+        mkdir -p $out/node_modules/@wasys-dev/bytes $out/node_modules/@wasys-dev/kernel $out/tests
         ${playwright.linkRuntime "$out"}
         esbuild ${../..}/packages/linux-guest/tests/agent-wasm64-python-git-root-suite.ts \
           --bundle --platform=browser --format=esm --target=es2022 \
-          --external:@lowland/kernel --external:@lowland/kernel/plugin \
-          --external:@lowland/bytes --outfile=$out/agent-python-git-root-suite.js
+          --external:@wasys-dev/kernel --external:@wasys-dev/kernel/plugin \
+          --external:@wasys-dev/bytes --outfile=$out/agent-python-git-root-suite.js
         cp ${source}/agent-python-git-root-app.js $out/app.js
         cp ${source}/agent-assertions.js $out/agent-assertions.js
         cp ${source}/agent-tests/agent-python-git${lib.optionalString persistence "-opfs"}-root.spec.js $out/tests/
@@ -981,8 +981,8 @@ let
         cp ${../python/git-workspace-example.py} $out/git-workspace-example.py
         cp ${opfsWorker}/opfs-disk-worker.js $out/opfs-disk-worker.js
         cp ${../../apps/site/opfs-device.js} $out/opfs-device.js
-        cp -r ${bytes}/. $out/node_modules/@lowland/bytes/
-        cp -r ${kernel-wasm64}/. $out/node_modules/@lowland/kernel/
+        cp -r ${bytes}/. $out/node_modules/@wasys-dev/bytes/
+        cp -r ${kernel-wasm64}/. $out/node_modules/@wasys-dev/kernel/
       '';
 
   wasm64ExampleSuite = pkgs.runCommand "wasm64-example-browser-tests" { } ''
@@ -1038,12 +1038,12 @@ let
         nativeBuildInputs = [ pkgs.esbuild ];
       }
       ''
-        mkdir -p $out/node_modules/@lowland/bytes $out/node_modules/@lowland/kernel $out/tests
+        mkdir -p $out/node_modules/@wasys-dev/bytes $out/node_modules/@wasys-dev/kernel $out/tests
         ${playwright.linkRuntime "$out"}
         esbuild ${../..}/packages/linux-guest/tests/agent-wasm64-${profile}-root-suite.ts \
           --bundle --platform=browser --format=esm --target=es2022 \
-          --external:@lowland/kernel --external:@lowland/kernel/plugin \
-          --external:@lowland/bytes --outfile=$out/agent-${profile}-root-suite.js
+          --external:@wasys-dev/kernel --external:@wasys-dev/kernel/plugin \
+          --external:@wasys-dev/bytes --outfile=$out/agent-${profile}-root-suite.js
         cp ${source}/agent-${profile}-root-app.js $out/app.js
         cp ${source}/agent-assertions.js $out/agent-assertions.js
         cp ${source}/agent-tests/agent-${profile}-root.spec.js $out/tests/
@@ -1058,8 +1058,8 @@ let
         ${lib.optionalString (profile == "sqlite") ''
           cp ${../../apps/site/opfs-device.js} $out/opfs-device.js
         ''}
-        cp -r ${bytes}/. $out/node_modules/@lowland/bytes/
-        cp -r ${kernel-wasm64}/. $out/node_modules/@lowland/kernel/
+        cp -r ${bytes}/. $out/node_modules/@wasys-dev/bytes/
+        cp -r ${kernel-wasm64}/. $out/node_modules/@wasys-dev/kernel/
       '';
 
   erofsProjects = [
@@ -1078,7 +1078,7 @@ let
       };
     in
     pkgs.runCommand "erofs-wasm${toString bits}-browser-tests" { } ''
-      mkdir -p $out/node_modules/@lowland/bytes $out/node_modules/@lowland/kernel $out/tests
+      mkdir -p $out/node_modules/@wasys-dev/bytes $out/node_modules/@wasys-dev/kernel $out/tests
       ${playwright.linkRuntime "$out"}
       cp ${source}/erofs-app.js $out/app.js
       cp ${source}/memory64-index.html $out/index.html
@@ -1090,8 +1090,8 @@ let
       cp ${assets.disk} $out/erofs.img
       cp ${assets.errors.initramfs} $out/erofs-errors.cpio
       cp ${assets.errors.disk} $out/erofs-errors.img
-      cp -r ${bytes}/. $out/node_modules/@lowland/bytes/
-      cp -r ${testKernel}/. $out/node_modules/@lowland/kernel/
+      cp -r ${bytes}/. $out/node_modules/@wasys-dev/bytes/
+      cp -r ${testKernel}/. $out/node_modules/@wasys-dev/kernel/
     '';
 
   erofsCheck =
@@ -1124,7 +1124,7 @@ let
       };
     in
     pkgs.runCommand "file-mmap-wasm${toString bits}-browser-tests" { } ''
-      mkdir -p $out/node_modules/@lowland/bytes $out/node_modules/@lowland/kernel $out/tests
+      mkdir -p $out/node_modules/@wasys-dev/bytes $out/node_modules/@wasys-dev/kernel $out/tests
       ${playwright.linkRuntime "$out"}
       cp ${source}/erofs-app.js $out/app.js
       cp ${source}/memory64-index.html $out/index.html
@@ -1136,8 +1136,8 @@ let
       cp ${assets.disk} $out/file-mmap.img
       cp ${zstdAssets.initramfs} $out/zstd-mmap.cpio
       cp ${zstdAssets.disk} $out/zstd-mmap.img
-      cp -r ${bytes}/. $out/node_modules/@lowland/bytes/
-      cp -r ${testKernel}/. $out/node_modules/@lowland/kernel/
+      cp -r ${bytes}/. $out/node_modules/@wasys-dev/bytes/
+      cp -r ${testKernel}/. $out/node_modules/@wasys-dev/kernel/
     '';
   fileMmapCheck =
     name:

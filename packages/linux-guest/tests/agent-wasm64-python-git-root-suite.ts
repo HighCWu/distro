@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // The same application and byte-level checks run under Node and browsers.
-import { blockDevice } from "@lowland/kernel";
+import { blockDevice } from "@wasys-dev/kernel";
 import { SystemError, type guestAgent } from "../src/index.ts";
 import { withPersistentRootMachine } from "./agent-wasm64-persistent-root-suite.ts";
 import type { RuntimeAssertions } from "./agent-wasm64-suite.ts";

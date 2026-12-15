@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { resolve, extname, sep } from "node:path";
 
 const html = `<!doctype html><meta charset="utf-8"><title>Private fork latency measurement</title><link rel="icon" href="data:,">
-<script type="importmap">{"imports":{"@lowland/bytes":"/kernel/node_modules/@lowland/bytes/dist/index.js"}}</script>
+<script type="importmap">{"imports":{"@wasys-dev/bytes":"/kernel/node_modules/@wasys-dev/bytes/dist/index.js"}}</script>
 <script type="module" src="/latency-browser-app.js"></script>`;
 export function latencyServer(assets) {
   const root = resolve(assets);
@@ -27,7 +27,7 @@ export function latencyServer(assets) {
         return;
       }
       const allowed =
-        /^\/(?:kernel\/(?:dist\/|node_modules\/@lowland\/bytes\/dist\/).+\.js|kernel\/vmlinux\.wasm|(?:exit|exec)-(?:1|16|64)\.cpio|manifest\.json|latency-browser-app\.js|runtime-smoke\.js|protocol\.js)$/;
+        /^\/(?:kernel\/(?:dist\/|node_modules\/@wasys-dev\/bytes\/dist\/).+\.js|kernel\/vmlinux\.wasm|(?:exit|exec)-(?:1|16|64)\.cpio|manifest\.json|latency-browser-app\.js|runtime-smoke\.js|protocol\.js)$/;
       const file = resolve(root, "." + path);
       if (
         path.split("/").some((part) => part === "." || part === "..") ||

@@ -4,13 +4,13 @@ import {
   type EthernetDevice,
   type EthernetPort,
   type MacAddress,
-} from "@lowland/kernel";
+} from "@wasys-dev/kernel";
 import {
   getMachinePlugin,
   type MachinePlugin,
   type MachinePluginProvider,
-} from "@lowland/kernel/plugin";
-import { Bytes, FixedArray, Struct, U16BE, U32BE, U8 } from "@lowland/bytes";
+} from "@wasys-dev/kernel/plugin";
+import { Bytes, FixedArray, Struct, U16BE, U32BE, U8 } from "@wasys-dev/bytes";
 import { wait_for_agent, type GuestAgent } from "./agent.ts";
 import { createPortAllocator } from "./network-ports.ts";
 import { parseIpv4Frame, type ParsedIpPacket, type ParsedIpFragment } from "./network-ipv4.ts";

@@ -233,7 +233,7 @@ test("browser app admits CPU profiles before loading initramfs and preserves leg
     await options.loadInitramfs(); return 'host profile pass';
   }`);
   const app = readFileSync(new URL("process-app.js", import.meta.url), "utf8")
-    .replace('"@lowland/kernel"', JSON.stringify(kernel))
+    .replace('"@wasys-dev/kernel"', JSON.stringify(kernel))
     .replace('"./runtime-smoke.js"', JSON.stringify(runtime));
   await import(dataUrl(app));
   globalThis.crossOriginIsolated = true;
@@ -302,7 +302,7 @@ test("resolver reuses installed Node assets and fresh root storage before each b
     return options.bootMachine({cpus:options.cpus, plugins:['console', 'entropy']});
   }`);
   const app = readFileSync(new URL("process-root-app.js", import.meta.url), "utf8")
-    .replace('"@lowland/kernel"', JSON.stringify(kernel))
+    .replace('"@wasys-dev/kernel"', JSON.stringify(kernel))
     .replace('"./runtime-smoke.js"', JSON.stringify(runtime));
   let boots = 0,
     images = 0,

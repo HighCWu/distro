@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Shared Node/browser check of the developer root, not the fixture root.
-import { blockDevice, bootMachine, consoleDevice, entropyDevice } from "@lowland/kernel";
+import { blockDevice, bootMachine, consoleDevice, entropyDevice } from "@wasys-dev/kernel";
 import { guestAgent, SystemError } from "../src/index.ts";
 import { closed_input, console_line_output } from "./helpers.ts";
 import type { RuntimeAssertions } from "./agent-wasm64-suite.ts";

@@ -17,7 +17,7 @@
 //                    out-blob (full: capacity bytes; ret-sized: min(capacity,
 //                    ret) bytes), or the spawn/reap reply body.
 
-import { Bytes, FixedArray, I64LE, Struct, U32LE, U64LE, U8 } from "@lowland/bytes";
+import { Bytes, FixedArray, I64LE, Struct, U32LE, U64LE, U8 } from "@wasys-dev/bytes";
 import { AT, E, NR, Stat, stat_size, SystemError } from "./abi.ts";
 import { NR as NR64, Stat as NativeStat, stat_size as native_stat_size } from "./abi-wasm64.ts";
 import type { GuestSession } from "./conn.ts";

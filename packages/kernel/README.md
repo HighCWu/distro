@@ -1,13 +1,13 @@
 <!-- SPDX-License-Identifier: MIT -->
 
-# `@lowland/kernel`
+# `@wasys-dev/kernel`
 
-`@lowland/kernel` runs a Linux kernel compiled to WebAssembly and exposes low-level machine and virtio device APIs.
+`@wasys-dev/kernel` runs a Linux kernel compiled to WebAssembly and exposes low-level machine and virtio device APIs.
 
 ## Installation
 
 ```sh
-npm install @lowland/kernel
+npm install @wasys-dev/kernel
 ```
 
 ## Documentation
@@ -16,7 +16,7 @@ See [linux.tombl.dev](https://linux.tombl.dev/getting-started/).
 
 ## API
 
-See the [`@lowland/kernel` reference](https://linux.tombl.dev/reference/kernel/).
+See the [`@wasys-dev/kernel` reference](https://linux.tombl.dev/reference/kernel/).
 
 ### Cancelling worker-device startup
 

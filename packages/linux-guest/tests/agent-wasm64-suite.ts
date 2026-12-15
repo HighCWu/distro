@@ -6,7 +6,7 @@ import {
   entropyDevice,
   vsockDevice,
   type BootMachineOptions,
-} from "@lowland/kernel";
+} from "@wasys-dev/kernel";
 import { O, ProtocolError, S_IF, SystemError } from "../src/abi.ts";
 import { GuestSession } from "../src/conn.ts";
 import { create_guest_client } from "../src/client.ts";

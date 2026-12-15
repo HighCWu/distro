@@ -11,7 +11,7 @@
   enableCooperativePoll ? false,
   llvm-toolchain-unwrapped,
   src ? pkgs.fetchFromGitHub {
-    owner = "HighCWu";
+    owner = "wasys-dev";
     repo = "musl";
     rev = "6f329948933286e81304af36e1a563f6980152be";
     hash = "sha256-oxnU88X9/32Pl25f1WIsrmfjOeDbJrU0cw2+C9w3xLQ=";

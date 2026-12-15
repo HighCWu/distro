@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import { openHttpBlockStorage, type BlockDeviceStorage } from "@lowland/kernel";
+import { openHttpBlockStorage, type BlockDeviceStorage } from "@wasys-dev/kernel";
 import assert from "node:assert/strict";
 import { createServer, type RequestListener } from "node:http";
 import test, { type TestContext } from "node:test";

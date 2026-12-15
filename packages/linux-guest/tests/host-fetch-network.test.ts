@@ -3,7 +3,7 @@ import { createServer, type Server } from "node:http";
 import { once } from "node:events";
 import { type AddressInfo } from "node:net";
 import { test } from "node:test";
-import { bootMachine, consoleDevice, entropyDevice } from "@lowland/kernel";
+import { bootMachine, consoleDevice, entropyDevice } from "@wasys-dev/kernel";
 import {
   createNetwork,
   guestAgent,

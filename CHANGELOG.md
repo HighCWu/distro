@@ -4,10 +4,10 @@
 
 ### Added
 
-- `@lowland/kernel` runs an SMP Linux kernel compiled to WebAssembly and
+- `@wasys-dev/kernel` runs an SMP Linux kernel compiled to WebAssembly and
   exposes extensible machine lifecycle and virtio block, console, filesystem,
   network, vsock, and entropy device APIs.
-- `@lowland/guest` provides a bootable guest SDK with process execution and
+- `@wasys-dev/guest` provides a bootable guest SDK with process execution and
   streaming I/O, filesystem and mount operations, labeled EROFS or ext4 root
   disks, and optional temporary writable overlays.
 - Node and browser virtio-fs adapters share host directories with guests,

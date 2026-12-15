@@ -1,5 +1,5 @@
-import { type VirtioDevice, fileSystemDevice } from "@lowland/kernel";
-import { NodeFS } from "@lowland/guest/node";
+import { type VirtioDevice, fileSystemDevice } from "@wasys-dev/kernel";
+import { NodeFS } from "@wasys-dev/guest/node";
 import { realpathSync, statSync } from "node:fs";
 import path from "node:path";
 

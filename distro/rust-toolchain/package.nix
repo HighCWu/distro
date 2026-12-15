@@ -27,7 +27,7 @@
         inherit (pkgs) system;
       },
   libc-src ? pkgs.fetchFromGitHub {
-    owner = "tombl";
+    owner = "wasys-dev";
     repo = "libc";
     rev = "fc8cc62b93f1c374e944d7880e71aa16434b7c6e";
     hash = "sha256-s2qZCiyVgLGZh6x5E4pmVT3mnoEF8q4M3bWdXVqGclQ=";

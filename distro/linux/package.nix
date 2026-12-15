@@ -1,5 +1,5 @@
 # The kernel is a build-platform artifact: a wasm blob and headers. The
-# JavaScript host library lives in the repository's @lowland/kernel workspace
+# JavaScript host library lives in the repository's @wasys-dev/kernel workspace
 # package. This derivation uses explicit tools because kbuild drives its own
 # cross setup rather than the wasm stdenv.
 {
@@ -20,7 +20,7 @@
   llvm-toolchain-unwrapped,
   src ? import ./fetch-source.nix {
     inherit pkgs;
-    owner = "HighCWu";
+    owner = "wasys-dev";
     repo = "linux";
     rev = "a8ea6d8b6d8dd287ce97c2c3c2691e2a7ecfe85b";
     hash = "sha256-4avBJzFTd0NQLia6+vSHLaNfHgLvUcXjrWyYs6UPEC4=";

@@ -59,9 +59,9 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
     cp ${linux}/vmlinux.wasm packages/kernel/vmlinux.wasm
     cp -r ${linux}/linux-build packages/kernel/linux-build
     cp -rT ${bytes}/dist packages/bytes/dist
-    pnpm --filter=@lowland/kernel check
-    pnpm --filter=@lowland/kernel test
-    pnpm --filter=@lowland/kernel build
+    pnpm --filter=@wasys-dev/kernel check
+    pnpm --filter=@wasys-dev/kernel test
+    pnpm --filter=@wasys-dev/kernel build
 
     runHook postBuild
   '';

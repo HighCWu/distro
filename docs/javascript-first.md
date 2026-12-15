@@ -28,10 +28,10 @@ API without preserving its multiple machine constructors.
 
 ```text
 packages/                  JavaScript workspace
-  bytes/                   @lowland/bytes (internal)
-  kernel/                  @lowland/kernel
-  guest/                   @lowland/guest
-  image/                   @lowland/image
+  bytes/                   @wasys-dev/bytes (internal)
+  kernel/                  @wasys-dev/kernel
+  guest/                   @wasys-dev/guest
+  image/                   @wasys-dev/image
   lowland/                 lowland facade and CLI
 
 apps/
@@ -54,7 +54,7 @@ workspace and applications, and provides reproducible wrappers around both.
 
 ## Package factoring
 
-### `@lowland/bytes`
+### `@wasys-dev/bytes`
 
 This internal package contains the binary structure and byte-buffer helpers
 used by the kernel and guest packages. Applications must not import it. Its
@@ -62,10 +62,10 @@ README states that it has no compatibility promise.
 
 It remains a private workspace package. Each published package that uses it
 lists it in `bundledDependencies`, so its release tarball contains a private
-copy and no separate `@lowland/bytes` release or version coordination is
+copy and no separate `@wasys-dev/bytes` release or version coordination is
 required.
 
-### `@lowland/kernel`
+### `@wasys-dev/kernel`
 
 This package owns the host side of the kernel boundary:
 
@@ -84,7 +84,7 @@ next to the JavaScript package before development or packaging. The library
 continues to load it with `new URL("./vmlinux.wasm", import.meta.url)`; callers
 never pass a URL, byte array, or `WebAssembly.Module`.
 
-### `@lowland/guest`
+### `@wasys-dev/guest`
 
 This package owns one optional integration: the Lowland guest agent.
 
@@ -99,7 +99,7 @@ The agent executable is PID 1 on its EROFS filesystem. It mounts `devtmpfs`, `de
 host protocol. This makes it a small bootloader and control plane without an
 additional CPIO archive or second copy of libc.
 
-### `@lowland/image`
+### `@wasys-dev/image`
 
 This is the canonical, separately replaceable userspace image. Its userspace is
 built from the Alpine-style APK package graph and includes BusyBox and apk-tools.
@@ -160,7 +160,7 @@ kernel's low-level initramfs handoff for custom embeddings and focused kernel
 tests, but canonical packages do not use it. A disk is a device supplied by a
 plugin like any other integration.
 
-The advanced plugin surface can live at `@lowland/kernel/plugin`:
+The advanced plugin surface can live at `@wasys-dev/kernel/plugin`:
 
 ```ts
 export const getMachinePlugin: unique symbol;
@@ -374,7 +374,7 @@ statuses remain product requirements. Shell tooling needed by those jobs is
 packaged with `writeShellApplication` instead of being reimplemented inline in
 YAML.
 
-Networking is opt-in. `@lowland/guest` documents separate recipes for native
+Networking is opt-in. `@wasys-dev/guest` documents separate recipes for native
 TCP networking in Node and Fetch-backed HTTP networking in browsers; the
 zero-argument facade does not silently select either transport.
 
@@ -401,7 +401,7 @@ CI application.
    `apps/site`, and retain its repository and deployment pipeline.
 9. Replace CI shell with small job-specific Nix applications, then rewrite the
    contributor and architecture documentation against the finished workflow.
-10. Publish the new `@lowland/*` packages. The differently named historical npm
+10. Publish the new `@wasys-dev/*` packages. The differently named historical npm
     packages can be archived independently and need not be deleted atomically.
 
 Each step should leave one authoritative canonical path behind. The external

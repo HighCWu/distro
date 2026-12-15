@@ -1,5 +1,5 @@
 {
-  "name": "@lowland/browser-tests",
+  "name": "@wasys-dev/browser-tests",
   "private": true,
   "type": "module",
   "scripts": {
@@ -7,9 +7,9 @@
     "test": "playwright test"
   },
   "dependencies": {
-    "@lowland/bytes": "workspace:*",
-    "@lowland/guest": "workspace:*",
-    "@lowland/kernel": "workspace:*"
+    "@wasys-dev/bytes": "workspace:*",
+    "@wasys-dev/guest": "workspace:*",
+    "@wasys-dev/kernel": "workspace:*"
   },
   "devDependencies": {
     "@playwright/test": "1.61.1"

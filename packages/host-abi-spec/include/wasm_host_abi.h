@@ -18,7 +18,7 @@ extern int64_t lowland_vfs_ino_seq(int64_t ino)
 extern int64_t lowland_vfs_ino_dirty(int64_t ino, int64_t since_seq)
   __attribute__((import_module("linux_vfs_seq_v1"), import_name("ino_dirty")));
 
-/* MIT Host Platform ABI imports (@lowland/code-arena) */
+/* MIT Host Platform ABI imports (@wasys-dev/code-arena) */
 #if __SIZEOF_POINTER__ == 8
 extern int32_t lowland_code_arena_create(void)
   __attribute__((import_module("wasm_code_arena_v1"), import_name("create")));

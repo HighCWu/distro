@@ -1,12 +1,12 @@
 {
-  "name": "@lowland/kernel",
+  "name": "@wasys-dev/kernel",
   "version": "0.0.0",
   "description": "Low-level Linux virtual machine and virtio device primitives for JavaScript.",
   "homepage": "https://linux.tombl.dev/reference/kernel/",
   "license": "MIT AND (GPL-2.0-only WITH Linux-syscall-note)",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/tombl/distro.git",
+    "url": "git+https://github.com/wasys-dev/distro.git",
     "directory": "packages/kernel"
   },
   "files": [
@@ -40,13 +40,13 @@
     "test": "node --test"
   },
   "dependencies": {
-    "@lowland/bytes": "workspace:*"
+    "@wasys-dev/bytes": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^26",
     "typescript": "^7"
   },
   "bundledDependencies": [
-    "@lowland/bytes"
+    "@wasys-dev/bytes"
   ]
 }

@@ -20,7 +20,7 @@ nix build .#checks.x86_64-linux.busybox-wasm64-check-networking -L
 Run heavy builds in public CI rather than rebuilding LLVM and Linux locally:
 
 ```console
-gh workflow run ci.yml --repo HighCWu/distro --ref YOUR_PUSHED_BRANCH -f heavy-check=busybox-wasm64-check-smoke
+gh workflow run ci.yml --repo wasys-dev/distro --ref YOUR_PUSHED_BRANCH -f heavy-check=busybox-wasm64-check-smoke
 ```
 
 The checks reuse the existing installed-system corpus and require its final

@@ -5,7 +5,7 @@ import test from "node:test";
 import { create_guest_client } from "../src/client.ts";
 import { GuestSession, type AgentAbi } from "../src/conn.ts";
 import type { ChildProcess } from "../src/process.ts";
-import type { VsockDevice } from "@lowland/kernel";
+import type { VsockDevice } from "@wasys-dev/kernel";
 
 function fixture(abi: AgentAbi) {
   let spawns = 0;

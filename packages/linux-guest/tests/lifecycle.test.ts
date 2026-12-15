@@ -1,5 +1,5 @@
-import { bootMachine, consoleDevice, MachinePanicError } from "@lowland/kernel";
-import type { MachinePlugin } from "@lowland/kernel/plugin";
+import { bootMachine, consoleDevice, MachinePanicError } from "@wasys-dev/kernel";
+import type { MachinePlugin } from "@wasys-dev/kernel/plugin";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { lifecycle_assets } from "./assets.ts";

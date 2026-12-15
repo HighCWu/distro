@@ -7,7 +7,7 @@ import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
-import { blockDevice } from "@lowland/kernel";
+import { blockDevice } from "@wasys-dev/kernel";
 
 const ATTRIBUTE = "linux-guest.checks.tests.assets";
 const exec_file = promisify(execFile);

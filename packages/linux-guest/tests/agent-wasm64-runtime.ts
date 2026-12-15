@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { blockDevice } from "@lowland/kernel";
+import { blockDevice } from "@wasys-dev/kernel";
 import { runAgentWasm64Suite } from "./agent-wasm64-suite.ts";
 
 test(

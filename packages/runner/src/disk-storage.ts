@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 import * as fs from "node:fs";
-import type { BlockDeviceStorage } from "@lowland/kernel";
+import type { BlockDeviceStorage } from "@wasys-dev/kernel";
 
 const zeroChunk = new Uint8Array(64 * 1024);
 

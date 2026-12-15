@@ -2,7 +2,7 @@
 // Native LP64 kernel ABI facts selected by explicit wasm64 sessions.
 // The default session remains wasm32. Validate these facts against target headers before
 // using them: libc's public struct stat is not the raw kernel syscall layout.
-import { I32LE, I64LE, U32LE, U64LE } from "@lowland/bytes";
+import { I32LE, I64LE, U32LE, U64LE } from "@wasys-dev/bytes";
 import { abi_checks as wasm32_checks, define_struct, NR as wasm32_nr } from "./abi.ts";
 
 const {

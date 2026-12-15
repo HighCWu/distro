@@ -357,7 +357,7 @@ if ((tooling_path_supplied)); then
   printf '{\n  "schemaVersion": 2,\n  "repositoryCommit": "%s",\n  "profile": "%s",\n  "sdkAttribute": "%s",\n  "sdkPath": "%s",\n  "runtimeAssetsPath": %s,\n  "closureArchive": "%s",\n  "closureSha256": "%s",\n  "closureStorePathCount": %s,\n' \
     "$github_sha" "$profile" "$sdk_attribute" "$sdk_path" "$runtime_manifest_value" \
     "$archive_name" "$archive_sha256" "${#closure_paths[@]}" >"$manifest_tmp"
-  printf '  "tooling": {\n    "storePath": "%s",\n    "sourceRepository": "https://github.com/HighCWu/llvm-project",\n    "sourceRevision": "%s",\n    "includePath": "%s/include",\n    "libraryPath": "%s/lib",\n    "llvmCMakeConfig": "%s/lib/cmake/llvm/LLVMConfig.cmake",\n    "clangCMakeConfig": "%s/lib/cmake/clang/ClangConfig.cmake",\n    "cmakeLinkTargets": ["clang-cpp"],\n' \
+  printf '  "tooling": {\n    "storePath": "%s",\n    "sourceRepository": "https://github.com/wasys-dev/llvm-project",\n    "sourceRevision": "%s",\n    "includePath": "%s/include",\n    "libraryPath": "%s/lib",\n    "llvmCMakeConfig": "%s/lib/cmake/llvm/LLVMConfig.cmake",\n    "clangCMakeConfig": "%s/lib/cmake/clang/ClangConfig.cmake",\n    "cmakeLinkTargets": ["clang-cpp"],\n' \
     "$tooling_path" "$tooling_source_revision" "$tooling_path" "$tooling_path" \
     "$tooling_path" "$tooling_path" >>"$manifest_tmp"
   printf '    "sharedLibraries": {\n      "clang-cpp": {"path": "%s", "neededSonames": [' \

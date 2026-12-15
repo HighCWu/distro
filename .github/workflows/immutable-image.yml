@@ -42,11 +42,11 @@ jobs:
       - uses: pnpm/action-setup@v4
       - name: Install only kernel workspace dependencies and build binary helpers
         run: |
-          pnpm install --filter '@lowland/kernel...' --frozen-lockfile
-          pnpm --filter @lowland/bytes build
+          pnpm install --filter '@wasys-dev/kernel...' --frozen-lockfile
+          pnpm --filter @wasys-dev/bytes build
       - name: Type check and test snapshot backing, virtio and mmap contracts
         run: |
-          pnpm --filter @lowland/kernel check
+          pnpm --filter @wasys-dev/kernel check
           node --test packages/kernel/test/immutable-image.test.ts \
             packages/kernel/test/wasm.test.ts \
             packages/kernel/test/file-mmap-offset.test.ts \

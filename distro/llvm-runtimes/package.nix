@@ -4,7 +4,7 @@
   lib,
   platform,
   src ? pkgs.fetchFromGitHub {
-    owner = "HighCWu";
+    owner = "wasys-dev";
     repo = "llvm-project";
     rev = "ea19eeb8f16f9185729e3062af013b9a07eaa5ff";
     hash = "sha256-unHL3p454pl6d7NH9JaBTbPj+03oJf2BaE/K1LcWqCo=";

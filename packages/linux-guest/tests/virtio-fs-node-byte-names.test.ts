@@ -5,7 +5,7 @@ import { mkdtemp, mkdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
-import { decode_linux_bytes } from "@lowland/kernel";
+import { decode_linux_bytes } from "@wasys-dev/kernel";
 import { NodeFS } from "../src/node.ts";
 
 const linux_open = { readonly: 0, readwrite: 2 } as const;

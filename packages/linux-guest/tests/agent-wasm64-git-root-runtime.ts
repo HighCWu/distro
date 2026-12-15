@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { blockDevice } from "@lowland/kernel";
+import { blockDevice } from "@wasys-dev/kernel";
 import { SystemError } from "../src/index.ts";
 import { withPersistentRootMachine } from "./agent-wasm64-persistent-root-suite.ts";
 import { verifyGitApplication } from "./agent-wasm64-git-commands.ts";

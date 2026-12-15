@@ -203,8 +203,8 @@ jobs:
           owner = one("owner")
           repo = one("repo")
           revision = one("rev")
-          if (owner, repo) != ("HighCWu", "llvm-project"):
-              raise SystemExit("the selected tooling source is not HighCWu/llvm-project")
+          if (owner, repo) != ("wasys-dev", "llvm-project"):
+              raise SystemExit("the selected tooling source is not wasys-dev/llvm-project")
           if re.fullmatch(r"[0-9a-f]{40}", revision) is None:
               raise SystemExit("tooling source revision must be a full 40-character commit")
           print(revision)
@@ -856,8 +856,8 @@ jobs:
             fi
           }
 
-          publish @lowland/kernel ./npm-packages/kernel.tgz
-          publish @lowland/guest ./npm-packages/linux-guest.tgz
+          publish @wasys-dev/kernel ./npm-packages/kernel.tgz
+          publish @wasys-dev/guest ./npm-packages/linux-guest.tgz
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}

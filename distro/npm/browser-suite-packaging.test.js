@@ -12,12 +12,12 @@ test("example browser suite can add dependencies to a copied read-only store bun
   const out = join(temporary, "suite");
   const brokenOut = join(temporary, "unwritable-suite");
   try {
-    const payload = join(fixture, "node_modules/@lowland/kernel");
+    const payload = join(fixture, "node_modules/@wasys-dev/kernel");
     await mkdir(payload, { recursive: true });
     await writeFile(join(payload, "index.js"), "export const fixture = true;\n");
     await chmod(join(payload, "index.js"), 0o444);
     await chmod(payload, 0o555);
-    await chmod(join(fixture, "node_modules/@lowland"), 0o555);
+    await chmod(join(fixture, "node_modules/@wasys-dev"), 0o555);
     await chmod(join(fixture, "node_modules"), 0o555);
     const recipe = await readFile(new URL("./browser-tests.nix", import.meta.url), "utf8");
     const prefix = recipe.match(
@@ -51,13 +51,13 @@ test("example browser suite can add dependencies to a copied read-only store bun
     assert.equal(await readlink(join(out, "node_modules/@playwright")), fixture);
     assert.equal((await stat(join(out, "node_modules"))).mode & 0o200, 0o200);
     for (const path of [fixture, out]) {
-      assert.equal((await stat(join(path, "node_modules/@lowland/kernel"))).mode & 0o222, 0);
+      assert.equal((await stat(join(path, "node_modules/@wasys-dev/kernel"))).mode & 0o222, 0);
       assert.equal(
-        (await stat(join(path, "node_modules/@lowland/kernel/index.js"))).mode & 0o222,
+        (await stat(join(path, "node_modules/@wasys-dev/kernel/index.js"))).mode & 0o222,
         0,
       );
       assert.equal(
-        await readFile(join(path, "node_modules/@lowland/kernel/index.js"), "utf8"),
+        await readFile(join(path, "node_modules/@wasys-dev/kernel/index.js"), "utf8"),
         "export const fixture = true;\n",
       );
     }
@@ -67,8 +67,8 @@ test("example browser suite can add dependencies to a copied read-only store bun
     for (const path of [fixture, out, brokenOut]) {
       for (const suffix of [
         "node_modules",
-        "node_modules/@lowland",
-        "node_modules/@lowland/kernel",
+        "node_modules/@wasys-dev",
+        "node_modules/@wasys-dev/kernel",
       ]) {
         await chmod(join(path, suffix), 0o755).catch((error) => {
           if (error.code !== "ENOENT") throw error;

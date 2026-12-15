@@ -5,11 +5,11 @@ import {
   consoleDevice,
   entropyDevice,
   vsockDevice,
-} from "@lowland/kernel";
+} from "@wasys-dev/kernel";
 import {
   importNinepBrowserDirectorySnapshot,
   serveNinep,
-} from "./node_modules/@lowland/kernel/dist/ninep.js";
+} from "./node_modules/@wasys-dev/kernel/dist/ninep.js";
 import { runRuntimeSmoke } from "./runtime-smoke.js";
 
 async function createSnapshot() {

@@ -1,10 +1,10 @@
-import { blockDevice, vsockDevice, type Machine } from "@lowland/kernel";
+import { blockDevice, vsockDevice, type Machine } from "@wasys-dev/kernel";
 import {
   getMachinePlugin,
   type MachinePlugin,
   type MachinePluginProvider,
   type MachineSetup,
-} from "@lowland/kernel/plugin";
+} from "@wasys-dev/kernel/plugin";
 import {
   create_guest_client,
   type Exec,

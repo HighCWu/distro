@@ -18,9 +18,9 @@ pkgs.stdenvNoCC.mkDerivation {
   buildPhase = ''
     runHook preBuild
 
-    pnpm --filter=@lowland/bytes check
+    pnpm --filter=@wasys-dev/bytes check
     node --test packages/bytes/test/reader.test.js
-    pnpm --filter=@lowland/bytes build
+    pnpm --filter=@wasys-dev/bytes build
 
     runHook postBuild
   '';

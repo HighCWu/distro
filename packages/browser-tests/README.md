@@ -3,7 +3,7 @@
 This package tests Linux/Wasm in real Playwright browsers. The main wasm32
 suite boots the packaged agent runtime in Chromium, Firefox, and WebKit;
 separate wasm32 and wasm64 suites boot C/C++ user programs directly through
-`@lowland/kernel` in Chromium and Firefox. The server supplies the COOP and COEP
+`@wasys-dev/kernel` in Chromium and Firefox. The server supplies the COOP and COEP
 headers required by shared WebAssembly memory. Browser binaries, fonts, npm
 packages, rootfs, initramfs, and kernel assets all come from Nix store paths.
 Tests fetch their assets from the local test server, not external services.
@@ -28,7 +28,7 @@ The generic check discovery in `checks.nix` exposes these checks. Public GitHub
 Actions can run one heavy check without dispatching the full matrix:
 
 ```console
-gh workflow run ci.yml --repo HighCWu/distro --ref YOUR_PUSHED_BRANCH -f heavy-check=browser-tests-check-memory64-chromium
+gh workflow run ci.yml --repo wasys-dev/distro --ref YOUR_PUSHED_BRANCH -f heavy-check=browser-tests-check-memory64-chromium
 ```
 
 Local development does not require rebuilding Linux, LLVM or all browser suites;

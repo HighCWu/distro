@@ -6,8 +6,8 @@ import {
   consoleDevice,
   entropyDevice,
   workerDevice,
-} from "@lowland/kernel";
-import { guestAgent } from "@lowland/guest";
+} from "@wasys-dev/kernel";
+import { guestAgent } from "@wasys-dev/guest";
 import { assertBrowserSupport } from "./browser-support.js";
 import { outputTail, runProgram } from "./program.js";
 import { prepareDownload } from "./download.js";

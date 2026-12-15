@@ -7,7 +7,7 @@ import {
   workerDevice,
   type Machine,
   type VirtioDevice,
-} from "@lowland/kernel";
+} from "@wasys-dev/kernel";
 import { availableParallelism } from "node:os";
 import { Readable, Writable } from "node:stream";
 import { parseArgs } from "node:util";

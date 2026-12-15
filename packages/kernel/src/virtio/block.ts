@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-import { Struct, U32LE, U64LE } from "@lowland/bytes";
+import { Struct, U32LE, U64LE } from "@wasys-dev/bytes";
 import { assert } from "../util.ts";
 import { VirtioController, type VirtioDevice, type Virtqueue } from "./core.ts";
 

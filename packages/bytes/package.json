@@ -1,12 +1,12 @@
 {
-  "name": "@lowland/bytes",
+  "name": "@wasys-dev/bytes",
   "version": "0.0.0",
   "private": true,
   "description": "Internal binary data helpers shared by Lowland packages.",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/tombl/distro.git",
+    "url": "git+https://github.com/wasys-dev/distro.git",
     "directory": "packages/bytes"
   },
   "files": [

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import { bootMachine, consoleDevice, entropyDevice } from "@lowland/kernel";
+import { bootMachine, consoleDevice, entropyDevice } from "@wasys-dev/kernel";
 import { runRuntimeSmoke } from "./runtime-smoke.js";
 
 const bootRuntime = (initramfsPath) =>

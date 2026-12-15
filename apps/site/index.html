@@ -75,11 +75,11 @@
     <script type="importmap">
       {
         "imports": {
-          "@lowland/bytes": "./static/__ASSET_DIRECTORY__/bytes/index.js",
-          "@lowland/kernel": "./static/__ASSET_DIRECTORY__/dist/index.js",
-          "@lowland/kernel/plugin": "./static/__ASSET_DIRECTORY__/dist/plugin.js",
-          "@lowland/guest": "./static/__ASSET_DIRECTORY__/guest/index.js",
-          "@lowland/guest/browser": "./static/__ASSET_DIRECTORY__/guest/browser.js"
+          "@wasys-dev/bytes": "./static/__ASSET_DIRECTORY__/bytes/index.js",
+          "@wasys-dev/kernel": "./static/__ASSET_DIRECTORY__/dist/index.js",
+          "@wasys-dev/kernel/plugin": "./static/__ASSET_DIRECTORY__/dist/plugin.js",
+          "@wasys-dev/guest": "./static/__ASSET_DIRECTORY__/guest/index.js",
+          "@wasys-dev/guest/browser": "./static/__ASSET_DIRECTORY__/guest/browser.js"
         }
       }
     </script>
@@ -90,7 +90,7 @@
         guestFetchHandler,
         guestAgent,
         hostFetchNetwork,
-      } from "@lowland/guest";
+      } from "@wasys-dev/guest";
       import {
         blockDevice,
         bootMachine,
@@ -98,8 +98,8 @@
         entropyDevice,
         fileSystemDevice,
         workerDevice,
-      } from "@lowland/kernel";
-      import { BrowserFS } from "@lowland/guest/browser";
+      } from "@wasys-dev/kernel";
+      import { BrowserFS } from "@wasys-dev/guest/browser";
       import { serveGuest } from "./static/__ASSET_DIRECTORY__/bridge-client.js";
       import { openDiskWorker } from "./static/__ASSET_DIRECTORY__/opfs-device.js";
 

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 import assert from "node:assert/strict";
 import test from "node:test";
-import { closeDevice, type EthernetDevice, type VirtioDevice } from "@lowland/kernel";
-import { getMachinePlugin } from "@lowland/kernel/plugin";
+import { closeDevice, type EthernetDevice, type VirtioDevice } from "@wasys-dev/kernel";
+import { getMachinePlugin } from "@wasys-dev/kernel/plugin";
 import { guestAgent } from "../src/agent.ts";
 import { createNetwork, type NetworkAttachment } from "../src/network.ts";
 

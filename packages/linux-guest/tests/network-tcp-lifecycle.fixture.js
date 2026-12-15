@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
-// Bundle this fixture with all @lowland/kernel imports resolved to src, so the
+// Bundle this fixture with all @wasys-dev/kernel imports resolved to src, so the
 // adapter and transport share the same private device symbols. The root CI
 // executes the resulting test bundle separately from packaged-kernel tests.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { getMachinePlugin } from "@lowland/kernel/plugin";
+import { getMachinePlugin } from "@wasys-dev/kernel/plugin";
 import { close_virtio_device, connect_virtio_device } from "../../kernel/src/virtio/core.ts";
 import { guestAgent } from "../src/agent.ts";
 import { createNetwork } from "../src/network.ts";

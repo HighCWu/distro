@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import { runAgentWasm64Suite } from "./agent-suite.js";
 import { runtimeAssertions } from "./agent-assertions.js";
-import { blockDevice } from "@lowland/kernel";
+import { blockDevice } from "@wasys-dev/kernel";
 
 globalThis.runNativeAgent = async ({ productionRoot = false, traceSessions = false } = {}) => {
   const response = await fetch("/agent-runtime.cpio");

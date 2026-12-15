@@ -5,7 +5,7 @@ import {
   writePersistentRoot,
   readPersistentRoot,
 } from "./agent-persistent-root-suite.js";
-import { workerDevice } from "@lowland/kernel";
+import { workerDevice } from "@wasys-dev/kernel";
 import { runtimeAssertions } from "./agent-assertions.js";
 
 async function loadImage(path) {

@@ -23,7 +23,7 @@ test("discards persistent HTTP sectors without revealing the base image", async 
   const result = await page.evaluate(
     async ({ capacity, etag }) => {
       const { openIndexedDbHttpBlockStorage } =
-        await import("/node_modules/@lowland/kernel/dist/virtio/indexeddb-block-storage.js");
+        await import("/node_modules/@wasys-dev/kernel/dist/virtio/indexeddb-block-storage.js");
       const name = `discard-${crypto.randomUUID()}`;
       const databaseName = `linux-wasm-http-block:${name}`;
       const url = new URL("/indexeddb-overlay-base.img", location.href);
@@ -125,7 +125,7 @@ test("reopens a zero-backed persistent disk without changing its capacity", asyn
   await page.goto("/indexeddb-local-test.html");
   const result = await page.evaluate(async () => {
     const { exportIndexedDbBlockStorage, openIndexedDbBlockStorage } =
-      await import("/node_modules/@lowland/kernel/dist/virtio/indexeddb-block-storage.js");
+      await import("/node_modules/@wasys-dev/kernel/dist/virtio/indexeddb-block-storage.js");
     const name = `local-${crypto.randomUUID()}`;
     const capacity = 4096;
     const databaseName = `linux-wasm-local-block:${name}`;

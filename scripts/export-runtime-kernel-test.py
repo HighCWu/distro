@@ -60,7 +60,7 @@ def make_fixture(root, *, stream=True, source_reference=True, tooling=False):
     package = f'''{{
   src ? import ./fetch-source.nix {{
     inherit pkgs;
-    owner = "HighCWu";
+    owner = "wasys-dev";
     repo = "linux";
     rev = "{COMMIT}";
     hash = "sha256-0123456789012345678901234567890123456789012=";

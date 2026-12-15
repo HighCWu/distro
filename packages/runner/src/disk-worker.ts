@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-import { blockDevice, serveDevice, type BlockDeviceStorage } from "@lowland/kernel";
+import { blockDevice, serveDevice, type BlockDeviceStorage } from "@wasys-dev/kernel";
 import { parentPort, workerData } from "node:worker_threads";
 import { installDiskStorage } from "./disk-storage.ts";
 import { installHttpDiskStorage } from "./http-disk-storage.ts";

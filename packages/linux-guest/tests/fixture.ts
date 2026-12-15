@@ -4,7 +4,7 @@ import {
   entropyDevice,
   type Machine,
   type VirtioDevice,
-} from "@lowland/kernel";
+} from "@wasys-dev/kernel";
 import {
   createNetwork,
   guestAgent,

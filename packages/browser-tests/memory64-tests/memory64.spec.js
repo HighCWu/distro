@@ -10,7 +10,7 @@ test("rejects invalid CPU counts before configuring devices or fetching the kern
   });
   await page.goto("/");
   const outcomes = await page.evaluate(async () => {
-    const { bootMachine } = await import("@lowland/kernel");
+    const { bootMachine } = await import("@wasys-dev/kernel");
     let configured = false;
     const failures = [];
     for (const cpus of [0, -1, 1.5, NaN, Infinity, 0x100000000]) {

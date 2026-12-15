@@ -11,7 +11,7 @@ import {
   type FSSetAttributes,
   type FSStat,
   type FSTimestamp,
-} from "@lowland/kernel";
+} from "@wasys-dev/kernel";
 import { constants, type BigIntStats } from "node:fs";
 import {
   access,

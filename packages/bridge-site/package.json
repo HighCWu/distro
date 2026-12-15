@@ -1,5 +1,5 @@
 {
-  "name": "@lowland/bridge-site",
+  "name": "@wasys-dev/bridge-site",
   "private": true,
   "type": "module",
   "exports": {
@@ -7,13 +7,13 @@
   },
   "scripts": {
     "check": "playwright test --list",
-    "pretest": "pnpm --dir ../.. artifacts && pnpm --filter=@lowland/bytes build && pnpm --filter=@lowland/kernel build && pnpm --filter=@lowland/guest build",
+    "pretest": "pnpm --dir ../.. artifacts && pnpm --filter=@wasys-dev/bytes build && pnpm --filter=@wasys-dev/kernel build && pnpm --filter=@wasys-dev/guest build",
     "test": "playwright test"
   },
   "dependencies": {
-    "@lowland/bytes": "workspace:*",
-    "@lowland/guest": "workspace:*",
-    "@lowland/kernel": "workspace:*"
+    "@wasys-dev/bytes": "workspace:*",
+    "@wasys-dev/guest": "workspace:*",
+    "@wasys-dev/kernel": "workspace:*"
   },
   "devDependencies": {
     "@playwright/test": "1.61.1"

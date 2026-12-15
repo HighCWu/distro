@@ -1,7 +1,7 @@
-# `@lowland/guest`
+# `@wasys-dev/guest`
 
-`@lowland/guest` is the Lowland guest-agent integration. It contributes its
-private boot filesystem and vsock transport to an `@lowland/kernel` machine and
+`@wasys-dev/guest` is the Lowland guest-agent integration. It contributes its
+private boot filesystem and vsock transport to an `@wasys-dev/kernel` machine and
 exposes processes, files, mounts, and networking through the returned agent.
 
 The default packaged agent image and default startup path currently use wasm32.
@@ -15,14 +15,14 @@ both packages expose the same JavaScript API.
 ## Installation
 
 ```sh
-npm install @lowland/kernel @lowland/guest
+npm install @wasys-dev/kernel @wasys-dev/guest
 ```
 
 ## Usage
 
 ```js
-import { blockDevice, bootMachine } from "@lowland/kernel";
-import { guestAgent } from "@lowland/guest";
+import { blockDevice, bootMachine } from "@wasys-dev/kernel";
+import { guestAgent } from "@wasys-dev/guest";
 
 const rootfs = new Uint8Array(
   await fetch("/rootfs.erofs").then((response) => response.arrayBuffer()),
@@ -226,7 +226,7 @@ const guest = guestAgent({
 });
 ```
 
-This requires a matching wasm64 build of `@lowland/kernel` and a separate
+This requires a matching wasm64 build of `@wasys-dev/kernel` and a separate
 wasm64 `LOWLAND_ROOT` system disk, not the default wasm32 package/root image.
 Do not pass an overriding `initcpio` that bypasses the agent boot disk.
 The plugin still contributes its boot arguments, vsock and readiness hook;
@@ -328,7 +328,7 @@ await using machine = await bootMachine({
 Networking is another composable guest integration:
 
 ```js
-import { createNetwork } from "@lowland/guest";
+import { createNetwork } from "@wasys-dev/guest";
 
 const guest = guestAgent();
 const network = createNetwork({ connectTcp, resolveDns });
@@ -348,14 +348,14 @@ the same network to put them on one private IPv4 subnet.
 
 ## Host directory adapters
 
-`@lowland/guest/node` provides `NodeFS`, and
-`@lowland/guest/browser` provides `BrowserFS`. Adapt them with the kernel's
+`@wasys-dev/guest/node` provides `NodeFS`, and
+`@wasys-dev/guest/browser` provides `BrowserFS`. Adapt them with the kernel's
 `fileSystemDevice()` and mount the resulting virtio-fs device through the
 agent:
 
 ```js
-import { fileSystemDevice } from "@lowland/kernel";
-import { NodeFS } from "@lowland/guest/node";
+import { fileSystemDevice } from "@wasys-dev/kernel";
+import { NodeFS } from "@wasys-dev/guest/node";
 
 const shared = fileSystemDevice(new NodeFS("/srv/guest-share"), {
   tag: "host",

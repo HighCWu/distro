@@ -88,8 +88,8 @@ let
       cp -rT ${kernel}/dist packages/kernel/dist
       cp -rT ${bytes}/dist packages/bytes/dist
       cp ${agentDisk} packages/linux-guest/agent.img
-      pnpm --filter=@lowland/guest check
-      pnpm --filter=@lowland/guest build
+      pnpm --filter=@wasys-dev/guest check
+      pnpm --filter=@wasys-dev/guest build
 
       runHook postBuild
     '';
@@ -127,7 +127,7 @@ let
         cp -r ${kernel}/dist packages/kernel/dist
         cp -r ${bytes}/dist packages/bytes/dist
         cp ${agentDisk} packages/linux-guest/agent.img
-        pnpm --filter=@lowland/guest-tests check
+        pnpm --filter=@wasys-dev/guest-tests check
 
         LINUX_GUEST_TEST_ASSETS=${test-assets} \
           timeout --kill-after=5 300 ${command}
@@ -140,12 +140,12 @@ let
       '';
     };
 
-  integration = integration-test "linux-guest-integration-test" "pnpm --filter=@lowland/guest-tests test";
+  integration = integration-test "linux-guest-integration-test" "pnpm --filter=@wasys-dev/guest-tests test";
   node-filesystem = integration-test "linux-guest-node-filesystem-test" (
-    "pnpm --filter=@lowland/guest-tests exec node --test --test-concurrency=1 "
+    "pnpm --filter=@wasys-dev/guest-tests exec node --test --test-concurrency=1 "
     + "virtio-fs-node-guest.test.ts"
   );
-  networking = integration-test "linux-guest-networking-test" "pnpm --filter=@lowland/guest-tests exec node --test --test-concurrency=1 networking.test.ts";
+  networking = integration-test "linux-guest-networking-test" "pnpm --filter=@wasys-dev/guest-tests exec node --test --test-concurrency=1 networking.test.ts";
 in
 package
 // {

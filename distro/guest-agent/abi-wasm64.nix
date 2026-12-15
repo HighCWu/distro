@@ -11,8 +11,8 @@ pkgs.runCommand "linux-agent-abi-wasm64"
     nativeBuildInputs = [ pkgs.nodejs ];
   }
   ''
-    mkdir -p node_modules/@lowland/bytes $out
-    cp -r ${bytes}/. node_modules/@lowland/bytes/
+    mkdir -p node_modules/@wasys-dev/bytes $out
+    cp -r ${bytes}/. node_modules/@wasys-dev/bytes/
     cp ${../../packages/linux-guest/src/abi.ts} abi.ts
     cp ${../../packages/linux-guest/src/abi-wasm64.ts} abi-wasm64.ts
     node ${./gen-abi-check.ts} ./abi-wasm64.ts > abi-check.c

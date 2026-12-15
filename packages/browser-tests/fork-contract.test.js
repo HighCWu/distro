@@ -214,7 +214,7 @@ test("browser runner repeats full profiles and packages independent fault and si
   assert.match(recipe, /cp \$\{childSignalAssets.initramfs\} \$out\/child-signals.cpio/);
   assert.match(
     recipe,
-    /cp -r \$\{childSignalKernel\}\/\. \$out\/node_modules\/@lowland\/kernel-child-signals\//,
+    /cp -r \$\{childSignalKernel\}\/\. \$out\/node_modules\/@wasys-dev\/kernel-child-signals\//,
   );
   assert.match(recipe, /resumeSignalKernel = .*override \{\s*forkResumeSignalTest = true;\s*\}/s);
   assert.match(recipe, /resumeSignalAssets.disks == \[ \]/);
@@ -222,7 +222,7 @@ test("browser runner repeats full profiles and packages independent fault and si
   assert.match(recipe, /cp \$\{resumeSignalAssets.initramfs\} \$out\/resume-signals.cpio/);
   assert.match(
     recipe,
-    /cp -r \$\{resumeSignalKernel\}\/\. \$out\/node_modules\/@lowland\/kernel-resume-signals\//,
+    /cp -r \$\{resumeSignalKernel\}\/\. \$out\/node_modules\/@wasys-dev\/kernel-resume-signals\//,
   );
   assert.match(recipe, /signalKernel = .*override \{ forkSignalTest = true; \}/s);
   assert.match(recipe, /signalAssets.disks == \[ \]/);
@@ -230,7 +230,7 @@ test("browser runner repeats full profiles and packages independent fault and si
   assert.match(recipe, /cp \$\{signalAssets.initramfs\} \$out\/signals.cpio/);
   assert.match(
     recipe,
-    /cp -r \$\{signalKernel\}\/\. \$out\/node_modules\/@lowland\/kernel-signals\//,
+    /cp -r \$\{signalKernel\}\/\. \$out\/node_modules\/@wasys-dev\/kernel-signals\//,
   );
   assert.match(recipe, /fork-wasm64-chromium-stability =/);
   assert.match(recipe, /overrideAttrs\s*\{\s*FORK_BROWSER_STABILITY = "1";\s*\}/);
@@ -238,6 +238,6 @@ test("browser runner repeats full profiles and packages independent fault and si
   assert.match(recipe, /cp \$\{faultAssets.initramfs\} \$out\/faults.cpio/);
   assert.match(
     recipe,
-    /cp -r \$\{faultKernel\}\/\. \$out\/node_modules\/@lowland\/kernel-faults\//,
+    /cp -r \$\{faultKernel\}\/\. \$out\/node_modules\/@wasys-dev\/kernel-faults\//,
   );
 });

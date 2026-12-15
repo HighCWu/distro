@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 
-import { blockDevice } from "@lowland/kernel/virtio/block.js";
-import { serveDevice } from "@lowland/kernel/virtio/remote.js";
+import { blockDevice } from "@wasys-dev/kernel/virtio/block.js";
+import { serveDevice } from "@wasys-dev/kernel/virtio/remote.js";
 import { installOpfsStorage, openOpfsAccessHandle } from "./opfs-storage.js";
 
 const configuration = await new Promise((resolve) =>

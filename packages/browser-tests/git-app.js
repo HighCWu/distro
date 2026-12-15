@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import { bootMachine, blockDevice, consoleDevice, entropyDevice } from "@lowland/kernel";
+import { bootMachine, blockDevice, consoleDevice, entropyDevice } from "@wasys-dev/kernel";
 import { runRuntimeSmoke } from "./runtime-smoke.js";
 
 export function gitRootStorage(bytes) {

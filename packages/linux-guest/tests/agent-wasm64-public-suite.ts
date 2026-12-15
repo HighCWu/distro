@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import { blockDevice, bootMachine, consoleDevice, entropyDevice } from "@lowland/kernel";
+import { blockDevice, bootMachine, consoleDevice, entropyDevice } from "@wasys-dev/kernel";
 import { createNetwork, guestAgent, SeekMode, SystemError } from "../src/index.ts";
 import { wispNetwork } from "../src/browser.ts";
 import { closed_input, console_line_output } from "./helpers.ts";

@@ -25,7 +25,7 @@ pkgs.runCommand "linux-wasm-runtime-assets-wasm64"
   }
   ''
     test -s ${kernel}/dist/index.js
-    test -s ${kernel}/node_modules/@lowland/bytes/dist/index.js
+    test -s ${kernel}/node_modules/@wasys-dev/bytes/dist/index.js
     test -s ${kernel}/vmlinux.wasm
     jq --exit-status '.schemaVersion == 1 and .wasmBits == 64' \
       ${kernel}/linux-build/build.json >/dev/null

@@ -1,12 +1,12 @@
 {
-  "name": "@lowland/guest",
+  "name": "@wasys-dev/guest",
   "version": "0.0.0",
   "description": "A composable Linux guest-agent integration with processes, files, and networking.",
   "homepage": "https://linux.tombl.dev/reference/linux-guest/",
   "license": "MIT AND GPL-2.0-only AND (GPL-2.0-only WITH Linux-syscall-note)",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/tombl/distro.git",
+    "url": "git+https://github.com/wasys-dev/distro.git",
     "directory": "packages/linux-guest"
   },
   "files": [
@@ -33,16 +33,16 @@
     "check": "tsc --noEmit"
   },
   "dependencies": {
-    "@lowland/bytes": "workspace:*"
+    "@wasys-dev/bytes": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^24",
     "typescript": "^7.0.2"
   },
   "peerDependencies": {
-    "@lowland/kernel": "workspace:^"
+    "@wasys-dev/kernel": "workspace:^"
   },
   "bundledDependencies": [
-    "@lowland/bytes"
+    "@wasys-dev/bytes"
   ]
 }

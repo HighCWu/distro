@@ -15,7 +15,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileSystemDevice } from "@lowland/kernel";
+import { fileSystemDevice } from "@wasys-dev/kernel";
 import { NodeFS } from "../src/node.ts";
 import { MountFlags, SeekMode, SystemError } from "../src/index.ts";
 import { guest_test } from "./fixture.ts";

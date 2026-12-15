@@ -24,11 +24,11 @@ pkgs.runCommand "linux-wasm64-browser-example"
     ];
   }
   ''
-    mkdir -p $out/node_modules/@lowland/{kernel,bytes}
+    mkdir -p $out/node_modules/@wasys-dev/{kernel,bytes}
     esbuild ${source}/app.js --bundle --platform=browser --format=esm --target=es2022 \
-      --alias:@lowland/guest=${../../packages/linux-guest/src}/index.ts \
+      --alias:@wasys-dev/guest=${../../packages/linux-guest/src}/index.ts \
       --alias:linux-wasm-opfs-device=${../../apps/site/opfs-device.js} \
-      --external:@lowland/kernel --external:@lowland/kernel/plugin --external:@lowland/bytes \
+      --external:@wasys-dev/kernel --external:@wasys-dev/kernel/plugin --external:@wasys-dev/bytes \
       --outfile=$out/app.js
     cp ${source}/index.html $out/index.html
     cp ${opfsWorker}/opfs-disk-worker.js $out/opfs-disk-worker.js
@@ -60,8 +60,8 @@ pkgs.runCommand "linux-wasm64-browser-example"
       else
         guest-agent.nativeWasm64.rootfsExt4
     } $out/root.ext4
-    cp -r ${kernel-wasm64}/. $out/node_modules/@lowland/kernel/
-    cp -r ${bytes}/. $out/node_modules/@lowland/bytes/
+    cp -r ${kernel-wasm64}/. $out/node_modules/@wasys-dev/kernel/
+    cp -r ${bytes}/. $out/node_modules/@wasys-dev/bytes/
     cp ${../../license.md} $out/LICENSE-MIT.txt
     node $out/integrity.mjs --write
     node $out/integrity.mjs --check

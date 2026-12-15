@@ -26,7 +26,7 @@ for (const backend of ["persistent HTTP", "zero-backed persistent"]) {
     await page.goto("/");
     const { records, exportedBytes, zeroSectors } = await page.evaluate(
       async ({ baseUrl, capacity }) => {
-        const kernel = await import("/node_modules/@lowland/kernel/dist/index.js");
+        const kernel = await import("/node_modules/@wasys-dev/kernel/dist/index.js");
         const { runRuntimeSmoke } = await import("/runtime-smoke.js");
         const response = await fetch("/block-discard.cpio");
         if (!response.ok) throw new Error("cannot load discard initramfs");

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 import assert from "node:assert/strict";
 import test from "node:test";
-import { getMachinePlugin } from "@lowland/kernel/plugin";
-// @ts-ignore Internal virtio test transport shares the compiled @lowland/kernel symbols.
+import { getMachinePlugin } from "@wasys-dev/kernel/plugin";
+// @ts-ignore Internal virtio test transport shares the compiled @wasys-dev/kernel symbols.
 import { close_virtio_device, connect_virtio_device } from "../../kernel/dist/virtio/core.js";
 import { guestAgent } from "../src/agent.ts";
 import { createNetwork, type TcpSession } from "../src/network.ts";

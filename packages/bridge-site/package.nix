@@ -15,21 +15,21 @@ let
 
   suite = pkgs.runCommand "bridge-site-tests" { } ''
     mkdir -p \
-      $out/node_modules/@lowland/bytes \
-      $out/node_modules/@lowland/kernel \
-      $out/node_modules/@lowland/guest
+      $out/node_modules/@wasys-dev/bytes \
+      $out/node_modules/@wasys-dev/kernel \
+      $out/node_modules/@wasys-dev/guest
     ${playwright.linkRuntime "$out"}
     cp ${./client.js} $out/client.js
     cp ${./playwright.config.js} $out/playwright.config.js
     cp ${./server.js} $out/server.js
     cp -r ${./public} $out/public
     cp -r ${./tests} $out/tests
-    cp -r ${bytes}/dist $out/node_modules/@lowland/bytes/dist
-    tar -xzf ${kernel}/package.tgz --strip-components=1 -C $out/node_modules/@lowland/kernel
+    cp -r ${bytes}/dist $out/node_modules/@wasys-dev/bytes/dist
+    tar -xzf ${kernel}/package.tgz --strip-components=1 -C $out/node_modules/@wasys-dev/kernel
     tar -xzf ${linux-guest.package}/package.tgz \
-      --strip-components=1 -C $out/node_modules/@lowland/guest
+      --strip-components=1 -C $out/node_modules/@wasys-dev/guest
     cp ${linux-guest.package.checks.tests.assets}/rootfs.erofs \
-      $out/node_modules/@lowland/guest/rootfs.erofs
+      $out/node_modules/@wasys-dev/guest/rootfs.erofs
   '';
 
   check =

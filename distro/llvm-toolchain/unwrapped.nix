@@ -1,4 +1,4 @@
-# clang/lld for the build platform, from the HighCWu/llvm-project fork whose
+# clang/lld for the build platform, from the wasys-dev/llvm-project fork whose
 # wasm-linux branch carries the wasm32-unknown-linux-musl target.
 {
   pkgs,
@@ -6,7 +6,7 @@
   enableLibTooling ? false,
   patches ? [ ],
   src ? pkgs.fetchFromGitHub {
-    owner = "HighCWu";
+    owner = "wasys-dev";
     repo = "llvm-project";
     rev = "37d9747569c5864c8a6e63263dba57428d9856f8";
     hash = "sha256-KXfMwKcg4qrb4g3oSSHCGtg2+Un5mfCMRAHSe+XIQqA=";

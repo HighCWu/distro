@@ -1,5 +1,5 @@
 {
-  "name": "@lowland/guest-tests",
+  "name": "@wasys-dev/guest-tests",
   "private": true,
   "type": "module",
   "scripts": {
@@ -7,8 +7,8 @@
     "test": "node --test --test-concurrency=1"
   },
   "dependencies": {
-    "@lowland/bytes": "workspace:*",
-    "@lowland/kernel": "workspace:*"
+    "@wasys-dev/bytes": "workspace:*",
+    "@wasys-dev/kernel": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^24",

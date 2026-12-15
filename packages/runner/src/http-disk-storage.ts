@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import { openHttpBlockStorage, type BlockDeviceStorage } from "@lowland/kernel";
+import { openHttpBlockStorage, type BlockDeviceStorage } from "@wasys-dev/kernel";
 
 export async function installHttpDiskStorage(
   url: string,

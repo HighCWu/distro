@@ -10,13 +10,13 @@ importers:
 
   packages/bridge-site:
     dependencies:
-      '@lowland/bytes':
+      '@wasys-dev/bytes':
         specifier: workspace:*
         version: link:../bytes
-      '@lowland/guest':
+      '@wasys-dev/guest':
         specifier: workspace:*
         version: link:../linux-guest
-      '@lowland/kernel':
+      '@wasys-dev/kernel':
         specifier: workspace:*
         version: link:../kernel
     devDependencies:
@@ -26,13 +26,13 @@ importers:
 
   packages/browser-tests:
     dependencies:
-      '@lowland/bytes':
+      '@wasys-dev/bytes':
         specifier: workspace:*
         version: link:../bytes
-      '@lowland/guest':
+      '@wasys-dev/guest':
         specifier: workspace:*
         version: link:../linux-guest
-      '@lowland/kernel':
+      '@wasys-dev/kernel':
         specifier: workspace:*
         version: link:../kernel
     devDependencies:
@@ -46,9 +46,13 @@ importers:
         specifier: ^7
         version: 7.0.2
 
+  packages/code-arena: {}
+
+  packages/host-abi-spec: {}
+
   packages/kernel:
     dependencies:
-      '@lowland/bytes':
+      '@wasys-dev/bytes':
         specifier: workspace:*
         version: link:../bytes
     devDependencies:
@@ -61,10 +65,10 @@ importers:
 
   packages/linux-guest:
     dependencies:
-      '@lowland/bytes':
+      '@wasys-dev/bytes':
         specifier: workspace:*
         version: link:../bytes
-      '@lowland/kernel':
+      '@wasys-dev/kernel':
         specifier: workspace:^
         version: link:../kernel
     devDependencies:
@@ -77,10 +81,10 @@ importers:
 
   packages/linux-guest/tests:
     dependencies:
-      '@lowland/bytes':
+      '@wasys-dev/bytes':
         specifier: workspace:*
         version: link:../../bytes
-      '@lowland/kernel':
+      '@wasys-dev/kernel':
         specifier: workspace:*
         version: link:../../kernel
     devDependencies:
@@ -93,13 +97,13 @@ importers:
 
   packages/runner:
     dependencies:
-      '@lowland/bytes':
+      '@wasys-dev/bytes':
         specifier: workspace:*
         version: link:../bytes
-      '@lowland/guest':
+      '@wasys-dev/guest':
         specifier: workspace:*
         version: link:../linux-guest
-      '@lowland/kernel':
+      '@wasys-dev/kernel':
         specifier: workspace:*
         version: link:../kernel
     devDependencies:

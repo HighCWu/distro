@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import { blockDevice } from "@lowland/kernel";
+import { blockDevice } from "@wasys-dev/kernel";
 import { withPersistentRootMachine } from "./agent-wasm64-persistent-root-suite.ts";
 import { sqliteWrite, sqliteRead, sqliteExpected } from "./agent-wasm64-sqlite-commands.ts";
 import type { RuntimeAssertions } from "./agent-wasm64-suite.ts";

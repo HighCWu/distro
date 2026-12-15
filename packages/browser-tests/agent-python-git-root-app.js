@@ -5,7 +5,7 @@ import {
   withPythonGitRootMachine,
 } from "./agent-python-git-root-suite.js";
 import { runtimeAssertions } from "./agent-assertions.js";
-import { workerDevice } from "@lowland/kernel";
+import { workerDevice } from "@wasys-dev/kernel";
 import { openDiskWorker } from "./opfs-device.js";
 
 async function image(path) {

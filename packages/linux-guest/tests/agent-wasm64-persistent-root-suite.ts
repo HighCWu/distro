@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
-import { blockDevice, bootMachine, consoleDevice, entropyDevice } from "@lowland/kernel";
+import { blockDevice, bootMachine, consoleDevice, entropyDevice } from "@wasys-dev/kernel";
 import { guestAgent, SystemError } from "../src/index.ts";
 import { closed_input, console_line_output } from "./helpers.ts";
 import type { RuntimeAssertions } from "./agent-wasm64-suite.ts";
-import type { VirtioDevice } from "@lowland/kernel";
+import type { VirtioDevice } from "@wasys-dev/kernel";
 
 const path = "/root/persistent-payload";
 const payload = Uint8Array.from({ length: 65553 }, (_, i) => (i * 37 + 11) & 255);

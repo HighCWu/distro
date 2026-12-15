@@ -90,11 +90,11 @@ let
 
     buildPhase = ''
       runHook preBuild
-      mkdir -p node_modules/@lowland/bytes node_modules/@lowland/kernel
+      mkdir -p node_modules/@wasys-dev/bytes node_modules/@wasys-dev/kernel
       cp ${../../packages/linux-guest/src/abi.ts} abi.ts
-      cp -r ${bytes}/. node_modules/@lowland/bytes/
-      cp -r ${kernel}/. node_modules/@lowland/kernel/
-      echo '{"type":"module","dependencies":{"@lowland/bytes":"*","@lowland/kernel":"*"}}' > package.json
+      cp -r ${bytes}/. node_modules/@wasys-dev/bytes/
+      cp -r ${kernel}/. node_modules/@wasys-dev/kernel/
+      echo '{"type":"module","dependencies":{"@wasys-dev/bytes":"*","@wasys-dev/kernel":"*"}}' > package.json
       node gen-abi-check.ts ./abi.ts > abi-check.c
       $CC -Wall -Wextra -Werror -Wno-error=unused-command-line-argument \
         -c abi-check.c -o abi-check.o

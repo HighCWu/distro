@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-import { Bytes, FixedArray, Struct, U16BE, U16LE, U8 } from "@lowland/bytes";
+import { Bytes, FixedArray, Struct, U16BE, U16LE, U8 } from "@wasys-dev/bytes";
 import { assert } from "../util.ts";
 import {
   VirtioController,

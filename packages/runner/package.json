@@ -1,5 +1,5 @@
 {
-  "name": "@lowland/linux-runner",
+  "name": "@wasys-dev/linux-runner",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -8,9 +8,9 @@
     "test": "node --test --test-concurrency=1"
   },
   "dependencies": {
-    "@lowland/bytes": "workspace:*",
-    "@lowland/guest": "workspace:*",
-    "@lowland/kernel": "workspace:*"
+    "@wasys-dev/bytes": "workspace:*",
+    "@wasys-dev/guest": "workspace:*",
+    "@wasys-dev/kernel": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^25.9.5",

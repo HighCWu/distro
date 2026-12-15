@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { blockDevice, bootMachine } from "@lowland/kernel";
+import { blockDevice, bootMachine } from "@wasys-dev/kernel";
 import { guestAgent, SystemError } from "../src/index.ts";
 import { ext4_root_device, root_device, wrong_root_device } from "./assets.ts";
 import { guest_test } from "./fixture.ts";

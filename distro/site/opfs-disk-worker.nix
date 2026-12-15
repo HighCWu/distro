@@ -11,14 +11,14 @@ pkgs.stdenvNoCC.mkDerivation {
   nativeBuildInputs = [ pkgs.esbuild ];
 
   installPhase = ''
-    mkdir -p node_modules/@lowland $out
-    ln -s ${bytes} node_modules/@lowland/bytes
+    mkdir -p node_modules/@wasys-dev $out
+    ln -s ${bytes} node_modules/@wasys-dev/bytes
     esbuild ${../../apps/site}/opfs-disk-worker.js \
       --bundle \
       --format=esm \
       --minify \
-      --alias:@lowland/kernel/virtio/block.js=${kernel}/dist/virtio/block.js \
-      --alias:@lowland/kernel/virtio/remote.js=${kernel}/dist/virtio/remote.js \
+      --alias:@wasys-dev/kernel/virtio/block.js=${kernel}/dist/virtio/block.js \
+      --alias:@wasys-dev/kernel/virtio/remote.js=${kernel}/dist/virtio/remote.js \
       --outfile=$out/opfs-disk-worker.js
   '';
 }

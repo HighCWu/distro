@@ -59,7 +59,7 @@ test("missing cross-origin isolation stops before disk access or kernel startup"
 
 async function waitForGuest(page) {
   const terminal = page.locator(".xterm-rows");
-  await expect(terminal).toContainText("root@lowland", { timeout: 30_000 });
+  await expect(terminal).toContainText("root@wasys-dev", { timeout: 30_000 });
   const input = page.locator(".xterm-helper-textarea");
   await input.pressSequentially(
     "until grep -q ' /boot virtiofs ' /proc/mounts; do sleep 1; done; printf 'boot-%s\\n' mounted",
@@ -176,7 +176,7 @@ test("falls back to live-only mode when persistent storage is unavailable", asyn
   await page.goto("/?webgl=0");
 
   const terminal = page.locator(".xterm-rows");
-  await expect(terminal).toContainText("root@lowland", { timeout: 30_000 });
+  await expect(terminal).toContainText("root@wasys-dev", { timeout: 30_000 });
   await expect(terminal).not.toContainText("install-lowland");
 
   const input = page.locator(".xterm-helper-textarea");

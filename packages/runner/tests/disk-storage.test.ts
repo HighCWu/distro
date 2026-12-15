@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { installDiskStorage } from "../src/disk-storage.ts";
-import type { BlockDeviceStorage } from "@lowland/kernel";
+import type { BlockDeviceStorage } from "@wasys-dev/kernel";
 
 function fake(overrides = {}) {
   const calls: unknown[] = [];

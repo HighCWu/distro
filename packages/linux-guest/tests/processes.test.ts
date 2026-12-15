@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { bootMachine, vsockDevice } from "@lowland/kernel";
+import { bootMachine, vsockDevice } from "@wasys-dev/kernel";
 import { O } from "../src/abi.ts";
 import { GuestSession } from "../src/conn.ts";
 import { SystemError } from "../src/index.ts";
