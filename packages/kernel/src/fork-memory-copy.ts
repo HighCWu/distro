@@ -1,23 +1,11 @@
 // SPDX-License-Identifier: MIT
 
 const copyChunkSize = 0x10000;
+const copyChunkWords64 = copyChunkSize >>> 3;
 
-function containsNonzeroByte(bytes: Uint8Array): boolean {
-  const prefix = Math.min((4 - (bytes.byteOffset % 4)) % 4, bytes.byteLength);
-  for (let index = 0; index < prefix; index++) {
-    if (bytes[index] !== 0) return true;
-  }
-  if (prefix === bytes.byteLength) return false;
-  const words = new Uint32Array(
-    bytes.buffer,
-    bytes.byteOffset + prefix,
-    Math.floor((bytes.byteLength - prefix) / 4),
-  );
-  for (let index = 0; index < words.length; index++) {
-    if (words[index] !== 0) return true;
-  }
-  for (let index = prefix + words.byteLength; index < bytes.byteLength; index++) {
-    if (bytes[index] !== 0) return true;
+function containsNonzeroByteSlow(source: Uint8Array, start: number, end: number): boolean {
+  for (let index = start; index < end; index++) {
+    if (source[index] !== 0) return true;
   }
   return false;
 }
@@ -31,10 +19,28 @@ export function copy_fork_memory_to_fresh_target(
   source: Uint8Array,
   destination: Uint8Array,
 ): void {
-  if (source.byteLength !== destination.byteLength)
+  const length = source.byteLength;
+  if (length !== destination.byteLength)
     throw new RangeError("fork memory copy views must have equal lengths");
-  for (let offset = 0; offset < source.byteLength; offset += copyChunkSize) {
-    const bytes = source.subarray(offset, Math.min(offset + copyChunkSize, source.byteLength));
-    if (containsNonzeroByte(bytes)) destination.set(bytes, offset);
+  const u64 =
+    (source.byteOffset & 7) === 0
+      ? new BigUint64Array(source.buffer, source.byteOffset, length >>> 3)
+      : null;
+  for (let offset = 0; offset < length; offset += copyChunkSize) {
+    const end = Math.min(offset + copyChunkSize, length);
+    let nonzero = false;
+    if (u64 !== null && end - offset === copyChunkSize) {
+      let word = offset >>> 3;
+      const wordEnd = word + copyChunkWords64;
+      for (; word + 4 <= wordEnd; word += 4) {
+        if ((u64[word]! | u64[word + 1]! | u64[word + 2]! | u64[word + 3]!) !== 0n) {
+          nonzero = true;
+          break;
+        }
+      }
+    } else {
+      nonzero = containsNonzeroByteSlow(source, offset, end);
+    }
+    if (nonzero) destination.set(source.subarray(offset, end), offset);
   }
 }

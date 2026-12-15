@@ -28,14 +28,14 @@ import {
   type UserContext,
   wasm_table_get,
 } from "./wasm.ts";
-import type { ForwardedInitMessage, InitMessage, WorkerMessage } from "./worker.ts";
+import type { ForwardedInitMessage, InitMessage, PrewarmMessage, WorkerMessage } from "./worker.ts";
 import type { WorkerImportProviderDescriptor } from "./worker-imports.ts";
 import {
   dylink_memory_grants,
   snapshot_dylink_memory_grants,
   type DylinkMemoryGrant,
 } from "./dylink_memory_grants.ts";
-import { create_fork_profile, emit_fork_profile_record } from "./fork-profile.ts";
+import { create_fork_profile, emit_fork_profile_record, fork_profile_test } from "./fork-profile.ts";
 
 export type {
   WorkerImportFunctionSignature,
@@ -254,6 +254,14 @@ export async function bootMachine(options: BootMachineOptions): Promise<Machine>
   const configured = await configure_machine(options.args ?? [], options.plugins ?? []);
   const { devices, plugins } = configured;
   const workers = new Set<WorkerHandle>();
+  const STANDBY_POOL_SIZE = 2;
+  interface StandbyWorker {
+    worker: WorkerHandle;
+    claim(handlers: { on_message(raw: unknown): void; on_error(error: Error): void }): void;
+  }
+  const standby: StandbyWorker[] = [];
+  let fork_pool_active = false;
+  let refill_timer: ReturnType<typeof setTimeout> | undefined;
   const next_copy_fault = create_copy_fault_plan();
   let closed = false;
   let failed = false;
@@ -278,6 +286,14 @@ export async function bootMachine(options: BootMachineOptions): Promise<Machine>
   const finish = () => {
     if (finish_promise) return finish_promise;
     closed = true;
+    if (refill_timer !== undefined) {
+      clearTimeout(refill_timer);
+      refill_timer = undefined;
+    }
+    for (const entry of standby) {
+      workers.add(entry.worker);
+    }
+    standby.length = 0;
     finish_promise = (async () => {
       const device_closes = devices.map((device) => close_virtio_device(device));
       for (const result of await Promise.allSettled(device_closes)) {
@@ -390,6 +406,57 @@ export async function bootMachine(options: BootMachineOptions): Promise<Machine>
     // call back into, but they only run once exports.boot() starts the kernel.
     let instance: Instance | undefined;
 
+    const spawn_standby = () => {
+      if (closed || fork_profile_test) return;
+      let on_message = (raw: unknown) => {
+        const message = raw as WorkerMessage;
+        if (message?.type === "worker_extension") {
+          try {
+            options.onWorkerMessage?.(message.provider, message.message);
+          } catch (error) {
+            void fail(error);
+          }
+        }
+      };
+      let on_error = (_error: Error) => {
+        const idx = standby.indexOf(entry);
+        if (idx >= 0) standby.splice(idx, 1);
+        void entry.worker.terminate().catch(() => {});
+      };
+      const worker = platform.spawn_worker("standby", {
+        on_message: (raw) => on_message(raw),
+        on_error: (error) => on_error(error),
+      });
+      const entry: StandbyWorker = {
+        worker,
+        claim(handlers) {
+          on_message = handlers.on_message;
+          on_error = handlers.on_error;
+        },
+      };
+      standby.push(entry);
+      try {
+        worker.post({
+          type: "prewarm",
+          ...(options.workerImportProviders?.length
+            ? { worker_import_providers: options.workerImportProviders }
+            : {}),
+        } satisfies PrewarmMessage);
+      } catch {
+        const idx = standby.indexOf(entry);
+        if (idx >= 0) standby.splice(idx, 1);
+        void worker.terminate().catch(() => {});
+      }
+    };
+
+    const schedule_refill = (target: number) => {
+      if (closed || fork_profile_test || standby.length >= target || refill_timer !== undefined) return;
+      refill_timer = setTimeout(() => {
+        refill_timer = undefined;
+        while (!closed && standby.length < target) spawn_standby();
+      }, 0);
+    };
+
     const start_worker = (name: string, init: InitMessage | ForwardedInitMessage) => {
       if (closed || user_copy_failed(init.user_copy_status)) {
         reject_user_copy(init.user_copy_status);
@@ -397,9 +464,7 @@ export async function bootMachine(options: BootMachineOptions): Promise<Machine>
         return;
       }
       const spawn_profile = create_fork_profile(init.fork_profile, emit_fork_profile_record);
-      const worker = platform.spawn_worker(name, {
-        profileStartup: Boolean(spawn_profile),
-        on_message(raw) {
+      const on_message = (raw: unknown) => {
           const message = raw as WorkerMessage;
           switch (message.type) {
             case "remote_memory":
@@ -481,15 +546,26 @@ export async function bootMachine(options: BootMachineOptions): Promise<Machine>
             default:
               unreachable(message);
           }
-        },
-        on_error(error) {
-          if (reject_user_copy(init.user_copy_status)) {
-            void discard_worker(workers, worker).catch(() => {});
-            return;
-          }
-          void fail(error);
-        },
-      });
+      };
+      const on_error = (error: Error) => {
+        if (reject_user_copy(init.user_copy_status)) {
+          void discard_worker(workers, worker).catch(() => {});
+          return;
+        }
+        void fail(error);
+      };
+      let worker: WorkerHandle;
+      if (!spawn_profile && standby.length > 0) {
+        const entry = standby.shift()!;
+        entry.claim({ on_message, on_error });
+        worker = entry.worker;
+      } else {
+        worker = platform.spawn_worker(name, {
+          profileStartup: Boolean(spawn_profile),
+          on_message,
+          on_error,
+        });
+      }
       spawn_profile?.workerConstructed();
       try {
         const copy_fault =
@@ -508,6 +584,12 @@ export async function bootMachine(options: BootMachineOptions): Promise<Machine>
             : init,
           init.type === "forwarded_init" ? [init.port] : undefined,
         );
+        if (init.user_copy_status !== null) {
+          fork_pool_active = true;
+        }
+        if (fork_pool_active && !spawn_profile) {
+          schedule_refill(STANDBY_POOL_SIZE);
+        }
       } catch (error) {
         if (init.type === "forwarded_init") init.port.close();
         throw error;
@@ -650,6 +732,9 @@ export async function bootMachine(options: BootMachineOptions): Promise<Machine>
 
     instance = (await WebAssembly.instantiate(vmlinux, imports)) as Instance;
     instance.exports.boot();
+    if (!fork_profile_test) {
+      spawn_standby();
+    }
 
     const machine: Machine = {
       memory: wasm_memory,

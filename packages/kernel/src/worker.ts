@@ -192,6 +192,10 @@ export interface InitMessage {
   dylink_memory_grants?: readonly DylinkMemoryGrant[];
   worker_import_providers?: readonly WorkerImportProviderDescriptor[];
 }
+export interface PrewarmMessage {
+  type: "prewarm";
+  worker_import_providers?: readonly WorkerImportProviderDescriptor[];
+}
 export interface ForwardedInitMessage {
   type: "forwarded_init";
   port: MessagePort;
@@ -2515,7 +2519,16 @@ function start(
   }
 }
 
-function start_with_shared_ack(init: InitMessage): void {
+  let prewarmed_providers: {
+    key: string;
+    promise: Promise<LoadedWorkerImportProvider[]>;
+  } | null = null;
+
+  function provider_cache_key(descriptors: readonly WorkerImportProviderDescriptor[]): string {
+    return JSON.stringify(descriptors);
+  }
+
+  function start_with_shared_ack(init: InitMessage): void {
   if (init.dynamic_thread_worker && init.user?.dynamic?.active_workers) {
     active_dynamic_worker_state = init.user.dynamic.active_workers;
   }
@@ -2563,8 +2576,17 @@ function start_with_shared_ack(init: InitMessage): void {
     startLoaded([], false);
     return;
   }
-  void loadWorkerImportProviders(init.worker_import_providers, (provider, message, transfer) =>
-    postMessage({ type: "worker_extension", provider, message }, transfer),
+  const cached =
+    prewarmed_providers &&
+    prewarmed_providers.key === provider_cache_key(init.worker_import_providers)
+      ? prewarmed_providers.promise
+      : null;
+  prewarmed_providers = null;
+  void (
+    cached ??
+    loadWorkerImportProviders(init.worker_import_providers, (provider, message, transfer) =>
+      postMessage({ type: "worker_extension", provider, message }, transfer),
+    )
   )
     .then((providers) => startLoaded(providers, true))
     .catch((error) => handleStartError(error, true));
@@ -2572,7 +2594,22 @@ function start_with_shared_ack(init: InitMessage): void {
 
 listen_endpoint(endpoint, {
   message(raw) {
-    const message = raw as InitMessage | ForwardedInitMessage;
+    const message = raw as InitMessage | ForwardedInitMessage | PrewarmMessage;
+    if (message.type === "prewarm") {
+      if (message.worker_import_providers?.length && !prewarmed_providers) {
+        const promise = loadWorkerImportProviders(
+          message.worker_import_providers,
+          (provider, payload, transfer) =>
+            postMessage({ type: "worker_extension", provider, message: payload }, transfer),
+        );
+        void promise.catch(() => {});
+        prewarmed_providers = {
+          key: provider_cache_key(message.worker_import_providers),
+          promise,
+        };
+      }
+      return;
+    }
 
     // Initial workers receive InitMessage directly from the page. Workers
     // spawned by another worker receive their InitMessage over this port, which
