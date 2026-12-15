@@ -13,6 +13,7 @@
     "dist",
     "vmlinux.wasm",
     "linux-build",
+    "THIRD_PARTY_NOTICES.md",
     "src/virtio/ninep/LICENSE.MIT"
   ],
   "type": "module",

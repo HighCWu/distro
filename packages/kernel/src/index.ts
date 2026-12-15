@@ -90,6 +90,24 @@ export {
   fileSystemDevice,
 } from "./virtio/fs.ts";
 export {
+  type SoundDevice,
+  type SoundDeviceOptions,
+  soundDevice,
+  VIRTIO_ID_SOUND,
+  VirtioSndRequest,
+  VirtioSndStatus,
+} from "./virtio/sound.ts";
+export {
+  createSoundRing,
+  SOUND_FORMAT_S16_LE,
+  SOUND_FORMAT_U8,
+  type SoundEvent,
+  type SoundFormat,
+  type SoundRingRecord,
+  SoundRingReader,
+  SoundRingWriter,
+} from "./virtio/sound-ring.ts";
+export {
   type EthernetDevice,
   ethernetDevice,
   type EthernetDeviceOptions,
