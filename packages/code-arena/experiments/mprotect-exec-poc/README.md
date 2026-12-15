@@ -25,6 +25,18 @@ This exploratory PoC demonstrates a POSIX-shaped "data block -> code block" prim
 | `call_indirect` vs JS `invoke()` speedup | **6.05x** | Direct table-slot dispatch eliminates JS hop |
 | 1,000-gen `RW -> RX -> RW` churn (cached) | **10.78 ms** total | `activeRegions=1`, `releases=1000` (zero slot leak) |
 
+## Real Linux-on-Wasm64 VM Integration (`worker-provider.mjs`)
+
+Wired cleanly via `@wasys-dev/kernel`'s opt-in `workerImportProviders` (`onSyscall` hook on `WorkerImportInstance`, zero overhead when unused):
+
+- Guest compiles with `-Wl,--export-table -Wl,--growable-table` and passes `--worker` provider `worker-provider.mjs`.
+- `SYS_mprotect (226)` -> `posix-exec-arena.mprotect()` (grows `table64` past guest slots via `baseSlot`, compiles `WFRG`/`.wasm` against shared `memory`, binds table slot).
+- `wasm_exec_entry(fn_type, buf)` -> returns `BigInt(slot)`, executed in guest C via native `call_indirect`.
+- **Live VM E2E Result** (`demo_vm.c` running as `/init` inside `bootMachine`):
+  - `gen1(10)=37`, `gen2(10)=51` (RW -> RX -> RW patch -> RX -> munmap)
+  - First cold `mprotect(PROT_READ|PROT_EXEC)` + `wasm_exec_entry`: **490.00 us** (end-to-end syscall + fragment pack + V8 compile + table bind)
+  - Real-VM `call_indirect` over 1M iterations: **3.97 ns/call** (`::vm-test::pass`)
+
 ## Stage 4.2 Evaluation: `dylink` `memfd` / `dlopen` -> `code-arena` Fast Path
 
 ### Architectural Comparison

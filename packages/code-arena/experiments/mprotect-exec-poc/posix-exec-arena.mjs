@@ -13,6 +13,7 @@ const ENOMEM = -12;
 export function createPosixExecArena({
   memory,
   table,
+  baseSlot = 0,
   maxSlots = 1024,
   codeCache = null,
   allowWxe = false,
@@ -24,12 +25,16 @@ export function createPosixExecArena({
   if (!(table instanceof WebAssembly.Table)) {
     throw new TypeError("table must be a WebAssembly.Table");
   }
-  if (table.length < maxSlots + 1) {
-    throw new RangeError(`table length ${table.length} must be >= maxSlots + 1 (${maxSlots + 1})`);
+  const tableIs64 = typeof table.length === "bigint";
+  const tableIndex = (slot) => (tableIs64 ? BigInt(slot) : slot);
+  if (Number(table.length) < baseSlot + maxSlots + 1) {
+    throw new RangeError(
+      `table length ${table.length} must be >= baseSlot + maxSlots + 1 (${baseSlot + maxSlots + 1})`,
+    );
   }
 
   const freeSlots = [];
-  for (let s = maxSlots; s >= 1; s--) {
+  for (let s = baseSlot + maxSlots; s >= baseSlot + 1; s--) {
     freeSlots.push(s);
   }
 
@@ -45,7 +50,7 @@ export function createPosixExecArena({
   }
 
   function releaseRegion(region) {
-    table.set(region.slot, null);
+    table.set(tableIndex(region.slot), null);
     freeSlots.push(region.slot);
     regions.delete(region.start);
     totalReleases++;
@@ -116,7 +121,7 @@ export function createPosixExecArena({
         freeSlots.push(slot);
         return EINVAL;
       }
-      table.set(slot, entry);
+      table.set(tableIndex(slot), entry);
       regions.set(start, { start, end, slot, generation: ++generation });
       return 0;
     } catch {

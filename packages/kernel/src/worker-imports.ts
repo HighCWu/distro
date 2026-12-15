@@ -32,6 +32,15 @@ export interface WorkerImportInstance {
   imports?: WebAssembly.Imports;
   /** Host functions made available to later dynamic libraries. */
   hostFunctions?: ReadonlyMap<string, ReadonlyMap<string, CallableFunction>>;
+  /** Optional post-syscall hook for opted-in Worker import providers.
+   * Returning a bigint overrides the syscall return value. */
+  onSyscall?(
+    nr: number,
+    arg0: bigint,
+    arg1: bigint,
+    arg2: bigint,
+    result: bigint,
+  ): bigint | void;
   /** Retire resources bound to this userspace module instance. */
   retire?(): void;
 }

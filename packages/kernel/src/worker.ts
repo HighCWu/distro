@@ -642,6 +642,9 @@ function user_imports({
         }
       };
     }
+    const workerImportSyscallHooks = workerImportAdapters.flatMap((adapter) =>
+      typeof adapter.onSyscall === "function" ? [adapter.onSyscall.bind(adapter)] : [],
+    );
     let maintenanceReady = false;
     let dynamic: ProcessDylink | undefined;
     let dynamicOperationDepth = 0;
@@ -1230,65 +1233,89 @@ function user_imports({
         }
         return ordinary_syscall(nr, invoke);
       };
-      if (kernel_address !== "i64") return slow;
-      if (!uses_fork_continuation(context.module)) {
-        const directFrame = direct_kernel_frame64(kernel_instance.exports);
-        if (directFrame) {
-          const directV2 = kernel_instance.exports.syscall_direct_v2;
-          const setRefresh = kernel_instance.exports.direct_syscall_set_refresh_gettid_v1;
-          if (
-            typeof directV2 === "function" &&
-            should_use_direct_syscall_v2(layout, imports_syscall_v2, true)
-          ) {
-            current_direct_slow = slow;
-            if (typeof setRefresh === "function") setRefresh(poll_thread !== undefined ? 1 : 0);
-            return directV2;
+      const rawSyscall = (() => {
+        if (kernel_address !== "i64") return slow;
+        if (!uses_fork_continuation(context.module)) {
+          const directFrame = direct_kernel_frame64(kernel_instance.exports);
+          if (directFrame) {
+            const directV2 = kernel_instance.exports.syscall_direct_v2;
+            const setRefresh = kernel_instance.exports.direct_syscall_set_refresh_gettid_v1;
+            if (
+              typeof directV2 === "function" &&
+              should_use_direct_syscall_v2(layout, imports_syscall_v2, true)
+            ) {
+              current_direct_slow = slow;
+              if (typeof setRefresh === "function") setRefresh(poll_thread !== undefined ? 1 : 0);
+              return directV2;
+            }
+            const kernelFast0 =
+              typeof kernel_instance.exports.syscall_fast0_v1 === "function"
+                ? (kernel_instance.exports.syscall_fast0_v1 as (nr: bigint) => bigint)
+                : undefined;
+            const kernelTryLeaf0 =
+              typeof kernel_instance.exports.syscall_try_leaf0_v1 === "function"
+                ? (kernel_instance.exports.syscall_try_leaf0_v1 as (nr: bigint) => bigint)
+                : undefined;
+            const kernelFast3 =
+              typeof kernel_instance.exports.syscall_fast3_v1 === "function"
+                ? (kernel_instance.exports.syscall_fast3_v1 as (
+                    nr: bigint,
+                    arg0: bigint,
+                    arg1: bigint,
+                    arg2: bigint,
+                  ) => bigint)
+                : undefined;
+            const vdsoClockMonoNs =
+              typeof kernel_instance.exports.vdso_clock_mono_ns_v1 === "function"
+                ? (kernel_instance.exports.vdso_clock_mono_ns_v1 as () => bigint)
+                : undefined;
+            const direct = bind_direct_syscall64({
+              kernel: kernel_instance.exports.syscall,
+              kernelFast0,
+              kernelTryLeaf0,
+              kernelFast3,
+              vdsoClockMonoNs,
+              userMemory: context.memory,
+              slow,
+              ...directFrame,
+              joined: worker_checkpoint.joinedGlobal,
+              refreshGettid: poll_thread !== undefined,
+            });
+            if (direct) return direct;
           }
-          const kernelFast0 =
-            typeof kernel_instance.exports.syscall_fast0_v1 === "function"
-              ? (kernel_instance.exports.syscall_fast0_v1 as (nr: bigint) => bigint)
-              : undefined;
-          const kernelTryLeaf0 =
-            typeof kernel_instance.exports.syscall_try_leaf0_v1 === "function"
-              ? (kernel_instance.exports.syscall_try_leaf0_v1 as (nr: bigint) => bigint)
-              : undefined;
-          const kernelFast3 =
-            typeof kernel_instance.exports.syscall_fast3_v1 === "function"
-              ? (kernel_instance.exports.syscall_fast3_v1 as (
-                  nr: bigint,
-                  arg0: bigint,
-                  arg1: bigint,
-                  arg2: bigint,
-                ) => bigint)
-              : undefined;
-          const vdsoClockMonoNs =
-            typeof kernel_instance.exports.vdso_clock_mono_ns_v1 === "function"
-              ? (kernel_instance.exports.vdso_clock_mono_ns_v1 as () => bigint)
-              : undefined;
-          const direct = bind_direct_syscall64({
-            kernel: kernel_instance.exports.syscall,
-            kernelFast0,
-            kernelTryLeaf0,
-            kernelFast3,
-            vdsoClockMonoNs,
-            userMemory: context.memory,
-            slow,
-            ...directFrame,
-            joined: worker_checkpoint.joinedGlobal,
-            refreshGettid: poll_thread !== undefined,
-          });
-          if (direct) return direct;
         }
+        return bind_syscall64(
+          kernel_instance.exports.syscall,
+          slow,
+          (nr, invoke) => {
+            if (worker_checkpoint.membership) service_worker_checkpoint_at_boundary();
+            ordinary_syscall(nr, invoke);
+          },
+          (invoke) => bind_kernel_syscall64(kernel_instance.exports, invoke),
+        );
+      })();
+      if (workerImportSyscallHooks.length === 0 || layout !== "callback-v1") {
+        return rawSyscall;
       }
-      return bind_syscall64(
-        kernel_instance.exports.syscall,
-        slow,
-        (nr, invoke) => {
-          if (worker_checkpoint.membership) service_worker_checkpoint_at_boundary();
-          ordinary_syscall(nr, invoke);
-        },
-        (invoke) => bind_kernel_syscall64(kernel_instance.exports, invoke),
-      );
+      return (...callArgs: Parameters<typeof rawSyscall>) => {
+        const [nr, a0, a1, a2] = callArgs;
+        let res = rawSyscall(...callArgs);
+        const n = Number(nr);
+        if (n === 226 || n === 215) {
+          let r = typeof res === "bigint" ? res : BigInt(res);
+          const ba0 = typeof a0 === "bigint" ? a0 : BigInt(a0);
+          const ba1 = typeof a1 === "bigint" ? a1 : BigInt(a1);
+          const ba2 = typeof a2 === "bigint" ? a2 : BigInt(a2);
+          for (const hook of workerImportSyscallHooks) {
+            const override = hook(n, ba0, ba1, ba2, r);
+            if (typeof override === "bigint") {
+              r = override;
+              res = r;
+            }
+          }
+        }
+        return res;
+      };
     };
     const checkpoint = () => {
       if (!created) return -95;
