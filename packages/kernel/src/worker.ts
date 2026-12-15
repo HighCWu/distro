@@ -83,7 +83,12 @@ import {
 } from "./user-copy.ts";
 import { assert } from "./util.ts";
 import { create_user_access } from "./user-access.ts";
-import { bind_direct_syscall64, bind_syscall64 } from "./syscall-entry.ts";
+import {
+  bind_direct_syscall64,
+  bind_syscall64,
+  module_imports_syscall_v2,
+  should_use_direct_syscall_v2,
+} from "./syscall-entry.ts";
 import { WorkerCheckpoint } from "./worker-checkpoint.ts";
 import {
   read_user_memory,
@@ -1201,6 +1206,7 @@ function user_imports({
         finish_syscall(original_instance, nr);
         return ret;
       };
+    const imports_syscall_v2 = module_imports_syscall_v2(context.module);
     const syscall = (layout: CloneSyscallLayout) => {
       const clone = clone_syscall(layout);
       const slow = (
@@ -1230,7 +1236,10 @@ function user_imports({
         if (directFrame) {
           const directV2 = kernel_instance.exports.syscall_direct_v2;
           const setRefresh = kernel_instance.exports.direct_syscall_set_refresh_gettid_v1;
-          if (layout === "flags-v2" && typeof directV2 === "function") {
+          if (
+            typeof directV2 === "function" &&
+            should_use_direct_syscall_v2(layout, imports_syscall_v2, true)
+          ) {
             current_direct_slow = slow;
             if (typeof setRefresh === "function") setRefresh(poll_thread !== undefined ? 1 : 0);
             return directV2;

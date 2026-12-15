@@ -646,3 +646,18 @@ export function bind_direct_syscall64(options: DirectSyscall64Options): Syscall 
   rethrow = bridge.exports.rethrow as () => never;
   return bridge.exports.call as Syscall;
 }
+
+export function module_imports_syscall_v2(module: WebAssembly.Module): boolean {
+  return WebAssembly.Module.imports(module).some(
+    (entry) => entry.module === "linux" && entry.name === "syscall_v2",
+  );
+}
+
+export function should_use_direct_syscall_v2(
+  layout: "callback-v1" | "flags-v2",
+  importsSyscallV2: boolean,
+  hasDirectV2: boolean,
+): boolean {
+  if (!hasDirectV2) return false;
+  return layout === "flags-v2" ? importsSyscallV2 : !importsSyscallV2;
+}

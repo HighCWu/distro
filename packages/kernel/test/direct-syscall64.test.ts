@@ -8,7 +8,11 @@ import {
   kernel_entry_active,
   recover_unwound_kernel_frame,
 } from "../src/signal-stack.ts";
-import { bind_direct_syscall64 } from "../src/syscall-entry.ts";
+import {
+  bind_direct_syscall64,
+  module_imports_syscall_v2,
+  should_use_direct_syscall_v2,
+} from "../src/syscall-entry.ts";
 import { create_cached_thread_area, user_poll_thread } from "../src/user-poll.ts";
 import { WorkerCheckpoint } from "../src/worker-checkpoint.ts";
 import { allocate_shared_memory, type Instance } from "../src/wasm.ts";
@@ -447,4 +451,40 @@ test("direct wasm64 vDSO clock_gettime writes userMemory directly and falls back
   assert.equal(k.stack.value, originalStack);
   assert.equal(frame.stage.value, 0);
   assert.equal(k.getPhase(), 1);
+});
+
+function buildMinimalSyscallImportModule(importName: string): WebAssembly.Module {
+  const bytes: number[] = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
+  const pushSection = (id: number, body: number[]) => {
+    bytes.push(id, body.length, ...body);
+  };
+  const nameBytes = (s: string) => {
+    const encoded = Array.from(new TextEncoder().encode(s));
+    return [encoded.length, ...encoded];
+  };
+  // Type 0: (i64 x 7) -> i64
+  pushSection(1, [1, 0x60, 7, 0x7e, 0x7e, 0x7e, 0x7e, 0x7e, 0x7e, 0x7e, 1, 0x7e]);
+  // Import 0: ("linux", importName, func 0)
+  pushSection(2, [1, ...nameBytes("linux"), ...nameBytes(importName), 0x00, 0x00]);
+  return new WebAssembly.Module(new Uint8Array(bytes));
+}
+
+test("module_imports_syscall_v2 distinguishes standard linux.syscall from linux.syscall_v2", () => {
+  const stdMod = buildMinimalSyscallImportModule("syscall");
+  const v2Mod = buildMinimalSyscallImportModule("syscall_v2");
+  assert.equal(module_imports_syscall_v2(stdMod), false);
+  assert.equal(module_imports_syscall_v2(v2Mod), true);
+});
+
+test("should_use_direct_syscall_v2 routes standard linux.syscall when syscall_v2 is absent", () => {
+  assert.equal(should_use_direct_syscall_v2("callback-v1", false, false), false);
+  assert.equal(should_use_direct_syscall_v2("flags-v2", false, false), false);
+  assert.equal(should_use_direct_syscall_v2("callback-v1", true, false), false);
+  assert.equal(should_use_direct_syscall_v2("flags-v2", true, false), false);
+
+  assert.equal(should_use_direct_syscall_v2("callback-v1", false, true), true);
+  assert.equal(should_use_direct_syscall_v2("flags-v2", false, true), false);
+
+  assert.equal(should_use_direct_syscall_v2("callback-v1", true, true), false);
+  assert.equal(should_use_direct_syscall_v2("flags-v2", true, true), true);
 });
