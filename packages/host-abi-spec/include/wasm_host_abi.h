@@ -32,6 +32,12 @@ extern int32_t wasys_user_poll_checkpoint(void)
 extern int32_t wasys_user_poll_needed(void)
   __attribute__((import_module("linux_user_poll_v1"), import_name("poll_needed")));
 
+/* Opt-in ABI export for compute-bound loops using linux_user_poll_v1.
+ * Callers must also link with -Wl,--export=__tls_base -Wl,--export=__stack_pointer. */
+#define WASYS_DEFINE_USER_POLL_V1_EXPORTS() \
+  __attribute__((export_name("__wasm_user_poll_abi"), no_sanitize("coverage"))) \
+  int32_t __wasm_user_poll_abi(void) { return WASYS_USER_POLL_ABI_V1; }
+
 extern int32_t wasys_signal_syscall_abi(void)
   __attribute__((import_module("linux_signal_syscall_v1"), import_name("abi")));
 extern int32_t wasys_signal_syscall_frame(uintptr_t info)
@@ -91,6 +97,7 @@ extern uint64_t lowland_code_arena_invoke(
 
 static inline int32_t wasys_user_poll_checkpoint(void) { return -WASYS_ABI_EOPNOTSUPP; }
 static inline int32_t wasys_user_poll_needed(void) { return 0; }
+#define WASYS_DEFINE_USER_POLL_V1_EXPORTS() /* no-op on non-wasm */
 static inline int32_t wasys_signal_syscall_abi(void) { return 0; }
 static inline int32_t wasys_signal_syscall_frame(uintptr_t info) {
   (void)info;

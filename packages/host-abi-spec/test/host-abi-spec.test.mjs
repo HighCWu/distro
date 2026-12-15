@@ -55,6 +55,7 @@ test("wasm_host_abi.h matches import namespaces and compiles with non-wasm fallb
   assert.match(header, /#define WASYS_SIGNAL_SYSCALL_ABI_V1 1/);
   assert.match(header, /#define WASYS_VFS_SEQ_ABI_V1 1/);
   assert.match(header, /#define WASYS_CODE_ARENA_ABI_V1 1/);
+  assert.match(header, /WASYS_DEFINE_USER_POLL_V1_EXPORTS/);
 
   const tempDir = mkdtempSync(join(tmpdir(), "host-abi-c-test-"));
   try {
