@@ -20,6 +20,8 @@
 #define WASYS_AUDIO_ABI 1
 #define WASYS_GPU_ABI 1
 #define WASYS_WAYLAND_ABI 1
+#define WASYS_HOST_ABI_EXEC_MEM_NS "wasm_exec_mem"
+#define WASYS_EXEC_MEM_ABI_V1 1u
 
 #ifdef __cplusplus
 extern "C" {
@@ -68,6 +70,9 @@ extern int32_t wasys_code_arena_release(int32_t id, uint32_t generation)
 extern uint64_t wasys_code_arena_invoke(
   int32_t id, uint32_t generation, uint32_t ordinal, uint64_t frame)
   __attribute__((import_module("wasm_code_arena"), import_name("invoke")));
+
+extern int32_t wasys_exec_mem_capabilities(void)
+  __attribute__((import_module("wasm_exec_mem"), import_name("capabilities")));
 
 #endif /* memory64 */
 
@@ -133,6 +138,7 @@ static inline int64_t wasys_vfs_ino_dirty(int64_t ino, int64_t since_seq) {
   (void)since_seq;
   return WASYS_VFS_INO_DIRTY_FULL_REFRESH;
 }
+static inline int32_t wasys_exec_mem_capabilities(void) { return 0; }
 
 
 static inline int32_t wasys_display_surface_create(uint32_t width, uint32_t height, uint32_t format,

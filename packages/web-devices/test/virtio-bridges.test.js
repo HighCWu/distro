@@ -24,6 +24,7 @@ import {
   createFbdevPresenterBridge,
   createGpuDisplayPresenter,
   createSoftwareRasterBackend,
+  createStandardDeviceSuite,
   createTraceBackend,
   createVirtioGpu3dBackend,
   createVirtioGpuPresenterBridge,
@@ -794,4 +795,51 @@ test("createVirtioGpu3dBackend executes full packed-virtqueue 3D lifecycle with 
 
   await close_virtio_device(dev);
   backend3d.destroy();
+});
+
+test("createStandardDeviceSuite assembles kernel plugins and routes audio, display, and input", () => {
+  const canvas = makeMock2dCanvas();
+  const presenter = createGpuDisplayPresenter({ canvas, preferWebGL2: false });
+  const player = createWebAudioPlayer();
+  const trace = createTraceBackend();
+
+  const suite = createStandardDeviceSuite({
+    presenter,
+    player,
+    gpuBackend3d: trace,
+    width: 640,
+    height: 480,
+    soundUseCallbacks: false,
+  });
+
+  const kit = suite.createKernelPlugins({
+    framebufferPlugin,
+    gpuDevice,
+    inputDevice,
+    soundDevice,
+    SoundRingReader,
+  });
+  assert.equal(kit.plugins.length, 5);
+  assert.ok(kit.fb && kit.gpu && kit.keyboard && kit.pointer && kit.sound);
+
+  // Input routes through proxy sinks into the attached kernel inputDevice instances
+  assert.equal(suite.input.sendKey("KeyA", 1), true);
+  assert.equal(suite.input.sendPointerMove(100, 50), true);
+
+  // Sound drains via SoundRingReader in cross-Worker polling mode
+  kit.sound.writer.writeEvent("start");
+  kit.sound.writer.writePcm(
+    { rate: 48000, channels: 2, format: SOUND_FORMAT_S16_LE, frameBytes: 4 },
+    new Uint8Array(8),
+  );
+  assert.equal(suite.drainAudio(), 2);
+  assert.equal(player.getStats().pcmFramesReceived, 2);
+
+  suite.resize(800, 600);
+  assert.equal(suite.getStats().input.width, 800);
+
+  suite.destroy();
+  assert.equal(suite.getStats().destroyed, true);
+  player.close();
+  presenter.destroy();
 });

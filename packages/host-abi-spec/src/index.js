@@ -32,6 +32,7 @@ export const HOST_ABI_VERSIONS = Object.freeze({
   audio: 1,
   gpu: 1,
   wayland: 1,
+  execMem: 1,
 });
 
 export const HOST_ABI_FALLBACKS = Object.freeze({

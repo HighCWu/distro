@@ -66,6 +66,7 @@ export declare const HOST_ABI_VERSIONS: {
   readonly audio: 1;
   readonly gpu: 1;
   readonly wayland: 1;
+  readonly execMem: 1;
 };
 
 export declare const HOST_ABI_FALLBACKS: {

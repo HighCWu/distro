@@ -36,7 +36,7 @@ test("All @wasys-dev/web-devices .d.ts files match .js exports", async () => {
       checked += 1;
     }
   }
-  assert.equal(checked, 20);
+  assert.equal(checked, 21);
 });
 
 test("Display, Audio, and GPU bridges expose clean unversioned namespaces without legacy aliases", () => {

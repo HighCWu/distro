@@ -40,6 +40,7 @@ test("HOST_ABI_NAMESPACES, versions, and fallbacks are consistent", () => {
   assert.equal(HOST_ABI_VERSIONS.audio, 1);
   assert.equal(HOST_ABI_VERSIONS.gpu, 1);
   assert.equal(HOST_ABI_VERSIONS.wayland, 1);
+  assert.equal(HOST_ABI_VERSIONS.execMem, 1);
 
   const fallbacks = createHostAbiFallbacks();
   assert.equal(fallbacks.linux_user_poll_v1.checkpoint(), HOST_ABI_FALLBACKS.eopnotsupp);
@@ -58,6 +59,7 @@ test("wasm_host_abi.h matches import namespaces and compiles with non-wasm fallb
     HOST_ABI_NAMESPACES.signalSyscallV1,
     HOST_ABI_NAMESPACES.vfsSeqV1,
     HOST_ABI_NAMESPACES.codeArena,
+    HOST_ABI_NAMESPACES.execMem,
     HOST_ABI_NAMESPACES.display,
     HOST_ABI_NAMESPACES.audio,
     HOST_ABI_NAMESPACES.gpu,
