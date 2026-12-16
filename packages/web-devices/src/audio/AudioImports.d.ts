@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 
-export const FEX_AUDIO_ABI_VERSION: number;
-export const FEX_AUDIO_RING_HEADER_BYTES: number;
+export const WASM_AUDIO_ABI_VERSION: number;
+export const WASM_AUDIO_RING_HEADER_BYTES: number;
 
 export const FexAudioFormat: {
   readonly S16LE: 1;

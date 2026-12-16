@@ -1,8 +1,16 @@
 {
   "name": "@wasys-dev/code-arena",
   "version": "0.1.0",
-  "description": "MIT Host Platform ABI implementation for private and shared WebAssembly JIT code arenas.",
+  "description": "MIT Host Platform ABI implementation for WebAssembly JIT code arenas.",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/wasys-dev/distro.git",
+    "directory": "packages/code-arena"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "files": [
     "src",
     "THIRD_PARTY_NOTICES.md"

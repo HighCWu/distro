@@ -3,6 +3,14 @@
   "version": "0.1.0",
   "description": "MIT browser and Node host device bridges for Linux-Wasm (display, audio, WebGPU/Vulkan command ring, Wayland compositor, and OPFS/HTTP block devices).",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/wasys-dev/distro.git",
+    "directory": "packages/web-devices"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "files": [
     "src",
     "README.md"

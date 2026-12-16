@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 
-export const FEX_DISP_ABI_VERSION: number;
-export const FEX_DISP_EVENT_RING_HEADER_BYTES: number;
-export const FEX_DISP_EVENT_BYTES: number;
-export const FEX_DISP_EVENT_RING_CAPACITY: number;
-export const FEX_DISP_CLIPBOARD_BUFFER_BYTES: number;
+export const WASM_DISP_ABI_VERSION: number;
+export const WASM_DISP_EVENT_RING_HEADER_BYTES: number;
+export const WASM_DISP_EVENT_BYTES: number;
+export const WASM_DISP_EVENT_RING_CAPACITY: number;
+export const WASM_DISP_CLIPBOARD_BUFFER_BYTES: number;
 export function createSharedClipboardBuffer(byteLength?: number): SharedArrayBuffer | ArrayBuffer;
 export function writeClipboardToSharedBuffer(sab: SharedArrayBuffer | ArrayBuffer, text: string): number;
 export function readClipboardFromSharedBuffer(sab: SharedArrayBuffer | ArrayBuffer): string;

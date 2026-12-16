@@ -3,6 +3,14 @@
   "version": "0.1.0",
   "description": "Versioned MIT Host ABI and UAPI boundary specifications for Linux-on-WebAssembly.",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/wasys-dev/distro.git",
+    "directory": "packages/host-abi-spec"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "files": [
     "README.md",
     "index.d.ts",

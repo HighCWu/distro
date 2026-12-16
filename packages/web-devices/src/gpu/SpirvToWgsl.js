@@ -891,7 +891,7 @@ export function translateSpirvToWgsl(bytes, _info) {
       const varName = sanitizeIdent(names.get(v.id), `pc_${v.id}`);
       v.wgslName = varName;
       lines.push(
-        `/* fex_push_const */ @group(${pushGroup}) @binding(0) var<uniform> ${varName}: ${formatType(pointeeTid)};`
+        `/* wasm_push_const */ @group(${pushGroup}) @binding(0) var<uniform> ${varName}: ${formatType(pointeeTid)};`
       );
     } else if (v.storageClass === STORAGE_CLASS.INPUT || v.storageClass === STORAGE_CLASS.OUTPUT) {
       const isInput = v.storageClass === STORAGE_CLASS.INPUT;
@@ -1775,12 +1775,12 @@ const parsedBindingsCache = new Map();
 let parsedBindingsMruKey = "";
 let parsedBindingsMruVal = EMPTY_WGSL_BINDINGS;
 const WGSL_RESOURCE_BINDING_RE =
-  /(?:(\/\*\s*fex_push_const\s*\*\/)\s*)?(?:@group\s*\(\s*(\d+)\s*\)\s*@binding\s*\(\s*(\d+)\s*\)|@binding\s*\(\s*(\d+)\s*\)\s*@group\s*\(\s*(\d+)\s*\))\s*var(?:\s*<\s*([^>]+?)\s*>)?\s+([A-Za-z_]\w*)\s*:\s*([^;=]+)\s*;/g;
+  /(?:(\/\*\s*wasm_push_const\s*\*\/)\s*)?(?:@group\s*\(\s*(\d+)\s*\)\s*@binding\s*\(\s*(\d+)\s*\)|@binding\s*\(\s*(\d+)\s*\)\s*@group\s*\(\s*(\d+)\s*\))\s*var(?:\s*<\s*([^>]+?)\s*>)?\s+([A-Za-z_]\w*)\s*:\s*([^;=]+)\s*;/g;
 
 /**
  * Parses WGSL resource declarations in either `@group(G) @binding(B)` or
  * `@binding(B) @group(G)` order, including multi-line declarations and
- * `var<storage, read_write>` / `fex_push_const` tagged declarations.
+ * `var<storage, read_write>` / `wasm_push_const` tagged declarations.
  */
 export function parseWgslResourceBindings(wgsl) {
   if (typeof wgsl !== "string" || wgsl.length === 0) return EMPTY_WGSL_BINDINGS;

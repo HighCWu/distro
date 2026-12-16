@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT
 
-export const FEX_DISP_ABI_VERSION = 1;
-export const FEX_DISP_EVENT_RING_HEADER_BYTES = 16;
-export const FEX_DISP_EVENT_BYTES = 32;
-export const FEX_DISP_EVENT_RING_CAPACITY = 64;
-export const FEX_DISP_CLIPBOARD_BUFFER_BYTES = 65536;
+export const WASM_DISP_ABI_VERSION = 1;
+export const WASM_DISP_EVENT_RING_HEADER_BYTES = 16;
+export const WASM_DISP_EVENT_BYTES = 32;
+export const WASM_DISP_EVENT_RING_CAPACITY = 64;
+export const WASM_DISP_CLIPBOARD_BUFFER_BYTES = 65536;
 
-export function createSharedClipboardBuffer(byteLength = FEX_DISP_CLIPBOARD_BUFFER_BYTES) {
+export function createSharedClipboardBuffer(byteLength = WASM_DISP_CLIPBOARD_BUFFER_BYTES) {
   const bytes = Math.max(16, byteLength | 0);
   if (typeof SharedArrayBuffer !== "undefined") {
     return new SharedArrayBuffer(bytes);
@@ -139,11 +139,11 @@ function refreshSharedMemory(memory, endBytes) {
  * browser main thread can push DOM input events without waiting on Worker
  * event-loop yields.
  */
-export function createSharedInputRing(capacity = FEX_DISP_EVENT_RING_CAPACITY) {
+export function createSharedInputRing(capacity = WASM_DISP_EVENT_RING_CAPACITY) {
   if (!Number.isInteger(capacity) || capacity <= 0 || capacity > 4096) {
     throw new RangeError("invalid shared input ring capacity");
   }
-  const byteLength = FEX_DISP_EVENT_RING_HEADER_BYTES + capacity * FEX_DISP_EVENT_BYTES;
+  const byteLength = WASM_DISP_EVENT_RING_HEADER_BYTES + capacity * WASM_DISP_EVENT_BYTES;
   const BufferCtor = typeof SharedArrayBuffer !== "undefined" ? SharedArrayBuffer : ArrayBuffer;
   const sab = new BufferCtor(byteLength);
   const words = new Int32Array(sab);
@@ -163,7 +163,7 @@ let nextSharedRingTag = 1;
  */
 export function registerSharedInputRing(ringSet, ring, tagMap = null) {
   if (!ringSet || !ring || ringSet.has(ring)) return false;
-  if (HAS_SAB && ring instanceof SharedArrayBuffer && ring.byteLength >= FEX_DISP_EVENT_RING_HEADER_BYTES) {
+  if (HAS_SAB && ring instanceof SharedArrayBuffer && ring.byteLength >= WASM_DISP_EVENT_RING_HEADER_BYTES) {
     const rw = new Int32Array(ring);
     for (const existing of ringSet) {
       if (!(existing instanceof SharedArrayBuffer) || existing.byteLength !== ring.byteLength) {
@@ -192,10 +192,10 @@ export function registerSharedInputRing(ringSet, ring, tagMap = null) {
  * Returns true if enqueued, false if full.
  */
 export function pushEventToSharedRing(sab, event) {
-  if (!sab || sab.byteLength < FEX_DISP_EVENT_RING_HEADER_BYTES || !event || typeof event !== "object") return false;
+  if (!sab || sab.byteLength < WASM_DISP_EVENT_RING_HEADER_BYTES || !event || typeof event !== "object") return false;
   const { words, isSab: useAtomics } = getSharedRingViews(sab);
   const capacity = words[2] >>> 0;
-  if (capacity === 0 || FEX_DISP_EVENT_RING_HEADER_BYTES + capacity * FEX_DISP_EVENT_BYTES > sab.byteLength) {
+  if (capacity === 0 || WASM_DISP_EVENT_RING_HEADER_BYTES + capacity * WASM_DISP_EVENT_BYTES > sab.byteLength) {
     return false;
   }
   const head = (useAtomics ? Atomics.load(words, 0) : words[0]) >>> 0;
@@ -219,7 +219,7 @@ export function pushEventToSharedRing(sab, event) {
 }
 
 function popEventsFromSharedRing(sab, maxEvents, outList, cachedWords = null, cachedIsSab = null) {
-  if (!sab || sab.byteLength < FEX_DISP_EVENT_RING_HEADER_BYTES) return 0;
+  if (!sab || sab.byteLength < WASM_DISP_EVENT_RING_HEADER_BYTES) return 0;
   let words = cachedWords;
   let useAtomics = cachedIsSab;
   if (!words || useAtomics === null) {
@@ -228,7 +228,7 @@ function popEventsFromSharedRing(sab, maxEvents, outList, cachedWords = null, ca
     if (useAtomics === null) useAtomics = cached.isSab;
   }
   const capacity = words[2] >>> 0;
-  if (capacity === 0 || FEX_DISP_EVENT_RING_HEADER_BYTES + capacity * FEX_DISP_EVENT_BYTES > sab.byteLength) {
+  if (capacity === 0 || WASM_DISP_EVENT_RING_HEADER_BYTES + capacity * WASM_DISP_EVENT_BYTES > sab.byteLength) {
     return 0;
   }
   let head = (useAtomics ? Atomics.load(words, 0) : words[0]) >>> 0;
@@ -261,7 +261,7 @@ function popEventsFromSharedRing(sab, maxEvents, outList, cachedWords = null, ca
 function drainSharedInputRingDirect(words, useAtomics, maxDrain, fullI32) {
   if (!words || !fullI32 || maxDrain <= 0) return -1;
   const capacity = words[2] >>> 0;
-  if (capacity === 0 || FEX_DISP_EVENT_RING_HEADER_BYTES + capacity * FEX_DISP_EVENT_BYTES > words.byteLength) {
+  if (capacity === 0 || WASM_DISP_EVENT_RING_HEADER_BYTES + capacity * WASM_DISP_EVENT_BYTES > words.byteLength) {
     return 0;
   }
   let head = (useAtomics ? Atomics.load(words, 0) : words[0]) >>> 0;
@@ -801,7 +801,7 @@ export function createDisplayImports({
     const addr = Number(ringPtr);
     if (!Number.isSafeInteger(addr)) return -EINVAL;
 
-    const minBytes = FEX_DISP_EVENT_RING_HEADER_BYTES;
+    const minBytes = WASM_DISP_EVENT_RING_HEADER_BYTES;
     let buffer = memory.buffer;
     if (
       cachedRingBuffer !== buffer ||
@@ -821,8 +821,8 @@ export function createDisplayImports({
     }
     const view = cachedRingView;
     const rawCapacity = cachedRingI32 ? (cachedRingI32[2] >>> 0) : view.getUint32(8, true);
-    const capacity = rawCapacity || FEX_DISP_EVENT_RING_CAPACITY;
-    const totalRingBytes = FEX_DISP_EVENT_RING_HEADER_BYTES + capacity * FEX_DISP_EVENT_BYTES;
+    const capacity = rawCapacity || WASM_DISP_EVENT_RING_CAPACITY;
+    const totalRingBytes = WASM_DISP_EVENT_RING_HEADER_BYTES + capacity * WASM_DISP_EVENT_BYTES;
     if (cachedRingView.byteLength < totalRingBytes) {
       const fullBuffer = refreshSharedMemory(memory, addr + totalRingBytes);
       if (addr > fullBuffer.byteLength || totalRingBytes > fullBuffer.byteLength - addr) {
@@ -894,7 +894,7 @@ export function createDisplayImports({
         } else {
           for (let i = 0; i < count; i++) {
             const ev = eventQueue[i];
-            const off = FEX_DISP_EVENT_RING_HEADER_BYTES + i * FEX_DISP_EVENT_BYTES;
+            const off = WASM_DISP_EVENT_RING_HEADER_BYTES + i * WASM_DISP_EVENT_BYTES;
             fullView.setUint32(off + 0, (ev.type ?? 0) >>> 0, true);
             fullView.setUint32(off + 4, (ev.timestampMs ?? ev.timestamp_ms ?? 0) >>> 0, true);
             fullView.setInt32(off + 8, (ev.keyOrButton ?? ev.key_or_button ?? 0) | 0, true);

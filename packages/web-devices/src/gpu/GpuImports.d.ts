@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 
-export const FEX_GPU_ABI_VERSION: number;
-export const FEX_GPU_RING_MAGIC: number;
-export const FEX_GPU_RING_HEADER_BYTES: number;
-export const FEX_GPU_CMD_HEADER_BYTES: number;
-export const FEX_GPU_CMD_ALIGN: number;
+export const WASM_GPU_ABI_VERSION: number;
+export const WASM_GPU_RING_MAGIC: number;
+export const WASM_GPU_RING_HEADER_BYTES: number;
+export const WASM_GPU_CMD_HEADER_BYTES: number;
+export const WASM_GPU_CMD_ALIGN: number;
 
 export const FexGpuSubmitFlags: Readonly<{
   NONE: 0;

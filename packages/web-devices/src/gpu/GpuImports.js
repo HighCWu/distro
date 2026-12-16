@@ -7,11 +7,11 @@ import {
   isVulkanOpcode,
 } from "./VulkanWebGPUExecutor.js";
 
-export const FEX_GPU_ABI_VERSION = 1;
-export const FEX_GPU_RING_MAGIC = 0x46475055; // 'FGPU'
-export const FEX_GPU_RING_HEADER_BYTES = 32;
-export const FEX_GPU_CMD_HEADER_BYTES = 8;
-export const FEX_GPU_CMD_ALIGN = 8;
+export const WASM_GPU_ABI_VERSION = 1;
+export const WASM_GPU_RING_MAGIC = 0x46475055; // 'FGPU'
+export const WASM_GPU_RING_HEADER_BYTES = 32;
+export const WASM_GPU_CMD_HEADER_BYTES = 8;
+export const WASM_GPU_CMD_ALIGN = 8;
 
 export const FexGpuSubmitFlags = Object.freeze({
   NONE: 0,
@@ -155,7 +155,7 @@ export function copyStagingRange(
   if (!isShared) {
     return stagingView.subarray(offset, offset + bytes);
   }
-  const aligned = alignUp(bytes, FEX_GPU_CMD_ALIGN);
+  const aligned = alignUp(bytes, WASM_GPU_CMD_ALIGN);
   const needed = slab.cursor + aligned;
   if (needed > slab.buffer.byteLength) {
     let nextCap = slab.buffer.byteLength || 65536;
@@ -621,7 +621,7 @@ function decodeCommand(view, offset, type, flags, sizeBytes, stagingView, slab, 
 function decodeRingRange(ringView, ringU32, dataOffset, start, end, stagingView, slab, outCommands, sliceStagingFn) {
   let cursor = start;
   while (cursor < end) {
-    if (cursor + FEX_GPU_CMD_HEADER_BYTES > end) {
+    if (cursor + WASM_GPU_CMD_HEADER_BYTES > end) {
       throw new RangeError("truncated wasm_gpu packet header");
     }
     const off = dataOffset + cursor;
@@ -639,7 +639,7 @@ function decodeRingRange(ringView, ringU32, dataOffset, start, end, stagingView,
       flags = ringView.getUint16(off + 2, true);
       sizeBytes = ringView.getUint32(off + 4, true);
     }
-    if (sizeBytes < FEX_GPU_CMD_HEADER_BYTES || (sizeBytes & (FEX_GPU_CMD_ALIGN - 1)) !== 0) {
+    if (sizeBytes < WASM_GPU_CMD_HEADER_BYTES || (sizeBytes & (WASM_GPU_CMD_ALIGN - 1)) !== 0) {
       throw new RangeError(`invalid wasm_gpu packet size: ${sizeBytes}`);
     }
     if (cursor + sizeBytes > end) {
@@ -1258,7 +1258,7 @@ const GLSL_ATTR_RE = /^\s*attribute\s+/gm;
 const GLSL_VARYING_RE = /^\s*varying\s+/gm;
 const GLSL_FRAG_COLOR_RE = /\bgl_FragColor\b/;
 const GLSL_FRAG_COLOR_GLOBAL_RE = /\bgl_FragColor\b/g;
-const GLSL_FEX_FRAG_COLOR_DECL_RE = /\bout\s+vec4\s+fex_FragColor\b/;
+const GLSL_WASM_FRAG_COLOR_DECL_RE = /\bout\s+vec4\s+wasm_FragColor\b/;
 const GLSL_LEADING_PRECISION_RE = /^(\s*precision\s+(?:lowp|mediump|highp)\s+float\s*;\s*\n)/;
 
 export function normalizeGlslTo300Es(source, shaderType) {
@@ -1280,13 +1280,13 @@ export function normalizeGlslTo300Es(source, shaderType) {
     out = out.replace(GLSL_ATTR_RE, "in ").replace(GLSL_VARYING_RE, "out ");
   } else {
     out = out.replace(GLSL_VARYING_RE, "in ");
-    if (GLSL_FRAG_COLOR_RE.test(out) && !GLSL_FEX_FRAG_COLOR_DECL_RE.test(out)) {
-      const replaced = out.replace(GLSL_FRAG_COLOR_GLOBAL_RE, "fex_FragColor");
+    if (GLSL_FRAG_COLOR_RE.test(out) && !GLSL_WASM_FRAG_COLOR_DECL_RE.test(out)) {
+      const replaced = out.replace(GLSL_FRAG_COLOR_GLOBAL_RE, "wasm_FragColor");
       const precMatch = replaced.match(GLSL_LEADING_PRECISION_RE);
       if (precMatch) {
-        out = `${precMatch[1]}out vec4 fex_FragColor;\n${replaced.slice(precMatch[0].length)}`;
+        out = `${precMatch[1]}out vec4 wasm_FragColor;\n${replaced.slice(precMatch[0].length)}`;
       } else {
-        out = `out vec4 fex_FragColor;\n${replaced}`;
+        out = `out vec4 wasm_FragColor;\n${replaced}`;
       }
     }
   }
@@ -1867,7 +1867,7 @@ export function createGpuImports({
       typeof stagingPtr !== "bigint" ||
       stagingPtr < 0n ||
       !Number.isSafeInteger(cmdRingBytes) ||
-      cmdRingBytes <= FEX_GPU_RING_HEADER_BYTES ||
+      cmdRingBytes <= WASM_GPU_RING_HEADER_BYTES ||
       cmdRingBytes > 0xffffffff ||
       !Number.isSafeInteger(stagingBytes) ||
       stagingBytes < 0 ||
@@ -1908,9 +1908,9 @@ export function createGpuImports({
     const dataOffset = ringView.getUint32(8, true);
     const dataBytes = ringView.getUint32(12, true);
     if (
-      magic !== FEX_GPU_RING_MAGIC ||
-      version !== FEX_GPU_ABI_VERSION ||
-      dataOffset < FEX_GPU_RING_HEADER_BYTES ||
+      magic !== WASM_GPU_RING_MAGIC ||
+      version !== WASM_GPU_ABI_VERSION ||
+      dataOffset < WASM_GPU_RING_HEADER_BYTES ||
       (dataOffset & 3) !== 0 ||
       dataBytes === 0 ||
       (dataBytes & 3) !== 0 ||

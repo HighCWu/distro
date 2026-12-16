@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 
-export const FEX_AUDIO_ABI_VERSION = 1;
-export const FEX_AUDIO_RING_HEADER_BYTES = 32;
+export const WASM_AUDIO_ABI_VERSION = 1;
+export const WASM_AUDIO_RING_HEADER_BYTES = 32;
 
 export const FexAudioFormat = Object.freeze({
   S16LE: 1,
@@ -128,7 +128,7 @@ export function createAudioImports(options) {
   function buildStreamObject(handle, rate, ch, fmt, cap, ringOffset, buffer, sharedGen) {
     const bps = sampleByteSize(fmt);
     const frameBytes = bps * ch;
-    const totalBytes = FEX_AUDIO_RING_HEADER_BYTES + cap;
+    const totalBytes = WASM_AUDIO_RING_HEADER_BYTES + cap;
     const isPow2Frame = (frameBytes & (frameBytes - 1)) === 0;
     const stream = {
       handle,
@@ -141,7 +141,7 @@ export function createAudioImports(options) {
       isPow2Frame,
       frameShift: isPow2Frame ? (31 - Math.clz32(frameBytes)) : 0,
       ringOffset,
-      dataBase: ringOffset + FEX_AUDIO_RING_HEADER_BYTES,
+      dataBase: ringOffset + WASM_AUDIO_RING_HEADER_BYTES,
       ringEndBytes: ringOffset + totalBytes,
       capacityBytes: cap,
       isPow2Cap: (cap & (cap - 1)) === 0,
@@ -201,7 +201,7 @@ export function createAudioImports(options) {
     ) {
       return undefined;
     }
-    const totalBytes = FEX_AUDIO_RING_HEADER_BYTES + cap;
+    const totalBytes = WASM_AUDIO_RING_HEADER_BYTES + cap;
     const buffer = refreshSharedMemory(memory, ringOffset + totalBytes);
     if (!buffer || ringOffset + totalBytes > buffer.byteLength) {
       return undefined;
@@ -298,7 +298,7 @@ export function createAudioImports(options) {
     const isSab = HAS_SAB && buffer instanceof SharedArrayBuffer;
     stream.hdrI32 = alignedRing && isSab ? new Int32Array(buffer, stream.ringOffset, 8) : null;
     stream.hdrU32 = alignedRing && !isSab ? new Uint32Array(buffer, stream.ringOffset, 8) : null;
-    stream.hdrView = (stream.hdrI32 || stream.hdrU32) ? null : new DataView(buffer, stream.ringOffset, FEX_AUDIO_RING_HEADER_BYTES);
+    stream.hdrView = (stream.hdrI32 || stream.hdrU32) ? null : new DataView(buffer, stream.ringOffset, WASM_AUDIO_RING_HEADER_BYTES);
     stream.dataView = null;
     stream.u8View = null;
     stream.i16View =
@@ -353,7 +353,7 @@ export function createAudioImports(options) {
       return recordOpenFailure(-ENOMEM, `maxStreams (${maxStreams}) reached`);
     }
     const ringOffset = toGuestOffset(ringGuestPtr);
-    const totalBytes = FEX_AUDIO_RING_HEADER_BYTES + cap;
+    const totalBytes = WASM_AUDIO_RING_HEADER_BYTES + cap;
     const buffer = refreshSharedMemory(memory, ringOffset + totalBytes);
     if (!buffer || ringOffset <= 0 || ringOffset + totalBytes > buffer.byteLength) {
       return recordOpenFailure(

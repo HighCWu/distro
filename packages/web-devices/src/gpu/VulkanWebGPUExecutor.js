@@ -7,7 +7,7 @@ import { translateSpirvToWgsl } from "./SpirvToWgsl.js";
 const MAX_BIND_GROUP_CACHE = 4096;
 const MAX_RENDER_PIPELINE_CACHE = 1024;
 const MAX_SHADER_CACHE = 1024;
-const NON_PUSH_GROUP_STRIP_RE = /\/\*\s*fex_push_const\s*\*\/\s*@group\(\s*\d+\s*\)\s*@binding\(\s*0\s*\)/g;
+const NON_PUSH_GROUP_STRIP_RE = /\/\*\s*wasm_push_const\s*\*\/\s*@group\(\s*\d+\s*\)\s*@binding\(\s*0\s*\)/g;
 const AT_GROUP_RE = /@group\s*\(/;
 const MAX_REMAPPED_SHADER_CACHE = 512;
 const MAX_SAMPLER_CACHE = 1024;
@@ -5423,7 +5423,7 @@ struct VsOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
           const hasNonPushComputeGroup =
             typeof cs?.wgsl === "string" &&
             /@group\s*\(/.test(
-              cs.wgsl.replace(/\/\*\s*fex_push_const\s*\*\/\s*@group\(\s*\d+\s*\)\s*@binding\(\s*0\s*\)/g, ""),
+              cs.wgsl.replace(/\/\*\s*wasm_push_const\s*\*\/\s*@group\(\s*\d+\s*\)\s*@binding\(\s*0\s*\)/g, ""),
             );
           state.pipelines.set(cmd.pipelineId, {
             pipelineId: cmd.pipelineId,

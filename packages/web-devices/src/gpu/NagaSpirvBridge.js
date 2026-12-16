@@ -745,7 +745,7 @@ export function sanitizeSpirvForWebGpu(spvBytes) {
 }
 
 const PUSH_CONST_RE = /\bvar\s*<\s*(?:push_constant|immediate)\s*>\s*([A-Za-z0-9_]+)\s*:\s*([^;]+);/g;
-const PUSH_GROUP_TAG_RE = /\/\/\s*fex_push_group=(\d+)/;
+const PUSH_GROUP_TAG_RE = /\/\/\s*wasm_push_group=(\d+)/;
 
 /**
  * Rewrite Naga's `var<immediate>` / `var<push_constant>` declarations into
@@ -756,20 +756,20 @@ const PUSH_GROUP_TAG_RE = /\/\/\s*fex_push_group=(\d+)/;
  * @returns {{ wgsl: string, pushConstantGroup: number | null }}
  */
 const INLINE_PUSH_CONST_RE =
-  /\/\*\s*fex_push_const\s*\*\/\s*(?:@group\s*\(\s*(\d+)\s*\)\s*@binding\s*\(\s*0\s*\)|@binding\s*\(\s*0\s*\)\s*@group\s*\(\s*(\d+)\s*\))/;
+  /\/\*\s*wasm_push_const\s*\*\/\s*(?:@group\s*\(\s*(\d+)\s*\)\s*@binding\s*\(\s*0\s*\)|@binding\s*\(\s*0\s*\)\s*@group\s*\(\s*(\d+)\s*\))/;
 const GROUP_INDEX_RE = /@group\s*\(\s*(\d+)\s*\)/g;
 
 export function lowerPushConstantsWgsl(wgsl) {
   if (typeof wgsl !== "string") {
     return { wgsl, pushConstantGroup: null };
   }
-  if (wgsl.includes("fex_push_group=")) {
+  if (wgsl.includes("wasm_push_group=")) {
     const tagMatch = wgsl.match(PUSH_GROUP_TAG_RE);
     if (tagMatch) {
       return { wgsl, pushConstantGroup: Number(tagMatch[1]) };
     }
   }
-  if (wgsl.includes("fex_push_const")) {
+  if (wgsl.includes("wasm_push_const")) {
     const inlineTagMatch = wgsl.match(INLINE_PUSH_CONST_RE);
     if (inlineTagMatch) {
       return {
@@ -806,13 +806,13 @@ export function lowerPushConstantsWgsl(wgsl) {
   const rewritten =
     wgsl.replace(
       PUSH_CONST_RE,
-      `/* fex_push_const */ @group(${pushGroup}) @binding(0)\nvar<uniform> $1: $2;`,
-    ) + `\n// fex_push_group=${pushGroup}\n`;
+      `/* wasm_push_const */ @group(${pushGroup}) @binding(0)\nvar<uniform> $1: $2;`,
+    ) + `\n// wasm_push_group=${pushGroup}\n`;
   return { wgsl: rewritten, pushConstantGroup: pushGroup };
 }
 
 const PUSH_CONST_TAGGED_RE =
-  /\/\*\s*fex_push_const\s*\*\/\s*(?:@group\s*\(\s*\d+\s*\)\s*@binding\s*\(\s*0\s*\)|@binding\s*\(\s*0\s*\)\s*@group\s*\(\s*\d+\s*\))/g;
+  /\/\*\s*wasm_push_const\s*\*\/\s*(?:@group\s*\(\s*\d+\s*\)\s*@binding\s*\(\s*0\s*\)|@binding\s*\(\s*0\s*\)\s*@group\s*\(\s*\d+\s*\))/g;
 
 /**
  * Remap a lowered push-constant uniform declaration from `oldGroup` to `newGroup`
@@ -840,7 +840,7 @@ export function remapPushConstantGroupWgsl(wgsl, oldGroup, newGroup) {
     PUSH_CONST_TAGGED_RE.lastIndex = 0;
     patched = wgsl.replace(
       PUSH_CONST_TAGGED_RE,
-      `/* fex_push_const */ @group(${newGroup}) @binding(0)`,
+      `/* wasm_push_const */ @group(${newGroup}) @binding(0)`,
     );
   } else {
     patched = wgsl.replace(
@@ -848,16 +848,16 @@ export function remapPushConstantGroupWgsl(wgsl, oldGroup, newGroup) {
         `(?:@group\\s*\\(\\s*${oldGroup}\\s*\\)\\s*@binding\\s*\\(\\s*0\\s*\\)|@binding\\s*\\(\\s*0\\s*\\)\\s*@group\\s*\\(\\s*${oldGroup}\\s*\\))\\s*var<uniform>`,
         "g",
       ),
-      `/* fex_push_const */ @group(${newGroup}) @binding(0)\nvar<uniform>`,
+      `/* wasm_push_const */ @group(${newGroup}) @binding(0)\nvar<uniform>`,
     );
     if (patched === wgsl) {
       return wgsl;
     }
   }
   if (PUSH_GROUP_TAG_RE.test(patched)) {
-    patched = patched.replace(PUSH_GROUP_TAG_RE, `// fex_push_group=${newGroup}`);
+    patched = patched.replace(PUSH_GROUP_TAG_RE, `// wasm_push_group=${newGroup}`);
   } else {
-    patched += `\n// fex_push_group=${newGroup}\n`;
+    patched += `\n// wasm_push_group=${newGroup}\n`;
   }
   return patched;
 }

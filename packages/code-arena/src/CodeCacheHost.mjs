@@ -155,7 +155,7 @@ export function handleCodeCacheHostMessage(message, context = {}) {
         const indexedDB = getIndexedDB();
         const batch = message.batch;
         if (batch && host.__fexCodeCacheHostCompiledModules?.size) {
-            const dbName = batch.dbName || "wafex-code-cache";
+            const dbName = batch.dbName || "wasys-code-cache";
             const modules = host.__fexCodeCacheHostCompiledModules.get(dbName);
             if (batch.clear && modules) {
                 modules.__cachedEntries = null;
@@ -182,7 +182,7 @@ export function handleCodeCacheHostMessage(message, context = {}) {
                 host.__fexCodeCacheHostMirror = new Map();
             }
             ensureHostCacheCleanup(host);
-            const dbName = batch.dbName || "wafex-code-cache";
+            const dbName = batch.dbName || "wasys-code-cache";
             const seen = host.__fexCodeCacheHostSeen;
             const mirrorMap = host.__fexCodeCacheHostMirror;
             let mirror = mirrorMap.get(dbName);
@@ -393,7 +393,7 @@ export function handleCodeCacheHostMessage(message, context = {}) {
         const port = message.port;
         if (port && typeof port.postMessage === "function") {
             const indexedDB = getIndexedDB();
-            const dbName = message.dbName || "wafex-code-cache";
+            const dbName = message.dbName || "wasys-code-cache";
             const respond = (rows, mirrorEntry) => {
                 try {
                     if (typeof indexedDB?.open === "function" && message.supportsPacked === true && typeof SharedArrayBuffer === "function") {
@@ -1129,7 +1129,7 @@ export function handleCodeCacheHostMessage(message, context = {}) {
     }
     case "code_cache_module_share": {
         ensureHostCacheCleanup(host);
-        const dbName = typeof message.dbName === "string" && message.dbName ? message.dbName : "wafex-code-cache";
+        const dbName = typeof message.dbName === "string" && message.dbName ? message.dbName : "wasys-code-cache";
         if (!host.__fexCodeCacheHostCompiledModules) {
             host.__fexCodeCacheHostCompiledModules = new Map();
         }
