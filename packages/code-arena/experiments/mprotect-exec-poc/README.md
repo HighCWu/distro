@@ -41,10 +41,10 @@ Wired cleanly via `@wasys-dev/kernel`'s opt-in `workerImportProviders` (`onSysca
 
 ### Architectural Comparison
 
-- **General `dylink_process.ts` (`dlopen`)**: Designed for ELF/Wasm shared libraries with `dylink0` metadata, GOT/TLS/data relocations, symbol interposition, and multi-Worker snapshot replay (`DylinkWorkerSnapshot`). Bypassing `dylink` for arbitrary `.so` modules would break GOT/TLS coherence and Worker graph replay invariants.
+- **General `dylink-process.ts` (`dlopen`)**: Designed for ELF/Wasm shared libraries with `dylink0` metadata, GOT/TLS/data relocations, symbol interposition, and multi-Worker snapshot replay (`DylinkWorkerSnapshot`). Bypassing `dylink` for arbitrary `.so` modules would break GOT/TLS coherence and Worker graph replay invariants.
 - **Relocation-free pure-code `memfd` / `mprotect(PROT_EXEC)` -> `code-arena`**: Suitable when dynamically generated code has **no** `dylink0` GOT/TLS relocations and **no** cross-library symbol resolution (e.g., JIT tracelets, regex/SQL/BPF compilers, `wafex` blocks).
 
 ### Engineering Verdict
 
-- **Do NOT force into general `dylink` `dlopen`**: Keep `dylink_process.ts` unmodified for full `.so` correctness and Worker replay safety.
+- **Do NOT force into general `dylink` `dlopen`**: Keep `dylink-process.ts` unmodified for full `.so` correctness and Worker replay safety.
 - **Keep as an opt-in user-space/JIT primitive**: Publishing directly into a `WebAssembly.Table` slot for `call_indirect` gives a **6.05x** call speedup (`3.60 ns` vs `21.76 ns`) and deterministic W^X slot reclamation (`10.78 ms` per 1,000 generations), making it a strong candidate for an opt-in `RTLD_LOCAL` pure-code `memfd` or `wasm_exec_mem` extension in the future.

@@ -6,7 +6,7 @@ import type {
   PersistentCodeCacheStats,
   WasmModuleGcNudger,
   WasmModuleGcNudgerStats,
-} from "./PersistentCodeCache.js";
+} from "./persistent-code-cache.js";
 
 export interface GeneratedCodeLease {
   readonly firstSlot: number;

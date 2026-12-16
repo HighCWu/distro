@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-import type { PersistentCodeCache } from "./PersistentCodeCache.js";
+import type { PersistentCodeCache } from "./persistent-code-cache.js";
 
 export interface GeneratedCodePublishErrorInfo {
   id: number;
