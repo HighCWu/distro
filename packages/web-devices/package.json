@@ -29,6 +29,10 @@
       "types": "./src/wayland/WaylandCompositor.d.ts",
       "default": "./src/wayland/WaylandCompositor.js"
     },
+    "./worker": {
+      "types": "./src/WorkerImports.d.ts",
+      "default": "./src/WorkerImports.mjs"
+    },
     "./display/*": "./src/display/*",
     "./audio/*": "./src/audio/*",
     "./gpu/*": "./src/gpu/*",

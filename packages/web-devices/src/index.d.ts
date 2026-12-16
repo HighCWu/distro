@@ -14,3 +14,8 @@ export * from "./gpu/SoftwareRasterizer.js";
 export * from "./gpu/SpirvToWgsl.js";
 export * from "./gpu/VulkanWebGPUExecutor.js";
 export * from "./wayland/WaylandCompositor.js";
+export { createWorkerImportProvider, workerImportFunctions } from "./WorkerImports.js";
+export type {
+  WebDevicesWorkerImportOptions,
+  WebDevicesWorkerImportProvider,
+} from "./WorkerImports.js";
