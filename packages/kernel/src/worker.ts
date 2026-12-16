@@ -40,7 +40,11 @@ import {
   user_madvise,
 } from "./user-mmap.ts";
 import { FileMmapCopy } from "./file-mmap-copy.ts";
-import { apply_fork_memory_advice } from "./fork-memory-advice.ts";
+import {
+  apply_fork_memory_advice,
+  read_fork_wipe_ranges,
+  type ForkWipeRange,
+} from "./fork-memory-advice.ts";
 import { user_brk_layout, user_brk_update } from "./user-brk.ts";
 import {
   call_user_poll,
@@ -426,7 +430,7 @@ function user_imports({
   workerCheckpoint(): number;
   workerCheckpointV2(): WorkerCheckpointV2Status;
   prepare(): void;
-  applyForkAdvice(): void;
+  applyForkAdvice(alreadyWipedRanges?: readonly ForkWipeRange[]): void;
   imports: Imports["user"];
   imports_v2: Imports["user_v2"];
   imports_signal_v1: Imports["user_signal_v1"];
@@ -1617,7 +1621,18 @@ function user_imports({
       },
     },
     get context() {
-      return process_copy_context ?? dynamic_vfork.context(context);
+      const base = process_copy_context ?? dynamic_vfork.context(context);
+      if (base && instance && !base.dynamic?.vfork_child) {
+        try {
+          const wipeRanges = read_fork_wipe_ranges(instance.exports, base.memory, base.address);
+          if (wipeRanges.length > 0) {
+            return { ...base, fork_wipe_ranges: wipeRanges };
+          }
+        } catch {
+          /* Leave malformed descriptor validation to child applyForkAdvice(). */
+        }
+      }
+      return base;
     },
     workerCheckpoint() {
       return service_worker_checkpoint?.() ?? 0;
@@ -1628,9 +1643,9 @@ function user_imports({
     prepare() {
       if (parent) instantiate(false);
     },
-    applyForkAdvice() {
+    applyForkAdvice(alreadyWipedRanges) {
       if (!instance || !context) throw new Error("fork memory advice has no child instance");
-      apply_fork_memory_advice(instance.exports, context.memory, context.address);
+      apply_fork_memory_advice(instance.exports, context.memory, context.address, alreadyWipedRanges);
     },
     imports: {
       // program management:
@@ -2161,6 +2176,7 @@ function start(
     hostMemoriesForModule = create_dylink_memory_resolver(dylink_memory_grants);
   }
 
+  let skippedWipeRanges: readonly ForkWipeRange[] | undefined;
   if (user_copy_status && !shared_user_prepare) {
     assert(user_context);
     // fork.c permits COPY only for a single-user mm. The caller blocks until
@@ -2171,16 +2187,18 @@ function start(
       inject_copy_fault(copy_fault, "allocate");
       const source = memory_bytes(user_context.memory, 0);
       if (!source) throw new RangeError("invalid source memory");
-      const { maximum_pages, address } = user_context;
+      const { maximum_pages, address, fork_wipe_ranges } = user_context;
+      skippedWipeRanges = fork_wipe_ranges;
       const allocate = () =>
         allocate_shared_memory(source.byteLength / 0x10000, maximum_pages, undefined, address);
       const copied = profile ? profile.measure("allocate_ns", allocate) : allocate();
       const destination = memory_bytes(copied.memory, 0, source.byteLength);
       if (!destination) throw new RangeError("invalid destination memory");
-      const copy = () => copy_fork_memory_to_fresh_target(source, destination);
+      const copy = () => copy_fork_memory_to_fresh_target(source, destination, skippedWipeRanges);
       if (profile) profile.measure("copy_ns", copy);
       else copy();
-      user_context = { ...user_context, ...copied };
+      const { fork_wipe_ranges: _dropWipeRanges, ...restUserContext } = user_context;
+      user_context = { ...restUserContext, ...copied };
     } catch {
       settle_user_copy(user_copy_status, USER_COPY_NO_MEMORY);
       stop_worker();
@@ -2533,7 +2551,7 @@ function start(
   }
   if (user_copy_status && !shared_user_prepare) {
     try {
-      user.applyForkAdvice();
+      user.applyForkAdvice(skippedWipeRanges);
     } catch {
       settle_user_copy(user_copy_status, USER_COPY_NO_MEMORY);
       stop_worker();

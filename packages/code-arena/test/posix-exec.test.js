@@ -363,3 +363,21 @@ test("O(1)/O(log N) indexing scales smoothly to 10,000 independent executable re
   assert.equal(arena.mprotect(baseStart + 5000 * 64, 100 * 64, PROT_READ | PROT_WRITE), 0);
   assert.equal(arena.stats().activeRegions, 9900);
 });
+
+test("createMissTrampoline normalizes signed i32/i64 high-bit addresses as unsigned", () => {
+  const seen32 = [];
+  const tramp32 = createMissTrampoline((addr) => {
+    seen32.push(addr);
+    return 42n;
+  }, { addressType: "i32" });
+  assert.equal(tramp32(-2147483648), 42); // 0x80000000 passed as signed i32
+  assert.deepEqual(seen32, [0x80000000n]);
+
+  const seen64 = [];
+  const tramp64 = createMissTrampoline((addr) => {
+    seen64.push(addr);
+    return 99n;
+  }, { addressType: "i64" });
+  assert.equal(tramp64(-1n), 99n); // 0xffffffffffffffffn passed as signed -1n
+  assert.deepEqual(seen64, [0xffffffffffffffffn]);
+});

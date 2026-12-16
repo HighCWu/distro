@@ -504,7 +504,11 @@ export function createMissTrampoline(resolveMissFn, { addressType = "i64" } = {}
   ]);
   const inst = new WebAssembly.Instance(new WebAssembly.Module(modBytes), {
     env: {
-      miss: (addr) => (is64 ? BigInt(resolveMissFn(addr)) : Number(resolveMissFn(addr)) | 0),
+      miss: (addr) => {
+        const unsignedAddr = is64 ? BigInt.asUintN(64, addr) : BigInt(addr >>> 0);
+        const resolved = resolveMissFn(unsignedAddr);
+        return is64 ? BigInt.asUintN(64, BigInt(resolved)) : Number(resolved) | 0;
+      },
     },
   });
   return inst.exports.t;

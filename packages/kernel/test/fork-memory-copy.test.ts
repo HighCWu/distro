@@ -102,3 +102,25 @@ test("fork copy rejects mismatched lengths before publishing any bytes", () => {
     assert.deepEqual(new Uint8Array(target.buffer), new Uint8Array(targetLength));
   }
 });
+
+test("fork copy skips WIPEONFORK ranges with zero writes and handles partial overlaps", () => {
+  const length = 4 * pageSize;
+  const source = new Uint8Array(new SharedArrayBuffer(length)).fill(0xab);
+  const target = new TrackedTarget(new SharedArrayBuffer(length));
+
+  // Skip chunk [1 * pageSize, 2 * pageSize) completely and half of chunk 2
+  copy_fork_memory_to_fresh_target(source, target, [
+    { address: pageSize, length: pageSize },
+    { address: 2 * pageSize, length: pageSize / 2 },
+  ]);
+
+  // Chunk 1 untouched (all zero), first half of chunk 2 untouched, rest copied
+  assert.deepEqual(target.writes, [
+    [0, pageSize],
+    [2 * pageSize + pageSize / 2, pageSize / 2],
+    [3 * pageSize, pageSize],
+  ]);
+  assert.ok(new Uint8Array(target.buffer, pageSize, pageSize + pageSize / 2).every((b) => b === 0));
+  assert.ok(new Uint8Array(target.buffer, 0, pageSize).every((b) => b === 0xab));
+  assert.ok(new Uint8Array(target.buffer, 3 * pageSize, pageSize).every((b) => b === 0xab));
+});

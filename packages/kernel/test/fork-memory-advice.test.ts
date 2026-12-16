@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { apply_fork_memory_advice } from "../src/fork-memory-advice.ts";
+import { apply_fork_memory_advice, read_fork_wipe_ranges } from "../src/fork-memory-advice.ts";
 import type { WasmAddressType, WasmMemoryDescriptor } from "../src/wasm.ts";
 
 type Row = {
@@ -129,4 +129,22 @@ test("fork memory advice rejects malformed versions, cycles, flags and exports",
     const values = fixture("i32", rows, options);
     assert.throws(() => apply_fork_memory_advice(values.exports, values.memory, "i32"));
   }
+});
+
+test("read_fork_wipe_ranges + apply_fork_memory_advice skips alreadyWipedRanges without redundant fill", () => {
+  const { memory, exports } = fixture("i64", [
+    { address: 65536, length: 65536, initialized: 0, wipe: 1, next: 1 },
+    { address: 131072, length: 65536, initialized: 0, wipe: 1 },
+  ]);
+  const ranges = read_fork_wipe_ranges(exports, memory, "i64");
+  assert.deepEqual(ranges, [
+    { address: 65536, length: 65536 },
+    { address: 131072, length: 65536 },
+  ]);
+
+  // Simulate page 1 already skipped during fork copy: apply_fork_memory_advice leaves page 1 untouched
+  // while still clearing page 2!
+  apply_fork_memory_advice(exports, memory, "i64", [{ address: 65536, length: 65536 }]);
+  assert.ok(new Uint8Array(memory.buffer, 65536, 65536).every((b) => b === 1));
+  assert.ok(new Uint8Array(memory.buffer, 131072, 65536).every((b) => b === 0));
 });

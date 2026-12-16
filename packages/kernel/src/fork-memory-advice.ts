@@ -18,14 +18,18 @@ function requireInteger(value: number, name: string, minimum = 0): number {
   return value;
 }
 
-/** Apply the child-side WIPEONFORK ranges without entering the Wasm C stack.
- * The exported Global points at a v1, eight-word descriptor in linear memory. */
-export function apply_fork_memory_advice(
+export interface ForkWipeRange {
+  address: number;
+  length: number;
+}
+
+/** Validate and return the child-side WIPEONFORK ranges without mutating memory. */
+export function read_fork_wipe_ranges(
   exports: WebAssembly.Exports,
   memory: WebAssembly.Memory,
   addressType: WasmAddressType,
-): void {
-  if (!Object.prototype.hasOwnProperty.call(exports, descriptorName)) return;
+): ForkWipeRange[] {
+  if (!Object.prototype.hasOwnProperty.call(exports, descriptorName)) return [];
   const descriptor = (exports as Record<string, unknown>)[descriptorName];
   if (!(descriptor instanceof WebAssembly.Global))
     throw new TypeError("fork memory advice descriptor is not a WebAssembly.Global");
@@ -99,7 +103,7 @@ export function apply_fork_memory_advice(
   const head = readWord(viewAt(headVariable, wordSize, "list head"), 0);
   const maximumRecords = Math.floor(memory.buffer.byteLength / pageSize);
   const visited = new Set<number>();
-  const rangesToClear: { address: number; length: number }[] = [];
+  const rangesToClear: ForkWipeRange[] = [];
   let current = head;
   let recordCount = 0;
   while (current !== 0) {
@@ -130,10 +134,32 @@ export function apply_fork_memory_advice(
     if (wipe === 1) rangesToClear.push({ address, length });
     current = next;
   }
+  return rangesToClear;
+}
+
+/** Apply the child-side WIPEONFORK ranges without entering the Wasm C stack.
+ * The exported Global points at a v1, eight-word descriptor in linear memory. */
+export function apply_fork_memory_advice(
+  exports: WebAssembly.Exports,
+  memory: WebAssembly.Memory,
+  addressType: WasmAddressType,
+  alreadyWipedRanges?: readonly ForkWipeRange[],
+): void {
+  const rangesToClear = read_fork_wipe_ranges(exports, memory, addressType);
+  if (rangesToClear.length === 0) return;
+
+  const remainingRanges = alreadyWipedRanges?.length
+    ? rangesToClear.filter((range) => {
+        const rangeEnd = range.address + range.length;
+        return !alreadyWipedRanges.some(
+          (wiped) => wiped.address <= range.address && rangeEnd <= wiped.address + wiped.length,
+        );
+      })
+    : rangesToClear;
 
   // Resolve every view before mutating memory. A malformed later node must not
   // leave a partially wiped child image.
-  const views = rangesToClear.map(({ address, length }) => {
+  const views = remainingRanges.map(({ address, length }) => {
     const bytes = memory_bytes(
       memory,
       wasm_address_from_number(address, addressType),

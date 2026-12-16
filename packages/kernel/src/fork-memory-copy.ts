@@ -10,14 +10,76 @@ function containsNonzeroByteSlow(source: Uint8Array, start: number, end: number)
   return false;
 }
 
+export interface ForkCopySkipRange {
+  address: number;
+  length: number;
+}
+
+interface NormalizedInterval {
+  start: number;
+  end: number;
+}
+
+function normalizeSkipRanges(
+  skipRanges: readonly ForkCopySkipRange[] | undefined,
+  length: number,
+): NormalizedInterval[] {
+  if (!skipRanges?.length || length === 0) return [];
+  const raw: NormalizedInterval[] = [];
+  for (const r of skipRanges) {
+    if (r.length <= 0) continue;
+    const start = Math.max(0, r.address);
+    const end = Math.min(length, r.address + r.length);
+    if (end > start) raw.push({ start, end });
+  }
+  if (raw.length === 0) return [];
+  raw.sort((a, b) => a.start - b.start || a.end - b.end);
+  const merged: NormalizedInterval[] = [raw[0]!];
+  for (let i = 1; i < raw.length; i++) {
+    const cur = raw[i]!;
+    const last = merged[merged.length - 1]!;
+    if (cur.start <= last.end) {
+      if (cur.end > last.end) last.end = cur.end;
+    } else {
+      merged.push(cur);
+    }
+  }
+  return merged;
+}
+
+function copySpanIfNonzero(
+  source: Uint8Array,
+  destination: Uint8Array,
+  u64: BigUint64Array | null,
+  offset: number,
+  end: number,
+): void {
+  let nonzero = false;
+  if (u64 !== null && end - offset === copyChunkSize) {
+    let word = offset >>> 3;
+    const wordEnd = word + copyChunkWords64;
+    for (; word + 4 <= wordEnd; word += 4) {
+      if ((u64[word]! | u64[word + 1]! | u64[word + 2]! | u64[word + 3]!) !== 0n) {
+        nonzero = true;
+        break;
+      }
+    }
+  } else {
+    nonzero = containsNonzeroByteSlow(source, offset, end);
+  }
+  if (nonzero) destination.set(source.subarray(offset, end), offset);
+}
+
 /** Copy an immutable fork snapshot into a distinct, freshly zeroed target.
  * Both views must have equal lengths. The caller owns source immutability and
  * the fresh-zero target precondition for the duration of this synchronous copy.
- * All-zero chunks retain the target's existing zero backing without writes.
+ * All-zero chunks and `skipRanges` (e.g. MADV_WIPEONFORK) retain the target's
+ * existing zero backing without writes.
  */
 export function copy_fork_memory_to_fresh_target(
   source: Uint8Array,
   destination: Uint8Array,
+  skipRanges?: readonly ForkCopySkipRange[],
 ): void {
   const length = source.byteLength;
   if (length !== destination.byteLength)
@@ -26,21 +88,32 @@ export function copy_fork_memory_to_fresh_target(
     (source.byteOffset & 7) === 0
       ? new BigUint64Array(source.buffer, source.byteOffset, length >>> 3)
       : null;
+  const mergedSkips = normalizeSkipRanges(skipRanges, length);
+  let skipIdx = 0;
+
   for (let offset = 0; offset < length; offset += copyChunkSize) {
     const end = Math.min(offset + copyChunkSize, length);
-    let nonzero = false;
-    if (u64 !== null && end - offset === copyChunkSize) {
-      let word = offset >>> 3;
-      const wordEnd = word + copyChunkWords64;
-      for (; word + 4 <= wordEnd; word += 4) {
-        if ((u64[word]! | u64[word + 1]! | u64[word + 2]! | u64[word + 3]!) !== 0n) {
-          nonzero = true;
-          break;
-        }
-      }
-    } else {
-      nonzero = containsNonzeroByteSlow(source, offset, end);
+    while (skipIdx < mergedSkips.length && mergedSkips[skipIdx]!.end <= offset) {
+      skipIdx++;
     }
-    if (nonzero) destination.set(source.subarray(offset, end), offset);
+    if (skipIdx >= mergedSkips.length || mergedSkips[skipIdx]!.start >= end) {
+      copySpanIfNonzero(source, destination, u64, offset, end);
+      continue;
+    }
+
+    let cursor = offset;
+    let j = skipIdx;
+    while (cursor < end && j < mergedSkips.length && mergedSkips[j]!.start < end) {
+      const s = mergedSkips[j]!;
+      if (s.start > cursor) {
+        copySpanIfNonzero(source, destination, u64, cursor, s.start);
+      }
+      if (s.end > cursor) cursor = s.end;
+      if (cursor >= end) break;
+      j++;
+    }
+    if (cursor < end) {
+      copySpanIfNonzero(source, destination, u64, cursor, end);
+    }
   }
 }

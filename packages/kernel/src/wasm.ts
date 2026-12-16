@@ -106,6 +106,8 @@ export interface UserContext {
   maximum_pages: number;
   /** Present only while a suspended fork is creating its private-memory child. */
   fork_continuation?: ForkSnapshot;
+  /** Optional WIPEONFORK ranges read in parent so child fork copy skips them zero-RSS. */
+  fork_wipe_ranges?: readonly { address: number; length: number }[];
   dynamic?: {
     table: WasmTableType;
     signatures: Map<string, string>;
