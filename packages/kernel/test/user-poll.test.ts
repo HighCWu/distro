@@ -421,7 +421,7 @@ test("poll ABI2 admission requires both imports and refuses mixed execution vers
       offset + 1,
     ];
     let exportCount = 3;
-    if (variant === "fork" || variant === "fork-mixed") {
+    if (variant === "fork") {
       exports.push(...text("__wasm_fork_user_poll_abi"), 0, functions);
       exportCount++;
     } else if (variant === "fork-global-marker") {
