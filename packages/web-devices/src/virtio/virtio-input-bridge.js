@@ -321,6 +321,7 @@ export function createVirtioInputBridge(options = {}) {
   }
 
   function detach() {
+    releaseAll();
     if (attachedWin && typeof attachedWin.removeEventListener === "function") {
       attachedWin.removeEventListener("keydown", onKeyDown);
       attachedWin.removeEventListener("keyup", onKeyUp);
@@ -378,6 +379,7 @@ export function createVirtioInputBridge(options = {}) {
     resize,
     attach,
     detach,
+    destroy: detach,
     getStats,
   };
 }

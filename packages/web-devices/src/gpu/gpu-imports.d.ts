@@ -124,3 +124,9 @@ export function createGpuImports(options?: {
   retire(): void;
   close(): void;
 };
+
+export declare function decodeGpuCommandBytes(
+  commandBytes: Uint8Array,
+  stagingBytes?: Uint8Array,
+  outCommands?: unknown[],
+): unknown[];

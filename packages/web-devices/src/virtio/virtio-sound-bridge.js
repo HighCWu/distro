@@ -3,6 +3,10 @@
 export const SOUND_FORMAT_U8 = 1;
 export const SOUND_FORMAT_S16_LE = 2;
 
+const IS_LITTLE_ENDIAN = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
+const INV_32768 = 1 / 32768;
+const INV_128 = 1 / 128;
+
 /**
  * Bridges `@wasys-dev/kernel` `soundDevice` / `SoundRingReader` PCM & stream
  * lifecycle events onto `createWebAudioPlayer()`.
@@ -42,19 +46,23 @@ export function createVirtioSoundBridge(options = {}) {
       sampleCount = pcm.byteLength >>> 1;
       if (sampleCount === 0) return 0;
       f32 = ensureScratch(sampleCount);
-      for (let i = 0; i < sampleCount; i++) {
-        const off = i << 1;
-        const lo = pcm[off];
-        const hi = pcm[off + 1];
-        const raw = lo | (hi << 8);
-        const signed = raw >= 0x8000 ? raw - 0x10000 : raw;
-        f32[i] = signed * (1 / 32768);
+      if (IS_LITTLE_ENDIAN && (pcm.byteOffset & 1) === 0) {
+        const i16 = new Int16Array(pcm.buffer, pcm.byteOffset, sampleCount);
+        for (let i = 0; i < sampleCount; i++) {
+          f32[i] = i16[i] * INV_32768;
+        }
+      } else {
+        for (let i = 0; i < sampleCount; i++) {
+          const off = i << 1;
+          const signed = ((pcm[off] | (pcm[off + 1] << 8)) << 16) >> 16;
+          f32[i] = signed * INV_32768;
+        }
       }
     } else if (format.format === SOUND_FORMAT_U8) {
       sampleCount = pcm.byteLength;
       f32 = ensureScratch(sampleCount);
       for (let i = 0; i < sampleCount; i++) {
-        f32[i] = (pcm[i] - 128) * (1 / 128);
+        f32[i] = (pcm[i] - 128) * INV_128;
       }
     } else {
       return 0;

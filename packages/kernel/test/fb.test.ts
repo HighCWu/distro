@@ -143,3 +143,17 @@ test("attach_framebuffer_plugins attaches raw framebufferPlugin alongside Machin
   assert.equal(registered?.width, 640);
   assert.equal(fb.info?.height, 480);
 });
+
+test("framebufferPlugin getPixelView returns a zero-copy view over linear memory", () => {
+  const memory = new WebAssembly.Memory({ initial: 2, maximum: 4, shared: true });
+  const fb = framebufferPlugin();
+  const imports = attach_framebuffer_plugins(memory, [fb]);
+  imports.register(4096, 4, 2, 16, 32);
+
+  const liveView = fb.getPixelView();
+  assert.ok(liveView);
+  assert.equal(liveView.buffer, memory.buffer);
+  assert.equal(liveView.byteOffset, 4096);
+  new Uint8Array(memory.buffer, 4096, 4).set([1, 2, 3, 4]);
+  assert.deepEqual(Array.from(liveView.subarray(0, 4)), [1, 2, 3, 4]);
+});

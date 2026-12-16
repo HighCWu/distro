@@ -86,6 +86,7 @@ export interface VirtioInputBridge {
   resize(nextWidth: number, nextHeight: number): void;
   attach(el: unknown, winTarget?: unknown): void;
   detach(): void;
+  destroy(): void;
   getStats(): VirtioInputBridgeStats;
 }
 

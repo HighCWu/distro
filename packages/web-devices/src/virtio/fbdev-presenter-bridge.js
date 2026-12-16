@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: MIT
 
+const HAS_SAB = typeof SharedArrayBuffer !== "undefined";
+const IS_LITTLE_ENDIAN = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
+
 /**
  * Bridges `@wasys-dev/kernel` `framebufferPlugin` (`fbdev_wasm`) events onto a
  * `GpuDisplayPresenter` surface.
@@ -74,10 +77,17 @@ export function createFbdevPresenterBridge(options = {}) {
   }
 
   function onFlush(rect, state) {
-    if (destroyed || !currentInfo || !surfaceCreated || !state || typeof state.readPixels !== "function") {
+    if (
+      destroyed ||
+      !currentInfo ||
+      !surfaceCreated ||
+      !state ||
+      (typeof state.getPixelView !== "function" && typeof state.readPixels !== "function")
+    ) {
       return false;
     }
-    const pixels = state.readPixels();
+    const pixels =
+      typeof state.getPixelView === "function" ? state.getPixelView() : state.readPixels();
     if (!pixels || typeof pixels.byteLength !== "number") {
       return false;
     }
@@ -97,9 +107,11 @@ export function createFbdevPresenterBridge(options = {}) {
     }
 
     let upload;
+    const isSab = HAS_SAB && pixels.buffer instanceof SharedArrayBuffer;
     if (
       format === "rgba8888" &&
       !forceOpaqueAlpha &&
+      !isSab &&
       stride === fbWidth * 4 &&
       rx === 0 &&
       rw === fbWidth
@@ -112,28 +124,68 @@ export function createFbdevPresenterBridge(options = {}) {
       const neededBytes = rw * rh * 4;
       upload = ensureScratch(neededBytes);
       const isBgra = format === "bgra8888";
-      for (let row = 0; row < rh; row++) {
-        const srcRowBase = (ry + row) * stride + rx * 4;
-        if (srcRowBase + rw * 4 > pixels.byteLength) {
+      const canSwizzle32 =
+        isBgra &&
+        IS_LITTLE_ENDIAN &&
+        (pixels.byteOffset & 3) === 0 &&
+        (stride & 3) === 0 &&
+        (upload.byteOffset & 3) === 0;
+      if (canSwizzle32) {
+        const lastNeededByte = (ry + rh - 1) * stride + (rx + rw) * 4;
+        if (lastNeededByte > pixels.byteLength) {
           return false;
         }
-        const dstRowBase = row * rw * 4;
-        if (!isBgra && !forceOpaqueAlpha) {
-          upload.set(pixels.subarray(srcRowBase, srcRowBase + rw * 4), dstRowBase);
-        } else {
-          for (let col = 0; col < rw; col++) {
-            const s = srcRowBase + col * 4;
-            const d = dstRowBase + col * 4;
-            if (isBgra) {
-              upload[d] = pixels[s + 2];
-              upload[d + 1] = pixels[s + 1];
-              upload[d + 2] = pixels[s];
-            } else {
-              upload[d] = pixels[s];
-              upload[d + 1] = pixels[s + 1];
-              upload[d + 2] = pixels[s + 2];
+        const src32 = new Uint32Array(pixels.buffer, pixels.byteOffset, pixels.byteLength >>> 2);
+        const dst32 = new Uint32Array(upload.buffer, upload.byteOffset, rw * rh);
+        const strideWords = stride >>> 2;
+        const alphaMask = forceOpaqueAlpha ? 0xff000000 : 0;
+        for (let row = 0; row < rh; row++) {
+          const srcRowWord = (ry + row) * strideWords + rx;
+          const dstRowWord = row * rw;
+          if (forceOpaqueAlpha) {
+            for (let col = 0; col < rw; col++) {
+              const v = src32[srcRowWord + col];
+              dst32[dstRowWord + col] =
+                ((v & 0x00ff0000) >>> 16) |
+                (v & 0x0000ff00) |
+                ((v & 0x000000ff) << 16) |
+                alphaMask;
             }
-            upload[d + 3] = forceOpaqueAlpha ? 0xff : pixels[s + 3];
+          } else {
+            for (let col = 0; col < rw; col++) {
+              const v = src32[srcRowWord + col];
+              dst32[dstRowWord + col] =
+                ((v & 0x00ff0000) >>> 16) |
+                (v & 0x0000ff00) |
+                ((v & 0x000000ff) << 16) |
+                (v & 0xff000000);
+            }
+          }
+        }
+      } else {
+        for (let row = 0; row < rh; row++) {
+          const srcRowBase = (ry + row) * stride + rx * 4;
+          if (srcRowBase + rw * 4 > pixels.byteLength) {
+            return false;
+          }
+          const dstRowBase = row * rw * 4;
+          if (!isBgra && !forceOpaqueAlpha) {
+            upload.set(pixels.subarray(srcRowBase, srcRowBase + rw * 4), dstRowBase);
+          } else {
+            for (let col = 0; col < rw; col++) {
+              const s = srcRowBase + col * 4;
+              const d = dstRowBase + col * 4;
+              if (isBgra) {
+                upload[d] = pixels[s + 2];
+                upload[d + 1] = pixels[s + 1];
+                upload[d + 2] = pixels[s];
+              } else {
+                upload[d] = pixels[s];
+                upload[d + 1] = pixels[s + 1];
+                upload[d + 2] = pixels[s + 2];
+              }
+              upload[d + 3] = forceOpaqueAlpha ? 0xff : pixels[s + 3];
+            }
           }
         }
       }

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 
+const HAS_SAB = typeof SharedArrayBuffer !== "undefined";
+
 /**
  * Bridges `@wasys-dev/kernel` `gpuDevice({ onFlush })` events onto a
  * `GpuDisplayPresenter` surface.
@@ -84,9 +86,17 @@ export function createVirtioGpuPresenterBridge(options = {}) {
     }
 
     const pixels = event.pixels;
+    const isSab = HAS_SAB && pixels.buffer instanceof SharedArrayBuffer;
     let upload;
     if (rx === 0 && ry === 0 && rw === width && rh === height) {
-      upload = pixels;
+      if (isSab) {
+        const totalBytes = width * height * 4;
+        if (pixels.byteLength < totalBytes) return false;
+        upload = ensureScratch(totalBytes);
+        upload.set(pixels.subarray(0, totalBytes));
+      } else {
+        upload = pixels;
+      }
     } else {
       const stride = width * 4;
       upload = ensureScratch(rw * rh * 4);

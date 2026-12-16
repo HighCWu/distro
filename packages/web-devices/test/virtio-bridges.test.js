@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 
 import {
   framebufferPlugin,
+  GPU_CMD,
+  GPU_RESP,
   gpuDevice,
   inputDevice,
   soundDevice,
@@ -17,8 +19,12 @@ import {
   ABS_X,
   ABS_Y,
   BTN_LEFT,
+  createDisplayImports,
   createFbdevPresenterBridge,
   createGpuDisplayPresenter,
+  createSoftwareRasterBackend,
+  createTraceBackend,
+  createVirtioGpu3dBackend,
   createVirtioGpuPresenterBridge,
   createVirtioInputBridge,
   createVirtioKeyboardConfig,
@@ -29,10 +35,14 @@ import {
   EV_KEY,
   EV_REL,
   EV_SYN,
+  LINUX_DRM_RING_PACKET_MAGIC,
   REL_WHEEL,
   REL_X,
   REL_Y,
   SYN_REPORT,
+  VIRTIO_GPU_CAPSET_WFGP,
+  WasmGpuOpcode,
+  WasmGpuSubmitFlags,
 } from "../src/index.js";
 
 function makeMock2dCanvas() {
@@ -360,4 +370,207 @@ test("createVirtioSoundBridge drains kernel SoundRingReader into WebAudioPlayer"
 
   bridge.destroy();
   player.close();
+});
+
+test("fbdev, virtio-gpu, input, and sound bridges handle SharedArrayBuffer, unaligned PCM, and destroy()", () => {
+  // 1. SharedArrayBuffer-backed fbdev (32-bit BGRA swizzle + SAB-safe rgba8888 copy)
+  const sabMem = new WebAssembly.Memory({ initial: 2, maximum: 4, shared: true });
+  const sabCanvas = makeMock2dCanvas();
+  const sabPresenter = createGpuDisplayPresenter({ canvas: sabCanvas, preferWebGL2: false });
+  const sabFbBridge = createFbdevPresenterBridge({ presenter: sabPresenter, surfaceHandle: 1 });
+  const fb = createFramebuffer(sabMem, sabFbBridge);
+  const fbAddr = 4096;
+  const view = new Uint8Array(sabMem.buffer, fbAddr, 4 * 2 * 4);
+  view[0] = 5;  // B
+  view[1] = 15; // G
+  view[2] = 25; // R
+  view[3] = 0;  // A
+  fb.imports.register(fbAddr, 4, 2, 16, 32);
+  fb.imports.flush(0, 0, 4, 2);
+  assert.deepEqual(Array.from(sabCanvas.puts[0].data.subarray(0, 4)), [25, 15, 5, 255]);
+
+  const sabRgbaBridge = createFbdevPresenterBridge({
+    presenter: sabPresenter,
+    surfaceHandle: 2,
+    format: "rgba8888",
+    forceOpaqueAlpha: false,
+  });
+  const fbRgba = createFramebuffer(sabMem, sabRgbaBridge);
+  view[0] = 77;
+  view[1] = 88;
+  view[2] = 99;
+  view[3] = 111;
+  fbRgba.imports.register(fbAddr, 4, 2, 16, 32);
+  fbRgba.imports.flush(0, 0, 4, 2);
+  assert.deepEqual(Array.from(sabCanvas.puts[1].data.subarray(0, 4)), [77, 88, 99, 111]);
+
+  // 2. SharedArrayBuffer-backed virtio-gpu full-frame copies out of SAB safely
+  let presentedBuf = null;
+  const gpuBridge = createVirtioGpuPresenterBridge({
+    presenter: {
+      disp_surface_create: () => true,
+      disp_surface_present: (_h, _x, _y, _w, _h2, px) => {
+        presentedBuf = px.buffer;
+        return true;
+      },
+    },
+  });
+  const sabPixels = new Uint8Array(new SharedArrayBuffer(2 * 2 * 4));
+  gpuBridge.onFlush({ resourceId: 1, rect: { x: 0, y: 0, width: 2, height: 2 }, width: 2, height: 2, pixels: sabPixels });
+  assert.notEqual(presentedBuf, sabPixels.buffer);
+  assert.equal(presentedBuf instanceof SharedArrayBuffer, false);
+
+  // 3. Input bridge destroy() releases held keys & buttons
+  const released = [];
+  const inp = createVirtioInputBridge({
+    keyboard: { sendEvents: (b) => released.push(["k", b]) },
+    pointer: { sendEvents: (b) => released.push(["p", b]) },
+  });
+  inp.sendKey("KeyW", 1);
+  inp.sendPointerButton(0, true);
+  released.length = 0;
+  inp.destroy();
+  assert.equal(released.length, 2);
+  assert.equal(released[0][1][0].value, 0);
+  assert.equal(released[1][1][0].value, 0);
+
+  // 4. Sound bridge unaligned S16_LE byteOffset
+  const unalignedBuf = new ArrayBuffer(7);
+  const unalignedU8 = new Uint8Array(unalignedBuf, 1, 4); // byteOffset = 1 (odd)
+  new DataView(unalignedBuf, 1, 4).setInt16(0, -16384, true);
+  new DataView(unalignedBuf, 1, 4).setInt16(2, 16384, true);
+  const gotF32 = [];
+  const sndBridge = createVirtioSoundBridge({
+    player: {
+      enqueuePcm: ({ samples }) => {
+        gotF32.push(Array.from(samples));
+        return samples.length;
+      },
+    },
+  });
+  sndBridge.onPcm({ rate: 48000, channels: 1, format: SOUND_FORMAT_S16_LE }, unalignedU8);
+  assert.ok(Math.abs(gotF32[0][0] + 0.5) < 1e-4);
+  assert.ok(Math.abs(gotF32[0][1] - 0.5) < 1e-4);
+
+  sabFbBridge.destroy();
+  sabRgbaBridge.destroy();
+  gpuBridge.destroy();
+  sndBridge.destroy();
+  sabPresenter.destroy();
+});
+
+test("createVirtioGpu3dBackend drives WFGP & raw FGPU SUBMIT_3D through kernel gpuDevice", () => {
+  const memory = new WebAssembly.Memory({ initial: 4, maximum: 8 });
+  const display = createDisplayImports({ memory });
+  display.imports.wasm_display.surface_create(1, 4, 4, 1);
+
+  const swaps = [];
+  const raster = createSoftwareRasterBackend({
+    display,
+    onSwapBuffers(ev) {
+      swaps.push(ev);
+    },
+  });
+  const backend3d = createVirtioGpu3dBackend({ backend: raster });
+  const dev = gpuDevice({ backend: backend3d });
+  assert.equal(dev.width, 1280);
+
+  // Test direct handleCommand + trace backend + kernel gpuDevice integration
+  const traceBatches = [];
+  const trace = createTraceBackend({
+    onBatch(ev) {
+      traceBatches.push(ev);
+    },
+  });
+  const traced3d = createVirtioGpu3dBackend({ backend: trace });
+  assert.equal(traced3d.numCapsets, 1);
+
+  // 1. GET_CAPSET_INFO
+  const infoReq = new Uint8Array(32);
+  new DataView(infoReq.buffer).setUint32(0, GPU_CMD.GET_CAPSET_INFO, true);
+  new DataView(infoReq.buffer).setUint32(4, 1, true); // FENCE
+  new DataView(infoReq.buffer).setBigUint64(8, 42n, true);
+  const infoResp = traced3d.handleCommand(GPU_CMD.GET_CAPSET_INFO, infoReq, 40);
+  const irv = new DataView(infoResp.buffer);
+  assert.equal(irv.getUint32(0, true), GPU_RESP.OK_CAPSET_INFO);
+  assert.equal(irv.getBigUint64(8, true), 42n);
+  assert.equal(irv.getUint32(24, true), VIRTIO_GPU_CAPSET_WFGP);
+
+  // 2. GET_CAPSET
+  const capReq = new Uint8Array(32);
+  new DataView(capReq.buffer).setUint32(0, GPU_CMD.GET_CAPSET, true);
+  new DataView(capReq.buffer).setUint32(24, VIRTIO_GPU_CAPSET_WFGP, true);
+  new DataView(capReq.buffer).setUint32(28, 1, true);
+  const capResp = traced3d.handleCommand(GPU_CMD.GET_CAPSET, capReq, 48);
+  assert.equal(new DataView(capResp.buffer).getUint32(0, true), GPU_RESP.OK_CAPSET);
+
+  // 3. CTX_CREATE (ctxId = 1)
+  const ctxReq = new Uint8Array(24);
+  new DataView(ctxReq.buffer).setUint32(0, GPU_CMD.CTX_CREATE, true);
+  new DataView(ctxReq.buffer).setUint32(16, 1, true);
+  assert.equal(new DataView(traced3d.handleCommand(GPU_CMD.CTX_CREATE, ctxReq).buffer).getUint32(0, true), GPU_RESP.OK_NODATA);
+
+  // 4. Build WFGP packet wrapping VIEWPORT(24) + CLEAR_COLOR(24) + CLEAR(16) + SWAP_BUFFERS(16) = 80B
+  const cmdStream = new Uint8Array(80);
+  const cv = new DataView(cmdStream.buffer);
+  // VIEWPORT
+  cv.setUint16(0, WasmGpuOpcode.VIEWPORT, true);
+  cv.setUint32(4, 24, true);
+  cv.setUint32(16, 4, true);
+  cv.setUint32(20, 4, true);
+  // CLEAR_COLOR (r=1, g=0, b=0, a=1)
+  cv.setUint16(24, WasmGpuOpcode.CLEAR_COLOR, true);
+  cv.setUint32(28, 24, true);
+  cv.setFloat32(32, 1, true);
+  cv.setFloat32(44, 1, true);
+  // CLEAR (mask=COLOR)
+  cv.setUint16(48, WasmGpuOpcode.CLEAR, true);
+  cv.setUint32(52, 16, true);
+  cv.setUint32(56, 0x4000, true);
+  // SWAP_BUFFERS
+  cv.setUint16(64, WasmGpuOpcode.SWAP_BUFFERS, true);
+  cv.setUint32(68, 16, true);
+
+  const wfgpSize = 24 + cmdStream.byteLength;
+  const submitReq = new Uint8Array(32 + wfgpSize);
+  const sv = new DataView(submitReq.buffer);
+  sv.setUint32(0, GPU_CMD.SUBMIT_3D, true);
+  sv.setUint32(4, 1, true); // FENCE
+  sv.setBigUint64(8, 99n, true);
+  sv.setUint32(16, 1, true); // ctxId = 1
+  sv.setUint32(24, wfgpSize, true);
+  // WFGP header @ 32
+  sv.setUint32(32, LINUX_DRM_RING_PACKET_MAGIC, true);
+  sv.setUint32(36, 1, true); // version
+  sv.setUint32(40, 1, true); // pktCtxId
+  sv.setUint32(44, WasmGpuSubmitFlags.PRESENT, true);
+  sv.setUint32(48, cmdStream.byteLength, true);
+  sv.setUint32(52, 1, true); // seq
+  submitReq.set(cmdStream, 56);
+
+  // Submit to software rasterizer via backend3d
+  backend3d.handleCommand(GPU_CMD.CTX_CREATE, ctxReq);
+  const submitResp = backend3d.handleCommand(GPU_CMD.SUBMIT_3D, submitReq);
+  const srv = new DataView(submitResp.buffer);
+  assert.equal(srv.getUint32(0, true), GPU_RESP.OK_NODATA);
+  assert.equal(srv.getBigUint64(8, true), 99n);
+  assert.equal(swaps.length, 1);
+  assert.equal(backend3d.getStats().submits, 1);
+  assert.equal(backend3d.getStats().commandsDecoded, 4);
+
+  // Also verify raw FGPU (without WFGP header) through traced3d
+  const rawSubmitReq = new Uint8Array(32 + cmdStream.byteLength);
+  const rsv = new DataView(rawSubmitReq.buffer);
+  rsv.setUint32(0, GPU_CMD.SUBMIT_3D, true);
+  rsv.setUint32(16, 1, true);
+  rsv.setUint32(24, cmdStream.byteLength, true);
+  rawSubmitReq.set(cmdStream, 32);
+  const rawResp = traced3d.handleCommand(GPU_CMD.SUBMIT_3D, rawSubmitReq);
+  assert.equal(new DataView(rawResp.buffer).getUint32(0, true), GPU_RESP.OK_NODATA);
+  assert.equal(traceBatches.length, 1);
+  assert.equal(traceBatches[0].commands.length, 4);
+
+  backend3d.destroy();
+  traced3d.destroy();
+  display.close();
 });

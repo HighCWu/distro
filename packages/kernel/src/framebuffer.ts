@@ -31,6 +31,11 @@ export interface FramebufferRect {
 export interface FramebufferState {
   readonly info: FramebufferInfo | undefined;
   /**
+   * Returns a live zero-copy `Uint8Array` view over the linear-memory pixel
+   * buffer, refreshing the shared `ArrayBuffer` view if `WebAssembly.Memory` has grown.
+   */
+  getPixelView(): Uint8Array | undefined;
+  /**
    * Returns a fresh copy of the linear-memory pixel buffer, refreshing the
    * shared `ArrayBuffer` view if `WebAssembly.Memory` has grown.
    */
@@ -63,11 +68,15 @@ export function createFramebuffer(
     get info() {
       return currentInfo;
     },
-    readPixels() {
+    getPixelView() {
       if (!currentInfo) return undefined;
       const end = currentInfo.fbAddr + currentInfo.byteLength;
       ensure_memory_buffer(memory, end);
-      return new Uint8Array(memory.buffer, currentInfo.fbAddr, currentInfo.byteLength).slice();
+      return new Uint8Array(memory.buffer, currentInfo.fbAddr, currentInfo.byteLength);
+    },
+    readPixels() {
+      const view = state.getPixelView();
+      return view ? view.slice() : undefined;
     },
   };
 
@@ -126,6 +135,9 @@ export function framebufferPlugin(options: FramebufferOptions = {}): Framebuffer
     },
     get info() {
       return bound?.state.info;
+    },
+    getPixelView() {
+      return bound?.state.getPixelView();
     },
     readPixels() {
       return bound?.state.readPixels();

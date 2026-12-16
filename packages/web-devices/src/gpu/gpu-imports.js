@@ -652,6 +652,55 @@ function decodeRingRange(ringView, ringU32, dataOffset, start, end, stagingView,
   }
 }
 
+const EMPTY_VIEW = new DataView(EMPTY_U8.buffer);
+const DECODED_STAGING_SLAB = createStagingSlab(65536);
+
+/**
+ * Decodes a contiguous `wasm_gpu` / `WFGP` command byte stream into an array of
+ * decoded command objects (reusing `outCommands` when provided).
+ */
+export function decodeGpuCommandBytes(commandBytes, stagingBytes = EMPTY_U8, outCommands = []) {
+  if (!commandBytes || commandBytes.byteLength === 0) {
+    return outCommands;
+  }
+  const ringView = new DataView(
+    commandBytes.buffer,
+    commandBytes.byteOffset,
+    commandBytes.byteLength,
+  );
+  const ringU32 =
+    (commandBytes.byteOffset & 3) === 0 && (commandBytes.byteLength & 3) === 0
+      ? new Uint32Array(
+          commandBytes.buffer,
+          commandBytes.byteOffset,
+          commandBytes.byteLength >>> 2,
+        )
+      : null;
+  const staging = stagingBytes && stagingBytes.byteLength > 0 ? stagingBytes : EMPTY_U8;
+  const stagingView =
+    staging.byteLength > 0
+      ? new DataView(staging.buffer, staging.byteOffset, staging.byteLength)
+      : EMPTY_VIEW;
+  const isShared = HAS_SAB && staging.buffer instanceof SharedArrayBuffer;
+  DECODED_STAGING_SLAB.cursor = 0;
+  try {
+    decodeRingRange(
+      ringView,
+      ringU32,
+      0,
+      0,
+      commandBytes.byteLength,
+      stagingView,
+      DECODED_STAGING_SLAB,
+      outCommands,
+      (off, len) => copyStagingRange(DECODED_STAGING_SLAB, staging, off, len, isShared),
+    );
+  } finally {
+    DECODED_STAGING_SLAB.cursor = 0;
+  }
+  return outCommands;
+}
+
 /**
  * Deterministic software raster / clear / present backend for headless or
  * no-WebGPU environments, updating the bound `wasm_display` surface framebuffer.

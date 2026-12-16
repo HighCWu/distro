@@ -28,6 +28,7 @@ export interface FbdevBridgeRect {
 }
 
 export interface FbdevBridgeState {
+  getPixelView?(): Uint8Array | undefined;
   readPixels(): Uint8Array | undefined;
 }
 
