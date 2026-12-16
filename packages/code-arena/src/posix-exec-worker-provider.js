@@ -11,9 +11,13 @@ import {
   rewriteCallIndirect,
 } from "./call-indirect-rewriter.js";
 import {
+  EACCES,
   PROT_EXEC,
+  PROT_READ,
+  PROT_WRITE,
   createBoundedModuleCache,
   createPosixExecArena,
+  createSharedExecSabState,
 } from "./posix-exec-arena.js";
 
 export const POSIX_EXEC_IMPORT_NAMESPACE = "wasm_exec_mem";
@@ -72,8 +76,10 @@ export function createPosixExecWorkerProvider(options = {}) {
         inlineFastCheck,
         addressType: address,
       });
+      const execSab = createSharedExecSabState().buffer;
       return {
         wasmBytes: res.wasmBytes,
+        execSab,
         meta: {
           missHandlerSlot: res.missHandlerSlot,
           exportedTableName: res.exportedTableName,
@@ -131,6 +137,7 @@ export function createPosixExecWorkerProvider(options = {}) {
           memory,
           table,
           shadowTable: tailTable instanceof WebAssembly.Table ? tailTable : null,
+          getShadowTable: typeof getTailTable === "function" ? getTailTable : null,
           baseSlot,
           maxSlots,
           codeCache,
@@ -171,6 +178,21 @@ export function createPosixExecWorkerProvider(options = {}) {
         resolveTableFunction(fnPtr) {
           const a = ensureArena();
           return a ? a.resolveFunction(fnPtr) : null;
+        },
+        beforeSyscall(nr, a0, a1, a2, a3, a4, a5) {
+          if (nr === SYS_MMAP && (Number(a2) & PROT_EXEC) !== 0) {
+            const prot = Number(a2);
+            const a = ensureArena();
+            if (a && a.stats().mdweEnabled) {
+              return { returnValue: BigInt(EACCES) };
+            }
+            if (!allowWxe && (prot & (PROT_WRITE | PROT_EXEC)) === (PROT_WRITE | PROT_EXEC)) {
+              return { returnValue: BigInt(EACCES) };
+            }
+            const dataProt = (prot & ~PROT_EXEC) || PROT_READ;
+            return { args: [a0, a1, BigInt(dataProt), a3, a4, a5] };
+          }
+          return undefined;
         },
         onSyscall(nr, a0, a1, a2, result, a3 = 0n, a4 = 0n) {
           switch (nr) {

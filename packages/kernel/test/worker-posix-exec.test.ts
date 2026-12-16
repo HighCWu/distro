@@ -58,7 +58,9 @@ test("kernel loadWorkerImportProviders loads @wasys-dev/code-arena/posix-exec-wo
   const transformed = provider.transformModule!(tailPrepared.bytes, { dynamic: true, address: "i64" });
   const wasmBytes = transformed instanceof Uint8Array ? transformed : transformed.wasmBytes;
   const meta = transformed instanceof Uint8Array ? undefined : transformed.meta;
+  const execSab = transformed instanceof Uint8Array ? undefined : transformed.execSab;
   assert.equal(WebAssembly.validate(wasmBytes.slice()), true);
+  assert.equal(execSab instanceof SharedArrayBuffer, true);
 
   const mem = new WebAssembly.Memory({
     initial: 512n,
@@ -78,6 +80,7 @@ test("kernel loadWorkerImportProviders loads @wasys-dev/code-arena/posix-exec-wo
     address: "i64",
     getMainInstance: () => inst,
     transformMeta: meta,
+    sharedExecSab: execSab,
     emit() {},
   });
 
@@ -94,5 +97,11 @@ test("kernel loadWorkerImportProviders loads @wasys-dev/code-arena/posix-exec-wo
   assert.equal((inst.exports.call_raw as (p: bigint, x: bigint) => bigint)(1n, 10n), 41n);
   assert.equal(typeof adapter.resolveTableFunction?.(1n), "function");
   assert.equal((adapter.resolveTableFunction!(1n) as (x: bigint) => bigint)(10n), 41n);
+  assert.deepEqual(adapter.beforeSyscall?.(222, 0n, 4096n, 0x5n, 0x22n, -1n, 0n), {
+    args: [0n, 4096n, 0x1n, 0x22n, -1n, 0n],
+  });
+  assert.deepEqual(adapter.beforeSyscall?.(222, 0n, 4096n, 0x7n, 0x22n, -1n, 0n), {
+    returnValue: -13n,
+  });
   adapter.retire?.();
 });

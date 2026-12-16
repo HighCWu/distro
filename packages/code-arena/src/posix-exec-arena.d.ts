@@ -44,6 +44,7 @@ export interface CreatePosixExecArenaOptions {
   memory: WebAssembly.Memory;
   table: WebAssembly.Table;
   shadowTable?: WebAssembly.Table | null;
+  getShadowTable?: (() => WebAssembly.Table | null) | null;
   baseSlot?: number;
   maxSlots?: number;
   codeCache?: unknown;

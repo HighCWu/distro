@@ -25,7 +25,7 @@ export interface PosixExecWorkerProvider {
   transformModule(
     bytes: Uint8Array,
     options?: { dynamic?: boolean; address?: "i32" | "i64" },
-  ): { wasmBytes: Uint8Array; meta: PosixExecWorkerTransformMeta };
+  ): { wasmBytes: Uint8Array; execSab: SharedArrayBuffer; meta: PosixExecWorkerTransformMeta };
   createInstance(options: {
     memory: WebAssembly.Memory;
     address: "i32" | "i64";
@@ -37,6 +37,15 @@ export interface PosixExecWorkerProvider {
     imports: WebAssembly.Imports;
     onInstantiated(mainInstance: WebAssembly.Instance): void;
     resolveTableFunction(fnPtr: bigint | number): CallableFunction | null;
+    beforeSyscall(
+      nr: number,
+      a0: bigint,
+      a1: bigint,
+      a2: bigint,
+      a3: bigint,
+      a4: bigint,
+      a5: bigint,
+    ): { returnValue?: bigint; args?: readonly [bigint, bigint, bigint, bigint, bigint, bigint] } | undefined;
     onSyscall(
       nr: number,
       a0: bigint,

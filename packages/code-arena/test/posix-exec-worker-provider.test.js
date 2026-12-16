@@ -45,19 +45,23 @@ function buildStandardPosixCallerModule() {
 test("posix-exec-worker provider transforms standard Wasm64 binary, executes ((fn_t)buf)(x), and handles syscalls", () => {
   const provider = createPosixExecWorkerProvider({ maxSlots: 64, lookupTableCapacity: 4096 });
   const rawBytes = buildStandardPosixCallerModule();
-  const { wasmBytes, meta } = provider.transformModule(rawBytes, { dynamic: false, address: "i64" });
+  const { wasmBytes, meta, execSab } = provider.transformModule(rawBytes, { dynamic: false, address: "i64" });
 
   assert.equal(meta.missHandlerSlot, 8);
   assert.equal(meta.table0InitialSize, 8);
+  assert.ok(execSab instanceof SharedArrayBuffer);
 
   const mem = new WebAssembly.Memory({ initial: 512n, maximum: 512n, shared: true, address: "i64" });
   const table = new WebAssembly.Table({ initial: 8n, element: "anyfunc", address: "i64" });
+  let lazyTailTable = null;
   let mainInst = null;
   const adapter = provider.createInstance({
     memory: mem,
     address: "i64",
     getMainInstance: () => mainInst,
+    getTailTable: () => lazyTailTable,
     transformMeta: meta,
+    sharedExecSab: execSab,
   });
 
   mainInst = new WebAssembly.Instance(new WebAssembly.Module(wasmBytes), {
@@ -66,10 +70,13 @@ test("posix-exec-worker provider transforms standard Wasm64 binary, executes ((f
   });
   adapter.onInstantiated(mainInst);
 
+  // Simulate lazily-created dylink tailTable AFTER onInstantiated!
+  lazyTailTable = new WebAssembly.Table({ initial: table.length, element: "anyfunc", address: "i64" });
+
   // 1) Static call_indirect works without overhead
   assert.equal(mainInst.exports.call_raw(1n, 10n), 35n);
 
-  // 2) mmap(PROT_EXEC) + lazy resolveMiss + ((fn_t)buf)(x)
+  // 2) beforeSyscall strips PROT_EXEC from mmap so Linux NOMMU succeeds, and blocks W^X
   const buf = 0x01800000n;
   const bundle = encodeWfrgBundle([
     {
@@ -79,28 +86,47 @@ test("posix-exec-worker provider transforms standard Wasm64 binary, executes ((f
       body: new Uint8Array([0x00, 0x20, 0x00, 0x42, 0x07, 0x7e, 0x42, 0x02, 0x7c, 0x0b]),
     },
   ]);
+  assert.deepEqual(
+    adapter.beforeSyscall(222, 0n, BigInt(bundle.byteLength), BigInt(PROT_READ | PROT_EXEC), 0x22n, -1n, 0n),
+    { args: [0n, BigInt(bundle.byteLength), BigInt(PROT_READ), 0x22n, -1n, 0n] },
+  );
+  assert.deepEqual(
+    adapter.beforeSyscall(222, 0n, BigInt(bundle.byteLength), BigInt(PROT_READ | PROT_WRITE | PROT_EXEC), 0x22n, -1n, 0n),
+    { returnValue: -13n },
+  );
+
   new Uint8Array(mem.buffer, Number(buf), bundle.byteLength).set(bundle);
   assert.equal(adapter.onSyscall(222, buf, BigInt(bundle.byteLength), BigInt(PROT_READ | PROT_EXEC), buf, 0x22n), undefined);
   assert.equal(mainInst.exports.call_raw(buf, 10n), 72n);
 
-  // 3) Host-side resolveTableFunction (used by pthread_create / sigaction)
+  // Verify lazyTailTable received mirrored slot via getShadowTable!
   const hostResolved = adapter.resolveTableFunction(buf);
   assert.equal(typeof hostResolved, "function");
   assert.equal(hostResolved(10n), 72n);
 
-  // 4) prctl(PR_SET_MDWE) blocks subsequent mprotect(PROT_EXEC) with -EACCES (-13)
+  // 4) prctl(PR_SET_MDWE) blocks both beforeSyscall(mmap PROT_EXEC) and mprotect(PROT_EXEC)
   assert.equal(adapter.onSyscall(167, 65n, 1n, 0n, 0n), 0n);
   assert.equal(adapter.onSyscall(167, 66n, 0n, 0n, 0n), 1n);
+  assert.deepEqual(
+    adapter.beforeSyscall(222, 0n, 4096n, BigInt(PROT_READ | PROT_EXEC), 0x22n, -1n, 0n),
+    { returnValue: -13n },
+  );
   assert.equal(
     adapter.onSyscall(226, 0x01810000n, 4096n, BigInt(PROT_READ | PROT_EXEC), -38n),
     -13n,
   );
   assert.equal(adapter.onSyscall(167, 65n, 0n, 0n, 0n), 0n);
 
-  // 5) mremap & munmap
+  // 5) mremap & munmap (and verify lazyTailTable mirrors mremap)
   const buf2 = 0x01820000n;
   assert.equal(adapter.onSyscall(216, buf, BigInt(bundle.byteLength), BigInt(bundle.byteLength), buf2, 0n), undefined);
   assert.equal(mainInst.exports.call_raw(buf2, 10n), 72n);
+  let mirroredFound = false;
+  for (let s = 0n; s < lazyTailTable.length; s++) {
+    const fn = lazyTailTable.get(s);
+    if (typeof fn === "function" && fn(10n) === 72n) mirroredFound = true;
+  }
+  assert.equal(mirroredFound, true);
   assert.equal(adapter.onSyscall(215, buf2, BigInt(bundle.byteLength), 0n, 0n), undefined);
   assert.equal(adapter.resolveTableFunction(buf2), null);
 

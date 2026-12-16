@@ -113,6 +113,7 @@ export function createPosixExecArena({
   memory,
   table,
   shadowTable = null,
+  getShadowTable = null,
   baseSlot = 0,
   maxSlots = 1024,
   codeCache = null,
@@ -160,11 +161,12 @@ export function createPosixExecArena({
     }
     shadowTableIs64 = typeof shadowTable.length === "bigint";
   }
-  const shadowTableIndex = (slot) => (shadowTableIs64 ? BigInt(slot) : slot);
   const setTableSlot = (slot, fn) => {
     table.set(tableIndex(slot), fn);
-    if (shadowTable) {
-      shadowTable.set(shadowTableIndex(slot), fn);
+    const st = shadowTable ?? (typeof getShadowTable === "function" ? getShadowTable() : null);
+    if (st instanceof WebAssembly.Table && slot < Number(st.length)) {
+      const stIdx = typeof st.length === "bigint" ? BigInt(slot) : slot;
+      st.set(stIdx, fn);
     }
   };
 
@@ -1610,6 +1612,7 @@ export function createPosixExecArena({
       memory: childOptions.memory ?? memory,
       table: childOptions.table ?? table,
       shadowTable: childOptions.shadowTable ?? shadowTable,
+      getShadowTable: childOptions.getShadowTable ?? getShadowTable,
       baseSlot: childOptions.baseSlot ?? baseSlot,
       maxSlots: childOptions.maxSlots ?? maxSlots,
       codeCache: childOptions.codeCache ?? codeCache,

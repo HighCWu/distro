@@ -39,6 +39,16 @@ export interface WorkerImportInstance {
   onInstantiated?(instance: WebAssembly.Instance): void;
   /** Optional resolver for raw memory addresses or dynamic slots in host callbacks. */
   resolveTableFunction?(fn: bigint | number): CallableFunction | null;
+  /** Optional pre-syscall hook; may rewrite arguments or short-circuit with returnValue. */
+  beforeSyscall?(
+    nr: number,
+    arg0: bigint,
+    arg1: bigint,
+    arg2: bigint,
+    arg3: bigint,
+    arg4: bigint,
+    arg5: bigint,
+  ): { returnValue?: bigint; args?: readonly [bigint, bigint, bigint, bigint, bigint, bigint] } | void;
   /** Optional post-syscall hook for opted-in Worker import providers.
    * Returning a bigint overrides the syscall return value. */
   onSyscall?(
@@ -60,7 +70,7 @@ export interface WorkerImportProvider {
   transformModule?(
     bytes: Uint8Array,
     options: { dynamic: boolean; address: "i32" | "i64" },
-  ): Uint8Array | { wasmBytes: Uint8Array; meta?: unknown };
+  ): Uint8Array | { wasmBytes: Uint8Array; execSab?: SharedArrayBuffer; meta?: unknown };
   createInstance(options: WorkerImportInstanceOptions): WorkerImportInstance;
   /** Synchronously release Worker resources and emit final messages before Worker exit. */
   close?(): void;

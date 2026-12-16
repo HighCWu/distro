@@ -675,6 +675,9 @@ function user_imports({
         }
       };
     }
+    const workerImportBeforeSyscallHooks = workerImportAdapters.flatMap((adapter) =>
+      typeof adapter.beforeSyscall === "function" ? [adapter.beforeSyscall.bind(adapter)] : [],
+    );
     const workerImportSyscallHooks = workerImportAdapters.flatMap((adapter) =>
       typeof adapter.onSyscall === "function" ? [adapter.onSyscall.bind(adapter)] : [],
     );
@@ -1327,12 +1330,11 @@ function user_imports({
           (invoke) => bind_kernel_syscall64(kernel_instance.exports, invoke),
         );
       })();
-      if (workerImportSyscallHooks.length === 0) {
+      if (workerImportSyscallHooks.length === 0 && workerImportBeforeSyscallHooks.length === 0) {
         return rawSyscall;
       }
       return (...callArgs: Parameters<typeof rawSyscall>) => {
         const [nr, a0, a1, a2, a3, a4, a5] = callArgs;
-        let res = rawSyscall(...callArgs);
         const n = Number(nr);
         if (
           n === 226 || // mprotect
@@ -1345,22 +1347,53 @@ function user_imports({
           n === 288 || // pkey_mprotect
           n === 289 // pkey_alloc
         ) {
+          const origA0 = typeof a0 === "bigint" ? a0 : BigInt(a0);
+          const origA1 = typeof a1 === "bigint" ? a1 : BigInt(a1);
+          const origA2 = typeof a2 === "bigint" ? a2 : BigInt(a2);
+          const origA3 = typeof a3 === "bigint" ? a3 : BigInt(a3);
+          const origA4 = typeof a4 === "bigint" ? a4 : BigInt(a4);
+          const origA5 = typeof a5 === "bigint" ? a5 : BigInt(a5);
+          let callA0 = a0;
+          let callA1 = a1;
+          let callA2 = a2;
+          let callA3 = a3;
+          let callA4 = a4;
+          let callA5 = a5;
+          for (const beforeHook of workerImportBeforeSyscallHooks) {
+            const before = beforeHook(n, origA0, origA1, origA2, origA3, origA4, origA5);
+            if (before && before.returnValue !== undefined) {
+              return kernel_address === "i64" ? before.returnValue : Number(before.returnValue);
+            }
+            if (before && before.args) {
+              const toWord = (v: bigint) => (kernel_address === "i64" ? v : Number(v));
+              callA0 = toWord(before.args[0]);
+              callA1 = toWord(before.args[1]);
+              callA2 = toWord(before.args[2]);
+              callA3 = toWord(before.args[3]);
+              callA4 = toWord(before.args[4]);
+              callA5 = toWord(before.args[5]);
+            }
+          }
+          let res = (rawSyscall as (...args: WasmAddress[]) => WasmAddress)(
+            nr,
+            callA0,
+            callA1,
+            callA2,
+            callA3,
+            callA4,
+            callA5,
+          );
           let r = typeof res === "bigint" ? res : BigInt(res);
-          const ba0 = typeof a0 === "bigint" ? a0 : BigInt(a0);
-          const ba1 = typeof a1 === "bigint" ? a1 : BigInt(a1);
-          const ba2 = typeof a2 === "bigint" ? a2 : BigInt(a2);
-          const ba3 = typeof a3 === "bigint" ? a3 : BigInt(a3);
-          const ba4 = typeof a4 === "bigint" ? a4 : BigInt(a4);
-          const ba5 = typeof a5 === "bigint" ? a5 : BigInt(a5);
           for (const hook of workerImportSyscallHooks) {
-            const override = hook(n, ba0, ba1, ba2, r, ba3, ba4, ba5);
+            const override = hook(n, origA0, origA1, origA2, r, origA3, origA4, origA5);
             if (typeof override === "bigint") {
               r = override;
               res = kernel_address === "i64" ? r : Number(r);
             }
           }
+          return res;
         }
-        return res;
+        return rawSyscall(...callArgs);
       };
     };
     const checkpoint = () => {
@@ -1726,6 +1759,7 @@ function user_imports({
         let maximum: number;
         let dynamic: UserContext["dynamic"];
         let contextTransformMeta: Map<string, unknown> | undefined;
+        let contextExecSab: SharedArrayBuffer | undefined;
         try {
           const globals: WasmGlobalImport[] = [];
           const memories = read_wasm_memories(bytes, globals);
@@ -1798,6 +1832,9 @@ function user_imports({
             } else if (out && out.wasmBytes instanceof Uint8Array) {
               finalBytes = out.wasmBytes.slice();
               transformed = true;
+              if (out.execSab instanceof SharedArrayBuffer) {
+                contextExecSab = out.execSab;
+              }
               if (out.meta !== undefined) {
                 transformMeta ??= new Map();
                 transformMeta.set(id, out.meta);
@@ -1828,6 +1865,7 @@ function user_imports({
           ...allocated,
           ...(dynamic ? { dynamic } : {}),
           ...(contextTransformMeta ? { transformMeta: contextTransformMeta } : {}),
+          ...(contextExecSab ? { execSab: contextExecSab } : {}),
         };
         pending = next_context;
         return 0;
@@ -2283,7 +2321,7 @@ function start(
       const copy = () => copy_fork_memory_to_fresh_target(source, destination, skippedWipeRanges);
       if (profile) profile.measure("copy_ns", copy);
       else copy();
-      const { fork_wipe_ranges: _dropWipeRanges, ...restUserContext } = user_context;
+      const { fork_wipe_ranges: _dropWipeRanges, execSab: _dropExecSab, ...restUserContext } = user_context;
       user_context = { ...restUserContext, ...copied };
     } catch {
       settle_user_copy(user_copy_status, USER_COPY_NO_MEMORY);
