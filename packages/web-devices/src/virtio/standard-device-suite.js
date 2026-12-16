@@ -127,7 +127,7 @@ export function createStandardDeviceSuite(options = {}) {
 
     activeKeyboard = keyboard;
     activePointer = pointer;
-    if (soundDev && typeof kernel.SoundRingReader === "function") {
+    if (!soundUseCallbacks && soundDev && typeof kernel.SoundRingReader === "function") {
       soundRingReader = new kernel.SoundRingReader(soundDev.ring);
     }
 

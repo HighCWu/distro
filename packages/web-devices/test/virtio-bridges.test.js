@@ -840,6 +840,14 @@ test("createStandardDeviceSuite assembles kernel plugins and routes audio, displ
 
   suite.destroy();
   assert.equal(suite.getStats().destroyed, true);
+
+  // Default callback mode does not create a SoundRingReader (drainAudio() is a safe 0 no-op)
+  const cbSuite = createStandardDeviceSuite({ player });
+  const cbKit = cbSuite.createKernelPlugins({ soundDevice, SoundRingReader });
+  assert.ok(cbKit.sound);
+  assert.equal(cbSuite.drainAudio(), 0);
+  cbSuite.destroy();
+
   player.close();
   presenter.destroy();
 });

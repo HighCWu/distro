@@ -12,6 +12,7 @@ import { availableParallelism } from "node:os";
 import { Readable, Writable } from "node:stream";
 import { parseArgs } from "node:util";
 import { Worker } from "node:worker_threads";
+import { createOptionalHeadlessPlugins, resolveWorkerImportProviders } from "./device-options.ts";
 import { configureShares, type ShareArgument } from "./shares.ts";
 
 function assert(cond: unknown, message = "Assertion failed"): asserts cond {
@@ -64,6 +65,26 @@ const parsed = parseArgs({
       type: "string",
       multiple: true,
     },
+    "posix-exec": {
+      type: "boolean",
+      default: false,
+    },
+    "worker-import": {
+      type: "string",
+      multiple: true,
+    },
+    fbdev: {
+      type: "boolean",
+      default: false,
+    },
+    gpu: {
+      type: "boolean",
+      default: false,
+    },
+    sound: {
+      type: "boolean",
+      default: false,
+    },
   },
 });
 const args = parsed.values;
@@ -83,6 +104,11 @@ options:
       --share HOST:GUEST  Mount a host directory read-write (can be specified multiple times)
       --share-ro HOST:GUEST
                           Mount a host directory read-only (can be specified multiple times)
+      --posix-exec        Enable @wasys-dev/code-arena/posix-exec-worker (mprotect PROT_EXEC)
+      --worker-import S   Load an extra Worker import provider module specifier (repeatable)
+      --fbdev             Attach headless framebufferPlugin (/dev/fb0)
+      --gpu               Attach headless virtio-gpu device
+      --sound             Attach headless virtio-snd device
   -h, --help              Show this help message
 `);
   process.exit(0);
@@ -149,6 +175,14 @@ if (args.entropy) {
   devices.push(entropyDevice());
 }
 
+devices.push(
+  ...createOptionalHeadlessPlugins({
+    fbdev: args.fbdev,
+    gpu: args.gpu,
+    sound: args.sound,
+  }),
+);
+
 const openDisks = new Set<VirtioDevice>();
 const diskTerminations: Promise<void>[] = [];
 let machine: Machine;
@@ -176,10 +210,16 @@ try {
     devices.push(device);
   }
 
+  const workerImportProviders = resolveWorkerImportProviders({
+    posixExec: args["posix-exec"],
+    workerImports: args["worker-import"],
+  });
+
   machine = await bootMachine({
     args: ["root=/dev/vda", "rootwait", "init=/init", args.cmdline, shares.cmdline].filter(Boolean),
     cpus: parseInt(args.cpus, 10),
     plugins: devices,
+    ...(workerImportProviders ? { workerImportProviders } : {}),
   });
 } catch (error) {
   // bootMachine may already have closed some devices before rejecting.
