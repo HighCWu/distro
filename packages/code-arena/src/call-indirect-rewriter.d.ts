@@ -18,6 +18,8 @@ export interface RewriteCallIndirectOptions {
   fastCutoff?: number;
   dynamicFastCutoff?: boolean;
   splitSlowPath?: boolean;
+  inlineFastCheck?: boolean;
+  targetTables?: number[];
   missHandlerSlot?: number;
   lookupMemoryMode?: "mem0" | "multi-memory";
   prepareTableForExec?: boolean;
@@ -42,9 +44,14 @@ export interface RewriteCallIndirectResult {
   tableUnlocked: boolean;
   dynamicFastCutoff: boolean;
   splitSlowPath: boolean;
+  inlineFastCheck: boolean;
 }
 
-export declare function findCallIndirectSites(body: Uint8Array, startPos: number): number[];
+export declare function findCallIndirectSites(
+  body: Uint8Array,
+  startPos: number,
+  targetTables?: number[] | Set<number> | null,
+): number[];
 export declare function createMissTrampoline(
   resolveMissFn: (addr: number | bigint) => number | bigint,
   options?: { addressType?: "i32" | "i64" },

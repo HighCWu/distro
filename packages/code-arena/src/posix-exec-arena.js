@@ -4,6 +4,7 @@ import {
   rewriteCallIndirect,
 } from "./call-indirect-rewriter.js";
 import { packExecutablePayload } from "./fragment-packer.js";
+import { hashWasmBytes } from "./persistent-code-cache.js";
 
 export const PROT_NONE = 0x0;
 export const PROT_READ = 0x1;
@@ -38,15 +39,83 @@ export function createSharedExecProcessState() {
   };
 }
 
+const SAB_HEADER_BYTES = 64;
+const SAB_RING_ENTRY_U64 = 4; // [epoch, kind, start, end]
+const SAB_KIND_INVALIDATE = 1n;
+const SAB_KIND_CUTOFF_CAP = 2n;
+const SAB_KIND_SEAL = 3n;
+const SAB_KIND_UNSEAL = 4n;
+
+/**
+ * Allocates a SharedArrayBuffer-backed cross-Worker coordination ring that can be
+ * transferred via postMessage between real Web Workers without shared JS heap.
+ */
+export function createSharedExecSabState(ringCapacity = 256) {
+  if (!Number.isInteger(ringCapacity) || ringCapacity < 16 || (ringCapacity & (ringCapacity - 1)) !== 0) {
+    throw new RangeError(`ringCapacity must be a power of 2 >= 16 (got ${ringCapacity})`);
+  }
+  const buffer = new SharedArrayBuffer(SAB_HEADER_BYTES + ringCapacity * SAB_RING_ENTRY_U64 * 8);
+  const headerI32 = new Int32Array(buffer, 0, 16);
+  headerI32[1] = ringCapacity;
+  return { buffer, ringCapacity };
+}
+
+/**
+ * Bounded O(1) LRU cache for compiled WebAssembly.Modules keyed by wasmBytes hash + abiKey.
+ * Prevents V8 Wasm code-space exhaustion during long-running JIT sessions.
+ */
+export function createBoundedModuleCache({ maxEntries = 256 } = {}) {
+  if (!Number.isInteger(maxEntries) || maxEntries < 1) {
+    throw new RangeError(`maxEntries must be >= 1 (got ${maxEntries})`);
+  }
+  const entries = new Map();
+  let hits = 0;
+  let misses = 0;
+  let evictions = 0;
+
+  return {
+    getOrCompile(wasmBytes, abiKey = "default") {
+      const key = `${abiKey}:${hashWasmBytes(wasmBytes)}`;
+      const existing = entries.get(key);
+      if (existing !== undefined) {
+        hits++;
+        // Refresh LRU recency
+        entries.delete(key);
+        entries.set(key, existing);
+        return existing;
+      }
+      misses++;
+      const mod = new WebAssembly.Module(wasmBytes);
+      if (entries.size >= maxEntries) {
+        const oldestKey = entries.keys().next().value;
+        if (oldestKey !== undefined) {
+          entries.delete(oldestKey);
+          evictions++;
+        }
+      }
+      entries.set(key, mod);
+      return mod;
+    },
+    clear() {
+      entries.clear();
+    },
+    stats() {
+      return { hits, misses, evictions, size: entries.size, maxEntries };
+    },
+  };
+}
+
 export function createPosixExecArena({
   memory,
   table,
+  shadowTable = null,
   baseSlot = 0,
   maxSlots = 1024,
   codeCache = null,
   lookupTable = null,
   sharedRegistry = null,
   sharedState = null,
+  sharedSab = null,
   importTable = false,
   rewriteJitModules = false,
   missHandlerSlot = 0,
@@ -54,6 +123,7 @@ export function createPosixExecArena({
   mdwe = false,
   autoShootdown = true,
   minExecAddr = undefined,
+  memory64 = undefined,
   memoryMaxPages = undefined,
   abiKey = "posix-exec-poc-v1",
   initialRegions = null,
@@ -73,6 +143,59 @@ export function createPosixExecArena({
     throw new RangeError(
       `table length ${table.length} must be >= baseSlot + maxSlots + 1 (${baseSlot + maxSlots + 1})`,
     );
+  }
+  let shadowTableIs64 = false;
+  if (shadowTable !== null && shadowTable !== undefined) {
+    if (!(shadowTable instanceof WebAssembly.Table)) {
+      throw new TypeError("shadowTable must be a WebAssembly.Table");
+    }
+    if (Number(shadowTable.length) < baseSlot + maxSlots + 1) {
+      throw new RangeError(
+        `shadowTable length ${shadowTable.length} must be >= baseSlot + maxSlots + 1 (${baseSlot + maxSlots + 1})`,
+      );
+    }
+    shadowTableIs64 = typeof shadowTable.length === "bigint";
+  }
+  const shadowTableIndex = (slot) => (shadowTableIs64 ? BigInt(slot) : slot);
+  const setTableSlot = (slot, fn) => {
+    table.set(tableIndex(slot), fn);
+    if (shadowTable) {
+      shadowTable.set(shadowTableIndex(slot), fn);
+    }
+  };
+
+  let memoryIs64;
+  if (memory64 !== undefined) {
+    memoryIs64 = Boolean(memory64);
+  } else {
+    try {
+      memory.grow(0n);
+      memoryIs64 = true;
+    } catch {
+      memoryIs64 = false;
+    }
+  }
+  const memoryIsShared =
+    typeof SharedArrayBuffer !== "undefined" && memory.buffer instanceof SharedArrayBuffer;
+
+  const sabBuffer =
+    sharedSab instanceof SharedArrayBuffer
+      ? sharedSab
+      : sharedSab && sharedSab.buffer instanceof SharedArrayBuffer
+        ? sharedSab.buffer
+        : null;
+  const sabHeaderI32 = sabBuffer ? new Int32Array(sabBuffer, 0, 16) : null;
+  const sabHeaderU64 = sabBuffer ? new BigUint64Array(sabBuffer, 0, 8) : null;
+  const sabRingCap = sabHeaderI32 ? sabHeaderI32[1] || ((sabBuffer.byteLength - SAB_HEADER_BYTES) / 32) : 0;
+  const sabRingMask = sabRingCap > 0 ? sabRingCap - 1 : 0;
+  const sabRingU64 = sabBuffer ? new BigUint64Array(sabBuffer, SAB_HEADER_BYTES, sabRingCap * SAB_RING_ENTRY_U64) : null;
+  let localSabEpoch = sabHeaderI32 ? Atomics.load(sabHeaderI32, 0) : 0;
+  let sabSealedRanges = [];
+  if (sabHeaderU64 && lookupTable && lookupTable.hasDynamicCutoff) {
+    const sabCap = Atomics.load(sabHeaderU64, 2);
+    if (sabCap > 0n && sabCap < lookupTable.getFastCutoff()) {
+      lookupTable.setFastCutoff(sabCap);
+    }
   }
 
   if (sharedState && lookupTable) {
@@ -206,10 +329,28 @@ export function createPosixExecArena({
     return false;
   }
 
+  function publishSabEvent(kind, start, end) {
+    if (!sabHeaderI32 || !sabRingU64) return;
+    const seq = Atomics.add(sabHeaderI32, 0, 1) + 1;
+    const slotBase = ((seq - 1) & sabRingMask) * SAB_RING_ENTRY_U64;
+    sabRingU64[slotBase + 1] = kind;
+    sabRingU64[slotBase + 2] = BigInt(start);
+    sabRingU64[slotBase + 3] = BigInt(end);
+    Atomics.store(sabRingU64, slotBase, BigInt(seq));
+    localSabEpoch = seq;
+  }
+
   function lowerDynamicCutoffForExec(start) {
     const nextCutoff = start > minAddr ? start : minAddr;
     if (lookupTable && lookupTable.hasDynamicCutoff && nextCutoff < lookupTable.getFastCutoff()) {
       lookupTable.setFastCutoff(nextCutoff);
+    }
+    if (sabHeaderU64) {
+      const prevCap = Atomics.load(sabHeaderU64, 2);
+      if (prevCap === 0n || nextCutoff < prevCap) {
+        Atomics.store(sabHeaderU64, 2, nextCutoff);
+        publishSabEvent(SAB_KIND_CUTOFF_CAP, nextCutoff, 0n);
+      }
     }
     if (sharedState && (sharedState.cutoffCap === null || nextCutoff < sharedState.cutoffCap)) {
       sharedState.cutoffCap = nextCutoff;
@@ -229,6 +370,9 @@ export function createPosixExecArena({
     }
     for (const vma of lazyVmas.values()) {
       if (vma.sealed && vma.start < end && start < vma.end) return true;
+    }
+    for (const s of sabSealedRanges) {
+      if (s.start < end && start < s.end) return true;
     }
     if (sharedState) {
       for (const vma of sharedState.lazyVmas.values()) {
@@ -424,7 +568,7 @@ export function createPosixExecArena({
       overlappedSpans.push({ start: region.start, end: region.end });
 
       for (const b of removed) {
-        table.set(tableIndex(b.slot), null);
+        setTableSlot(b.slot, null);
         freeSlots.push(b.slot);
         bindingByAddr.delete(b.addr);
         if (lookupTable) lookupTable.delete(b.addr);
@@ -493,12 +637,17 @@ export function createPosixExecArena({
       }
     }
 
-    if (!localOnly && sharedState && (hadOverlap || sharedHadOverlap)) {
-      const nextEpoch = Atomics.add(sharedState.epochView, 0, 1) + 1;
-      sharedState.invalidations.push({ epoch: nextEpoch, start, end });
-      localEpoch = nextEpoch;
-      if (autoShootdown) {
-        membarrier();
+    if (!localOnly && (hadOverlap || sharedHadOverlap)) {
+      if (sabHeaderI32) {
+        publishSabEvent(SAB_KIND_INVALIDATE, start, end);
+      }
+      if (sharedState) {
+        const nextEpoch = Atomics.add(sharedState.epochView, 0, 1) + 1;
+        sharedState.invalidations.push({ epoch: nextEpoch, start, end });
+        localEpoch = nextEpoch;
+        if (autoShootdown) {
+          membarrier();
+        }
       }
     }
 
@@ -541,10 +690,64 @@ export function createPosixExecArena({
   }
 
   function syncWorker() {
-    if (!sharedState) return 0;
-    const curEpoch = Atomics.load(sharedState.epochView, 0);
-    if (curEpoch === localEpoch) return 0;
     let replayed = 0;
+    if (sabHeaderI32 && sabRingU64) {
+      const curSabEpoch = Atomics.load(sabHeaderI32, 0);
+      if (curSabEpoch !== localSabEpoch) {
+        const delta = curSabEpoch - localSabEpoch;
+        if (delta > sabRingCap || delta < 0) {
+          // Ring wrapped or overflowed: conservatively flush all local active/lazy regions
+          for (const r of Array.from(regions.values())) {
+            releaseOverlapping(r.start, r.end, { localOnly: true });
+          }
+          lazyVmas.clear();
+          const sabCap = Atomics.load(sabHeaderU64, 2);
+          if (sabCap > 0n && lookupTable && lookupTable.hasDynamicCutoff && sabCap < lookupTable.getFastCutoff()) {
+            lookupTable.setFastCutoff(sabCap);
+          }
+          replayed += delta > 0 ? delta : 1;
+        } else {
+          for (let e = localSabEpoch + 1; e <= curSabEpoch; e++) {
+            const slotBase = ((e - 1) & sabRingMask) * SAB_RING_ENTRY_U64;
+            let spin = 0;
+            let slotEpoch = Atomics.load(sabRingU64, slotBase);
+            while (slotEpoch < BigInt(e) && spin < 10000) {
+              slotEpoch = Atomics.load(sabRingU64, slotBase);
+              spin++;
+            }
+            if (slotEpoch !== BigInt(e)) {
+              for (const r of Array.from(regions.values())) {
+                releaseOverlapping(r.start, r.end, { localOnly: true });
+              }
+              lazyVmas.clear();
+              break;
+            }
+            const kind = sabRingU64[slotBase + 1];
+            const start = sabRingU64[slotBase + 2];
+            const end = sabRingU64[slotBase + 3];
+            if (kind === SAB_KIND_INVALIDATE) {
+              if (end > start) {
+                releaseOverlapping(start, end, { localOnly: true });
+                removeOverlappingLazy(start, end, { localOnly: true });
+              }
+            } else if (kind === SAB_KIND_CUTOFF_CAP) {
+              if (start > 0n && lookupTable && lookupTable.hasDynamicCutoff && start < lookupTable.getFastCutoff()) {
+                lookupTable.setFastCutoff(start);
+              }
+            } else if (kind === SAB_KIND_SEAL) {
+              sabSealedRanges.push({ start, end });
+            } else if (kind === SAB_KIND_UNSEAL) {
+              sabSealedRanges = subtractRanges(sabSealedRanges, start, end);
+            }
+            replayed++;
+          }
+        }
+        localSabEpoch = curSabEpoch;
+      }
+    }
+    if (!sharedState) return replayed;
+    const curEpoch = Atomics.load(sharedState.epochView, 0);
+    if (curEpoch === localEpoch) return replayed;
     for (const inv of sharedState.invalidations) {
       if (inv.epoch > localEpoch && inv.epoch <= curEpoch) {
         if (inv.cutoffCap !== undefined && lookupTable && lookupTable.hasDynamicCutoff) {
@@ -630,7 +833,7 @@ export function createPosixExecArena({
         }
         const slot = allocSlot();
         allocatedSlots.push(slot);
-        table.set(tableIndex(slot), fn);
+        setTableSlot(slot, fn);
         const entryAddr = start + BigInt(spec.offset);
         if (lookupTable) {
           lookupTable.set(entryAddr, slot);
@@ -673,7 +876,7 @@ export function createPosixExecArena({
       return 0;
     } catch {
       for (const s of allocatedSlots) {
-        table.set(tableIndex(s), null);
+        setTableSlot(s, null);
         freeSlots.push(s);
       }
       if (lookupTable) {
@@ -691,7 +894,8 @@ export function createPosixExecArena({
       let { wasmBytes, entries } = packExecutablePayload(raw, {
         importMemory: true,
         importTable,
-        memory64: true,
+        memory64: memoryIs64,
+        sharedMemory: memoryIsShared,
         table64: tableIs64,
         maxPages: effectiveMemoryMaxPages,
       });
@@ -705,7 +909,7 @@ export function createPosixExecArena({
           fastCutoff: lookupTable.fastCutoff,
           dynamicFastCutoff: Boolean(lookupTable.hasDynamicCutoff),
           missHandlerSlot: importTable ? missHandlerSlot : 0,
-          addressType: "i64",
+          addressType: memoryIs64 ? "i64" : "i32",
           tableAddressType: tableIs64 ? "i64" : "i32",
         }).wasmBytes;
       }
@@ -749,8 +953,11 @@ export function createPosixExecArena({
     if ((flags & (PROT_WRITE | PROT_EXEC)) === (PROT_WRITE | PROT_EXEC) && !allowWxe) {
       return EACCES;
     }
-    if ((flags & PROT_WRITE) !== 0 && hasSealedOverlap(start, end)) {
-      return EPERM;
+    if ((flags & PROT_WRITE) !== 0) {
+      syncWorker();
+      if (hasSealedOverlap(start, end)) {
+        return EPERM;
+      }
     }
 
     if ((flags & PROT_EXEC) === 0) {
@@ -878,6 +1085,13 @@ export function createPosixExecArena({
         }
       }
     }
+    if (matched > 0 && sabHeaderI32) {
+      const dupSab = sabSealedRanges.some((s) => s.start === start && s.end === end);
+      if (!dupSab) {
+        sabSealedRanges.push({ start, end });
+      }
+      publishSabEvent(SAB_KIND_SEAL, start, end);
+    }
     return matched > 0 ? 0 : EINVAL;
   }
 
@@ -981,7 +1195,7 @@ export function createPosixExecArena({
         if (registry) registry.delete(b.addr);
         const nextAddr = b.addr + delta;
         if (nextAddr >= newEnd) {
-          table.set(tableIndex(b.slot), null);
+          setTableSlot(b.slot, null);
           freeSlots.push(b.slot);
           activeEntries--;
           continue;
@@ -1014,6 +1228,9 @@ export function createPosixExecArena({
         region.end = newEnd;
         regions.set(newStart, region);
         insertSortedRegion(region);
+      }
+      if (sabHeaderI32) {
+        publishSabEvent(SAB_KIND_INVALIDATE, oldStart, oldEnd);
       }
       if (sharedState) {
         const nextEpoch = Atomics.add(sharedState.epochView, 0, 1) + 1;
@@ -1055,6 +1272,9 @@ export function createPosixExecArena({
             entries: keptSpecs,
             sealed: Boolean(sampleRec.sealed),
           });
+        }
+        if (sabHeaderI32) {
+          publishSabEvent(SAB_KIND_INVALIDATE, oldStart, oldEnd);
         }
         if (sharedState) {
           const nextEpoch = Atomics.add(sharedState.epochView, 0, 1) + 1;
@@ -1118,6 +1338,12 @@ export function createPosixExecArena({
     unregisterExecAlias(start, size);
     if (sharedState && sharedState.sealedRanges.length > 0) {
       sharedState.sealedRanges = subtractRanges(sharedState.sealedRanges, start, end);
+    }
+    if (sabHeaderI32) {
+      if (sabSealedRanges.length > 0) {
+        sabSealedRanges = subtractRanges(sabSealedRanges, start, end);
+      }
+      publishSabEvent(SAB_KIND_UNSEAL, start, end);
     }
     return 0;
   }
@@ -1223,6 +1449,26 @@ export function createPosixExecArena({
     return 0;
   }
 
+  function resolveFunction(fnPtr) {
+    syncWorker();
+    const fnBig = BigInt.asUintN(64, BigInt(fnPtr));
+    if (fnBig === 0n) return null;
+    const cutoff = lookupTable ? lookupTable.getFastCutoff() : minAddr;
+    const tableLen = BigInt(table.length);
+    if (fnBig < cutoff) {
+      return fnBig < tableLen ? table.get(tableIndex(Number(fnBig))) : null;
+    }
+    let slot = execEntry(fnBig);
+    if (slot === 0) {
+      const resolved = resolveMiss(fnBig);
+      if (resolved !== fnBig || isRegisteredStaticOverflow(fnBig)) {
+        slot = Number(resolved);
+      }
+    }
+    if (slot <= 0 || BigInt(slot) >= tableLen) return null;
+    return table.get(tableIndex(slot));
+  }
+
   function setMdwe(enabled = true) {
     mdweEnabled = Boolean(enabled);
   }
@@ -1254,12 +1500,14 @@ export function createPosixExecArena({
     return createPosixExecArena({
       memory: childOptions.memory ?? memory,
       table: childOptions.table ?? table,
+      shadowTable: childOptions.shadowTable ?? shadowTable,
       baseSlot: childOptions.baseSlot ?? baseSlot,
       maxSlots: childOptions.maxSlots ?? maxSlots,
       codeCache: childOptions.codeCache ?? codeCache,
       lookupTable: childOptions.lookupTable ?? null,
       sharedRegistry: childOptions.sharedRegistry ?? null,
       sharedState: childOptions.sharedState ?? null,
+      sharedSab: childOptions.sharedSab ?? null,
       importTable: childOptions.importTable ?? importTable,
       rewriteJitModules: childOptions.rewriteJitModules ?? rewriteJitModules,
       missHandlerSlot: childOptions.missHandlerSlot ?? missHandlerSlot,
@@ -1267,6 +1515,7 @@ export function createPosixExecArena({
       mdwe: childOptions.mdwe ?? mdweEnabled,
       autoShootdown: childOptions.autoShootdown ?? autoShootdown,
       minExecAddr: childOptions.minExecAddr ?? minAddr,
+      memory64: childOptions.memory64 ?? memoryIs64,
       memoryMaxPages: childOptions.memoryMaxPages ?? effectiveMemoryMaxPages,
       abiKey: childOptions.abiKey ?? abiKey,
       initialRegions: inheritedRegions,
@@ -1352,6 +1601,7 @@ export function createPosixExecArena({
     membarrier,
     setMdwe,
     execEntry,
+    resolveFunction,
     registerStaticSlot,
     registerStaticRange,
     cloneForForkChild,

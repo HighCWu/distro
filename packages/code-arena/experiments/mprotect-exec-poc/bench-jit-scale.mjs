@@ -195,10 +195,19 @@ const rwSmallM1 = rewriteCallIndirect(rawSmall, {
   lookupTableCapacity: lookupTableM1.capacity,
   fastCutoff: lookupTableM1.fastCutoff,
 });
+const rwSmallInline = rewriteCallIndirect(rawSmall, {
+  lookupTableBase: lookupTable.baseOffset,
+  lookupTableCapacity: lookupTable.capacity,
+  fastCutoff: lookupTable.fastCutoff,
+  inlineFastCheck: true,
+});
 const plainInst = new WebAssembly.Instance(new WebAssembly.Module(rawSmall), { env: { memory: mem, table } });
 const rwInst = new WebAssembly.Instance(new WebAssembly.Module(rwSmall.wasmBytes), { env: { memory: mem, table } });
 const rwInstM1 = new WebAssembly.Instance(new WebAssembly.Module(rwSmallM1.wasmBytes), {
   env: { memory: mem, table, [LOOKUP_MEMORY_IMPORT_NAME]: ltMem1 },
+});
+const rwInstInline = new WebAssembly.Instance(new WebAssembly.Module(rwSmallInline.wasmBytes), {
+  env: { memory: mem, table },
 });
 
 const jitAddr = 0x02000000; // >= 16 MiB fastCutoff
@@ -231,6 +240,8 @@ plainInst.exports.bench_loop(1n, 50000);
 rwInst.exports.bench_loop(1n, 50000);
 rwInst.exports.bench_loop(BigInt(jitAddr), 50000);
 rwInstM1.exports.bench_loop(BigInt(jitAddr), 50000);
+rwInstInline.exports.bench_loop(1n, 50000);
+rwInstInline.exports.bench_loop(BigInt(jitAddr), 50000);
 for (let i = 0; i < 10000; i++) hostApi.invoke(arenaId, 0, 0, BigInt(i));
 
 const ITERS = 5000000;
@@ -250,6 +261,14 @@ const tM0 = process.hrtime.bigint();
 const sumDynM1 = rwInstM1.exports.bench_loop(BigInt(jitAddr), ITERS);
 const tM1 = process.hrtime.bigint();
 
+const tI0 = process.hrtime.bigint();
+const sumInlineStatic = rwInstInline.exports.bench_loop(1n, ITERS);
+const tI1 = process.hrtime.bigint();
+
+const tID0 = process.hrtime.bigint();
+const sumInlineDyn = rwInstInline.exports.bench_loop(BigInt(jitAddr), ITERS);
+const tID1 = process.hrtime.bigint();
+
 const H_ITERS = 1000000;
 const tH0 = process.hrtime.bigint();
 let sumHost = 0n;
@@ -260,11 +279,15 @@ const plainNs = Number(tP1 - tP0) / ITERS;
 const staticNs = Number(tS1 - tS0) / ITERS;
 const dynNs = Number(tD1 - tD0) / ITERS;
 const dynM1Ns = Number(tM1 - tM0) / ITERS;
+const inlineStaticNs = Number(tI1 - tI0) / ITERS;
+const inlineDynNs = Number(tID1 - tID0) / ITERS;
 const hostNs = Number(tH1 - tH0) / H_ITERS;
 
 console.log(`PLAIN_STATIC_CALL_INDIRECT_NS=${plainNs.toFixed(2)} sum=${sumPlain}`);
 console.log(`REWRITTEN_STATIC_FASTPATH_NS=${staticNs.toFixed(2)} overhead=${(staticNs - plainNs).toFixed(2)}ns sum=${sumStatic}`);
+console.log(`INLINE_FASTCHECK_STATIC_NS=${inlineStaticNs.toFixed(2)} overhead=${(inlineStaticNs - plainNs).toFixed(2)}ns sum=${sumInlineStatic}`);
 console.log(`REWRITTEN_RAW_ADDR_MEM0_NS=${dynNs.toFixed(2)} speedup_vs_js=${(hostNs / dynNs).toFixed(2)}x sum=${sumDyn}`);
+console.log(`INLINE_FASTCHECK_RAW_MEM0_NS=${inlineDynNs.toFixed(2)} speedup_vs_js=${(hostNs / inlineDynNs).toFixed(2)}x sum=${sumInlineDyn}`);
 console.log(`REWRITTEN_RAW_ADDR_MEM1_NS=${dynM1Ns.toFixed(2)} speedup_vs_js=${(hostNs / dynM1Ns).toFixed(2)}x sum=${sumDynM1}`);
 console.log(`JS_HOST_INVOKE_NS=${hostNs.toFixed(2)} sum=${sumHost}`);
 

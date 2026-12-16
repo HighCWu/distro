@@ -23,6 +23,8 @@ import {
 import {
   createPosixExecArena,
   createSharedExecProcessState,
+  createSharedExecSabState,
+  createBoundedModuleCache,
   F_SEAL_WRITE,
   MADV_DONTNEED,
   MAP_FIXED,
@@ -1493,4 +1495,212 @@ test("partial munmap preserves remaining sealedRanges, mremap relocates execAlia
   const cLen2 = writeWfrgMulAdd(mem, rwAddr, 7, 4);
   assert.equal(arenaA.clearCache(rxNew, cLen2), 0);
   assert.equal(tableA.get(arenaA.resolveMiss(BigInt(rxNew)))(10n), 74n);
+});
+
+test("non-shared memory64 and memory32 compile and execute WFRG cleanly without LinkError", () => {
+  // 1) Non-shared memory64 (bounded & unbounded)
+  const mem64Unshared = new WebAssembly.Memory({ initial: 16n, address: "i64" });
+  const table64 = new WebAssembly.Table({ initial: 64n, element: "anyfunc", address: "i64" });
+  const arena64 = createPosixExecArena({ memory: mem64Unshared, table: table64, baseSlot: 8, maxSlots: 32 });
+  const buf64 = 0x00020000;
+  const len64 = writeWfrgMulAdd(mem64Unshared, buf64, 5, 6);
+  assert.equal(arena64.mprotect(buf64, len64, PROT_READ | PROT_EXEC), 0);
+  assert.equal(arena64.resolveFunction(buf64)(10n), 56n);
+
+  // 2) Non-shared memory32 + table32
+  const mem32 = new WebAssembly.Memory({ initial: 8, maximum: 16 });
+  const table32 = new WebAssembly.Table({ initial: 64, element: "anyfunc" });
+  const arena32 = createPosixExecArena({ memory: mem32, table: table32, baseSlot: 8, maxSlots: 32 });
+  const buf32 = 0x00020000;
+  const wfrg32 = new Uint8Array(14 + 10);
+  const dv = new DataView(wfrg32.buffer);
+  dv.setUint32(0, WFRG_MAGIC, true);
+  dv.setUint16(4, 1, true);
+  wfrg32[6] = 1; // 1 param
+  wfrg32[7] = 1; // 1 result
+  wfrg32[8] = 0x7f; // i32
+  wfrg32[9] = 0x7f; // i32
+  dv.setUint32(10, 10, true); // bodyLen = 10
+  wfrg32.set([0x00, 0x20, 0x00, 0x41, 0x04, 0x6c, 0x41, 0x09, 0x6a, 0x0b], 14);
+  new Uint8Array(mem32.buffer, buf32, wfrg32.length).set(wfrg32);
+  assert.equal(arena32.mprotect(buf32, wfrg32.length, PROT_READ | PROT_EXEC), 0);
+  assert.equal(arena32.resolveFunction(buf32)(10), 49);
+});
+
+test("shadowTable mirrors dylink tailTable, targetTables rewrites table 1, and resolveFunction resolves all tiers", () => {
+  const mem = new WebAssembly.Memory({ initial: 512n, maximum: 512n, shared: true, address: "i64" });
+  const table = new WebAssembly.Table({ initial: 128n, maximum: 128n, element: "anyfunc", address: "i64" });
+  const tailTable = new WebAssembly.Table({ initial: 128n, maximum: 128n, element: "anyfunc", address: "i64" });
+  const ltMem = createPrivateLookupMemory(4096);
+  const lt = createExecLookupTable({ memory: ltMem, capacity: 4096 });
+  const arena = createPosixExecArena({
+    memory: mem,
+    table,
+    shadowTable: tailTable,
+    baseSlot: 16,
+    maxSlots: 64,
+    lookupTable: lt,
+    missHandlerSlot: 2,
+  });
+  const missTramp = createMissTrampoline((addr) => arena.resolveMiss(addr), { addressType: "i64" });
+  table.set(2n, missTramp);
+  tailTable.set(2n, missTramp);
+
+  // Module with static func in table 0 & table 1, calling return_call_indirect on table 1!
+  const magic = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
+  const sec = (id, b) => [id, ...lebU32(b.length), ...b];
+  const str = (s) => [s.length, ...new TextEncoder().encode(s)];
+  function lebU32(n) {
+    const out = [];
+    let v = n >>> 0;
+    do { let b = v & 0x7f; v >>>= 7; if (v !== 0) b |= 0x80; out.push(b); } while (v !== 0);
+    return out;
+  }
+  const modDual = new Uint8Array([
+    ...magic,
+    ...sec(1, [2, 0x60, 1, 0x7e, 1, 0x7e, 0x60, 2, 0x7e, 0x7e, 1, 0x7e]),
+    ...sec(2, [
+      3,
+      ...str("env"), ...str("memory"), 0x02, 0x07, ...lebU32(512), ...lebU32(512),
+      ...str("env"), ...str("table"), 0x01, 0x70, 0x04, 0x40,
+      ...str("env"), ...str("tail_table"), 0x01, 0x70, 0x04, 0x40,
+    ]),
+    ...sec(3, [2, 0, 1]),
+    ...sec(7, [2, ...str("static_fn"), 0x00, 0, ...str("tail_call_t1"), 0x00, 1]),
+    ...sec(9, [1, 0x02, 0x01, 0x42, 0x01, 0x0b, 0x00, 0x01, 0x00]), // active table 1 at offset 1
+    ...sec(10, [
+      2,
+      10, 0x00, 0x20, 0x00, 0x42, 0x02, 0x7e, 0x42, 0x03, 0x7c, 0x0b,
+      9, 0x00, 0x20, 0x01, 0x20, 0x00, 0x13, 0x00, 0x01, 0x0b, // return_call_indirect type=0 table=1
+    ]),
+  ]);
+
+  const rw = rewriteCallIndirect(modDual, {
+    lookupMemoryMode: "multi-memory",
+    lookupTableCapacity: lt.capacity,
+    targetTables: [0, 1],
+    missHandlerSlot: 2,
+  });
+  const inst = new WebAssembly.Instance(new WebAssembly.Module(rw.wasmBytes), {
+    env: { memory: mem, table, tail_table: tailTable, [LOOKUP_MEMORY_IMPORT_NAME]: ltMem },
+  });
+  table.set(1n, inst.exports.static_fn);
+
+  // Lazy mmapExec -> resolveFunction compiles & returns callable, and tail_call_t1 resolves via table 1!
+  const buf = 0x01800000;
+  const len = writeWfrgMulAdd(mem, buf, 7, 5);
+  assert.equal(arena.mmapExec(buf, len, PROT_READ | PROT_EXEC), 0);
+  const resolvedFn = arena.resolveFunction(buf);
+  assert.equal(typeof resolvedFn, "function");
+  assert.equal(resolvedFn(10n), 75n);
+  const slot = arena.execEntry(buf);
+  assert.equal(tailTable.get(BigInt(slot))(10n), 75n);
+  assert.equal(inst.exports.tail_call_t1(BigInt(buf), 10n), 75n);
+  assert.equal(arena.resolveFunction(1n)(10n), 23n);
+  assert.equal(arena.resolveFunction(0x01890000), null); // NX returns null
+
+  assert.equal(arena.munmap(buf, len), 0);
+  assert.equal(tailTable.get(BigInt(slot)), null);
+});
+
+test("SharedArrayBuffer ring (createSharedExecSabState) coordinates Workers without sharedState and handles ring wrap", () => {
+  const mem = new WebAssembly.Memory({ initial: 512n, maximum: 512n, shared: true, address: "i64" });
+  const sab = createSharedExecSabState(16); // small 16-entry ring to test wrap-around!
+
+  const tableA = new WebAssembly.Table({ initial: 128n, maximum: 128n, element: "anyfunc", address: "i64" });
+  const ltA = createExecLookupTable({ memory: createPrivateLookupMemory(4096), capacity: 4096, dynamicCutoff: true });
+  const arenaA = createPosixExecArena({ memory: mem, table: tableA, baseSlot: 16, maxSlots: 64, lookupTable: ltA, sharedSab: sab });
+
+  const tableB = new WebAssembly.Table({ initial: 128n, maximum: 128n, element: "anyfunc", address: "i64" });
+  const ltB = createExecLookupTable({ memory: createPrivateLookupMemory(4096), capacity: 4096, dynamicCutoff: true });
+  const arenaB = createPosixExecArena({ memory: mem, table: tableB, baseSlot: 16, maxSlots: 64, lookupTable: ltB, sharedSab: sab });
+
+  // Lower cutoff & seal on Worker A -> Worker B syncs solely through SharedArrayBuffer!
+  const buf = 0x01800000;
+  const len = writeWfrgMulAdd(mem, buf, 4, 2);
+  assert.equal(arenaA.mprotect(buf, len, PROT_READ | PROT_EXEC), 0);
+  assert.equal(arenaA.sealRegion(buf, len, F_SEAL_WRITE), 0);
+  assert.equal(arenaB.mprotect(buf, len, PROT_READ | PROT_WRITE), -1); // -EPERM via SAB seal!
+
+  // Test ring wrap-around (>16 invalidations) flushes stale local region on Worker B safely
+  const buf2 = 0x01810000;
+  const len2 = writeWfrgMulAdd(mem, buf2, 6, 1);
+  assert.equal(arenaB.mprotect(buf2, len2, PROT_READ | PROT_EXEC), 0);
+  assert.ok(arenaB.execEntry(buf2) > 0);
+
+  for (let i = 0; i < 20; i++) {
+    const tmp = 0x01820000 + i * 64;
+    const tlen = writeWfrgMulAdd(mem, tmp, 2, i & 15);
+    assert.equal(arenaA.mprotect(tmp, tlen, PROT_READ | PROT_EXEC), 0);
+    assert.equal(arenaA.munmap(tmp, tlen), 0);
+  }
+  arenaB.syncWorker();
+  assert.equal(arenaB.execEntry(buf2), 0); // flushed safely on ring wrap!
+});
+
+test("createBoundedModuleCache evicts LRU entries and inlineFastCheck validates + executes cleanly", () => {
+  const lru = createBoundedModuleCache({ maxEntries: 3 });
+  const mem = new WebAssembly.Memory({ initial: 512n, maximum: 512n, shared: true, address: "i64" });
+  const table = new WebAssembly.Table({ initial: 128n, maximum: 128n, element: "anyfunc", address: "i64" });
+  const arena = createPosixExecArena({ memory: mem, table, baseSlot: 16, maxSlots: 64, codeCache: lru });
+
+  for (let i = 0; i < 5; i++) {
+    const off = 0x01800000 + i * 64;
+    const len = writeWfrgMulAdd(mem, off, i + 1, 1);
+    assert.equal(arena.mprotect(off, len, PROT_READ | PROT_EXEC), 0);
+  }
+  const st = lru.stats();
+  assert.equal(st.size, 3);
+  assert.equal(st.evictions, 2);
+
+  // inlineFastCheck: true mode
+  const magic = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
+  const sec = (id, b) => [id, ...lebU32(b.length), ...b];
+  const str = (s) => [s.length, ...new TextEncoder().encode(s)];
+  function lebU32(n) {
+    const out = [];
+    let v = n >>> 0;
+    do { let b = v & 0x7f; v >>>= 7; if (v !== 0) b |= 0x80; out.push(b); } while (v !== 0);
+    return out;
+  }
+  const mod = new Uint8Array([
+    ...magic,
+    ...sec(1, [2, 0x60, 1, 0x7e, 1, 0x7e, 0x60, 2, 0x7e, 0x7e, 1, 0x7e]),
+    ...sec(2, [
+      2,
+      ...str("env"), ...str("memory"), 0x02, 0x07, ...lebU32(512), ...lebU32(512),
+      ...str("env"), ...str("table"), 0x01, 0x70, 0x04, 0x40,
+    ]),
+    ...sec(3, [2, 0, 1]),
+    ...sec(7, [2, ...str("static_fn"), 0x00, 0, ...str("call_raw"), 0x00, 1]),
+    ...sec(9, [1, 0x00, 0x42, 0x01, 0x0b, 0x01, 0x00]),
+    ...sec(10, [
+      2,
+      10, 0x00, 0x20, 0x00, 0x42, 0x03, 0x7e, 0x42, 0x01, 0x7c, 0x0b,
+      11, 0x01, 0x01, 0x7e, 0x20, 0x01, 0x20, 0x00, 0x11, 0x00, 0x00, 0x0b,
+    ]),
+  ]);
+
+  const ltMem = createPrivateLookupMemory(4096);
+  const lt = createExecLookupTable({ memory: ltMem, capacity: 4096, dynamicCutoff: true });
+  const rw = rewriteCallIndirect(mod, {
+    lookupMemoryMode: "multi-memory",
+    lookupTableCapacity: lt.capacity,
+    dynamicFastCutoff: true,
+    inlineFastCheck: true,
+  });
+  assert.equal(rw.inlineFastCheck, true);
+  assert.ok(WebAssembly.validate(rw.wasmBytes));
+  assert.ok(rw.deltaMap.length === 1 && rw.deltaMap[0].delta > 0);
+  assert.equal(remapCodeOffset(rw.deltaMap, 1, rw.deltaMap[0].newCodeOffset), rw.deltaMap[0].origCodeOffset);
+
+  const inst = new WebAssembly.Instance(new WebAssembly.Module(rw.wasmBytes), {
+    env: { memory: mem, table, [LOOKUP_MEMORY_IMPORT_NAME]: ltMem },
+  });
+  const jitAddr = 0x01900000;
+  const jitLen = writeWfrgMulAdd(mem, jitAddr, 8, 3);
+  const inlineArena = createPosixExecArena({ memory: mem, table, baseSlot: 16, maxSlots: 64, lookupTable: lt });
+  assert.equal(inlineArena.mprotect(jitAddr, jitLen, PROT_READ | PROT_EXEC), 0);
+  assert.equal(inst.exports.call_raw(1n, 10n), 31n);
+  assert.equal(inst.exports.call_raw(BigInt(jitAddr), 10n), 83n);
 });

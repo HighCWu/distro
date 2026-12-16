@@ -87,15 +87,20 @@ function encodeImports(options) {
   const w = new ByteWriter(128);
   w.pushLebU32(count);
   if (importMemory) {
-    const memoryFlags = isMemory64 ? 0x07 : 0x03; // shared (+ memory64)
+    const isShared = options.sharedMemory !== false;
     const initialPages = options.initialPages ?? 1;
     const maxPages = options.maxPages ?? 262144;
     w.pushName("env");
     w.pushName("memory");
     w.pushByte(0x02);
-    w.pushByte(memoryFlags);
-    w.pushLebU32(initialPages);
-    w.pushLebU32(maxPages);
+    if (isShared) {
+      w.pushByte(isMemory64 ? 0x07 : 0x03); // shared + has-max (+ memory64)
+      w.pushLebU32(initialPages);
+      w.pushLebU32(maxPages);
+    } else {
+      w.pushByte(isMemory64 ? 0x04 : 0x00); // non-shared, unbounded import links with both bounded & unbounded
+      w.pushLebU32(initialPages);
+    }
   }
   if (options.importTable) {
     const tableFlags = isTable64 ? 0x04 : 0x00;

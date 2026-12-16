@@ -28,15 +28,28 @@ export interface SharedExecProcessState {
   workers: Set<PosixExecArena>;
 }
 
+export interface SharedExecSabState {
+  buffer: SharedArrayBuffer;
+  ringCapacity: number;
+}
+
+export interface BoundedModuleCache {
+  getOrCompile(wasmBytes: Uint8Array, abiKey?: string): WebAssembly.Module;
+  clear(): void;
+  stats(): { hits: number; misses: number; evictions: number; size: number; maxEntries: number };
+}
+
 export interface CreatePosixExecArenaOptions {
   memory: WebAssembly.Memory;
   table: WebAssembly.Table;
+  shadowTable?: WebAssembly.Table | null;
   baseSlot?: number;
   maxSlots?: number;
   codeCache?: unknown;
   lookupTable?: ExecLookupTable | null;
   sharedRegistry?: Map<bigint, unknown> | null;
   sharedState?: SharedExecProcessState | null;
+  sharedSab?: SharedArrayBuffer | SharedExecSabState | null;
   importTable?: boolean;
   rewriteJitModules?: boolean;
   missHandlerSlot?: number;
@@ -44,6 +57,7 @@ export interface CreatePosixExecArenaOptions {
   mdwe?: boolean;
   autoShootdown?: boolean;
   minExecAddr?: number | bigint;
+  memory64?: boolean;
   memoryMaxPages?: number;
   abiKey?: string;
 }
@@ -102,6 +116,7 @@ export interface PosixExecArena {
   membarrier(): number;
   setMdwe(enabled?: boolean): void;
   execEntry(addr: number | bigint): number;
+  resolveFunction(fnPtr: number | bigint): Function | null;
   registerStaticSlot(slot: number | bigint): boolean;
   registerStaticRange(startSlot: number | bigint, count: number): number;
   cloneForForkChild(childOptions?: Partial<CreatePosixExecArenaOptions>): PosixExecArena;
@@ -111,4 +126,6 @@ export interface PosixExecArena {
 }
 
 export declare function createSharedExecProcessState(): SharedExecProcessState;
+export declare function createSharedExecSabState(ringCapacity?: number): SharedExecSabState;
+export declare function createBoundedModuleCache(options?: { maxEntries?: number }): BoundedModuleCache;
 export declare function createPosixExecArena(options: CreatePosixExecArenaOptions): PosixExecArena;

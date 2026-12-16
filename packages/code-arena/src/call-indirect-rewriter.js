@@ -160,16 +160,16 @@ function skipSubType(bytes, pos) {
     const [rCnt, p2] = readLebU32(bytes, p);
     p = p2;
     for (let i = 0; i < rCnt; i++) p = skipValType(bytes, p);
-    return p;
+    return { pos: p, paramCount: pCnt };
   }
   if (tag === 0x5f) {
     const [fCnt, p1] = readLebU32(bytes, p);
     p = p1;
     for (let i = 0; i < fCnt; i++) p = skipFieldType(bytes, p);
-    return p;
+    return { pos: p, paramCount: 0 };
   }
   if (tag === 0x5e) {
-    return skipFieldType(bytes, p);
+    return { pos: skipFieldType(bytes, p), paramCount: 0 };
   }
   throw new Error(`unsupported Wasm type constructor 0x${tag.toString(16)}`);
 }
@@ -178,21 +178,26 @@ function countDefinedTypes(payload) {
   const [groupCount, p0] = readLebU32(payload, 0);
   let p = p0;
   let totalTypes = 0;
+  const paramCounts = [];
   for (let i = 0; i < groupCount; i++) {
     if (payload[p] === 0x4e) {
       p++;
       const [recLen, p1] = readLebU32(payload, p);
       p = p1;
       for (let j = 0; j < recLen; j++) {
-        p = skipSubType(payload, p);
+        const sub = skipSubType(payload, p);
+        p = sub.pos;
+        paramCounts.push(sub.paramCount);
         totalTypes++;
       }
     } else {
-      p = skipSubType(payload, p);
+      const sub = skipSubType(payload, p);
+      p = sub.pos;
+      paramCounts.push(sub.paramCount);
       totalTypes++;
     }
   }
-  return { groupCount, totalTypes, bodyOffset: p0 };
+  return { groupCount, totalTypes, bodyOffset: p0, paramCounts };
 }
 
 function skipBlockType(bytes, pos) {
@@ -210,7 +215,13 @@ function skipBlockType(bytes, pos) {
   return skipLeb(bytes, pos);
 }
 
-export function findCallIndirectSites(body, startPos) {
+export function findCallIndirectSites(body, startPos, targetTables = null) {
+  const tableSet =
+    targetTables instanceof Set
+      ? targetTables
+      : Array.isArray(targetTables)
+        ? new Set(targetTables)
+        : null;
   const sites = [];
   let pos = startPos;
   let depth = 1;
@@ -257,7 +268,7 @@ export function findCallIndirectSites(body, startPos) {
       pos = skipLeb(body, pos);
       const [tableIdx, p2] = readLebU32(body, pos);
       pos = p2;
-      if (tableIdx === 0) {
+      if (tableSet ? tableSet.has(tableIdx) : tableIdx === 0) {
         sites.push(instrOff);
       }
     } else if (op === 0x1c) {
@@ -331,14 +342,20 @@ export function findCallIndirectSites(body, startPos) {
   return sites;
 }
 
-function skipLocals(body) {
+function parseLocals(body) {
   const [groupCount, p0] = readLebU32(body, 0);
   let pos = p0;
+  let bodyLocalCount = 0;
   for (let i = 0; i < groupCount; i++) {
-    pos = skipLeb(body, pos);
-    pos = skipValType(body, pos);
+    const [cnt, p1] = readLebU32(body, pos);
+    bodyLocalCount += cnt;
+    pos = skipValType(body, p1);
   }
-  return pos;
+  return { groupCount, bodyLocalCount, bodyHeaderLen: pos, groupsStart: p0 };
+}
+
+function skipLocals(body) {
+  return parseLocals(body).bodyHeaderLen;
 }
 
 function makeCutoffOperand({
@@ -608,6 +625,8 @@ export function rewriteCallIndirect(
     fastCutoff = DEFAULT_FAST_CUTOFF,
     dynamicFastCutoff = false,
     splitSlowPath = true,
+    inlineFastCheck = false,
+    targetTables = [0],
     missHandlerSlot = 0,
     lookupMemoryMode = "mem0",
     prepareTableForExec = false,
@@ -670,6 +689,7 @@ export function rewriteCallIndirect(
       tableUnlocked: false,
       dynamicFastCutoff: Boolean(dynamicFastCutoff),
       splitSlowPath: Boolean(splitSlowPath),
+      inlineFastCheck: Boolean(inlineFastCheck),
     };
   }
 
@@ -877,8 +897,10 @@ export function rewriteCallIndirect(
 
   let typeSec = sections.find((s) => s.id === 1);
   let resolveTypeIdx;
+  let typeParamCounts = [];
   if (typeSec) {
-    const { groupCount, totalTypes, bodyOffset } = countDefinedTypes(typeSec.payload);
+    const { groupCount, totalTypes, bodyOffset, paramCounts } = countDefinedTypes(typeSec.payload);
+    typeParamCounts = paramCounts;
     resolveTypeIdx = totalTypes;
     const newCountLeb = encodeLebU32(groupCount + 1);
     const bodyRest = typeSec.payload.subarray(bodyOffset);
@@ -896,12 +918,23 @@ export function rewriteCallIndirect(
     });
   }
 
-  const addedFuncCount = splitSlowPath ? 2 : 1;
+  const useInlineFastCheck = Boolean(inlineFastCheck);
+  const useSplitSlowPath = !useInlineFastCheck && Boolean(splitSlowPath);
+  const addedFuncCount = useSplitSlowPath ? 2 : 1;
   let funcSec = sections.find((s) => s.id === 3);
   let numDefinedFuncs = 0;
+  const funcTypeIndices = [];
   if (funcSec) {
     const [oldCount, pRest] = readLebU32(funcSec.payload, 0);
     numDefinedFuncs = oldCount;
+    if (useInlineFastCheck) {
+      let fp = pRest;
+      for (let i = 0; i < oldCount; i++) {
+        const [tIdx, fpNext] = readLebU32(funcSec.payload, fp);
+        funcTypeIndices.push(tIdx);
+        fp = fpNext;
+      }
+    }
     const newCountLeb = encodeLebU32(oldCount + addedFuncCount);
     const rest = funcSec.payload.subarray(pRest);
     const typeLeb = encodeLebU32(resolveTypeIdx);
@@ -928,8 +961,13 @@ export function rewriteCallIndirect(
   }
 
   const resolveFuncIdx = numImportedFuncs + numDefinedFuncs;
-  const resolveSlowFuncIdx = splitSlowPath ? resolveFuncIdx + 1 : -1;
+  const resolveSlowFuncIdx = useSplitSlowPath
+    ? resolveFuncIdx + 1
+    : useInlineFastCheck
+      ? resolveFuncIdx
+      : -1;
   const callResolveInstr = new Uint8Array([0x10, ...encodeLebU32(resolveFuncIdx)]);
+  const targetTableSet = new Set(Array.isArray(targetTables) ? targetTables : [0]);
 
   const deltaMap = [];
   let rewrittenSites = 0;
@@ -938,7 +976,7 @@ export function rewriteCallIndirect(
   const hasTable = importedTableCount > 0 || definedTableCount > 0;
   const effectiveMissHandlerSlot = hasTable ? missHandlerSlot : 0;
 
-  const fastStubBody = splitSlowPath
+  const fastStubBody = useSplitSlowPath
     ? buildFastStubBody({
         isTable64,
         isLookupMem64,
@@ -958,10 +996,23 @@ export function rewriteCallIndirect(
     lookupTableCapacity,
     fastCutoff,
     dynamicFastCutoff: Boolean(dynamicFastCutoff),
-    skipFastPath: Boolean(splitSlowPath),
+    skipFastPath: useSplitSlowPath || useInlineFastCheck,
     missHandlerSlot: effectiveMissHandlerSlot,
     resolveTypeIdx,
   });
+
+  const inlineCutoffOperand = useInlineFastCheck
+    ? makeCutoffOperand({
+        isTable64,
+        isLookupMem64,
+        lookupMemIdx,
+        lookupTableBase: effectiveLookupBase,
+        lookupTableCapacity,
+        fastCutoff,
+        dynamicFastCutoff: Boolean(dynamicFastCutoff),
+      })
+    : null;
+  const inlineTablePtrLtU = isTable64 ? 0x53 : 0x49;
 
   const codeSec = sections.find((s) => s.id === 10);
   const origCodeLen = codeSec ? codeSec.payload.length : 0;
@@ -991,13 +1042,14 @@ export function rewriteCallIndirect(
       const body = payload.subarray(pBody, pBody + bodyLen);
       p = pBody + bodyLen;
 
-      const instrStart = skipLocals(body);
+      const localsInfo = parseLocals(body);
+      const instrStart = localsInfo.bodyHeaderLen;
       if (body.indexOf(0x11, instrStart) === -1 && body.indexOf(0x13, instrStart) === -1) {
         runEnd = p;
         continue;
       }
 
-      const sites = findCallIndirectSites(body, instrStart);
+      const sites = findCallIndirectSites(body, instrStart, targetTableSet);
       if (sites.length === 0) {
         runEnd = p;
         continue;
@@ -1012,36 +1064,98 @@ export function rewriteCallIndirect(
 
       rewrittenFunctions++;
       rewrittenSites += sites.length;
-      const newBodyLen = body.length + sites.length * callResolveInstr.length;
-      ensureCodeCap(5 + newBodyLen);
-      codePos = writeLebU32(codeBuf, codePos, newBodyLen);
 
-      let srcOff = 0;
-      let dstOff = 0;
-      let cumulativeDelta = 0;
-      for (const siteOff of sites) {
-        const span = siteOff - srcOff;
-        if (span > 0) {
-          codeBuf.set(body.subarray(srcOff, siteOff), codePos);
-          codePos += span;
-          dstOff += span;
+      if (useInlineFastCheck) {
+        const numParams = typeParamCounts[funcTypeIndices[f]] ?? 0;
+        const tmpLocalIdx = numParams + localsInfo.bodyLocalCount;
+        const tmpLeb = encodeLebU32(tmpLocalIdx);
+        const inlineSeq = new Uint8Array([
+          0x22, ...tmpLeb,
+          ...inlineCutoffOperand,
+          inlineTablePtrLtU,
+          0x04, tablePtrType,
+            0x20, ...tmpLeb,
+          0x05,
+            0x20, ...tmpLeb,
+            ...callResolveInstr,
+          0x0b,
+        ]);
+        const newGroupCntLeb = encodeLebU32(localsInfo.groupCount + 1);
+        const existingGroups = body.subarray(localsInfo.groupsStart, localsInfo.bodyHeaderLen);
+        const newHeaderLen = newGroupCntLeb.length + existingGroups.length + 2;
+        const headerDelta = newHeaderLen - localsInfo.bodyHeaderLen;
+        const newBodyLen = body.length + headerDelta + sites.length * inlineSeq.length;
+        ensureCodeCap(5 + newBodyLen);
+        codePos = writeLebU32(codeBuf, codePos, newBodyLen);
+
+        codeBuf.set(newGroupCntLeb, codePos);
+        codePos += newGroupCntLeb.length;
+        if (existingGroups.length > 0) {
+          codeBuf.set(existingGroups, codePos);
+          codePos += existingGroups.length;
         }
-        codeBuf.set(callResolveInstr, codePos);
-        codePos += callResolveInstr.length;
-        dstOff += callResolveInstr.length;
-        cumulativeDelta += callResolveInstr.length;
-        deltaMap.push({
-          funcIndex: numImportedFuncs + f,
-          origCodeOffset: siteOff,
-          newCodeOffset: dstOff,
-          delta: cumulativeDelta,
-        });
-        srcOff = siteOff;
-      }
-      if (srcOff < body.length) {
-        const tailLen = body.length - srcOff;
-        codeBuf.set(body.subarray(srcOff), codePos);
-        codePos += tailLen;
+        codeBuf[codePos++] = 0x01;
+        codeBuf[codePos++] = tablePtrType;
+
+        let srcOff = localsInfo.bodyHeaderLen;
+        let dstOff = newHeaderLen;
+        let cumulativeDelta = headerDelta;
+        for (const siteOff of sites) {
+          const span = siteOff - srcOff;
+          if (span > 0) {
+            codeBuf.set(body.subarray(srcOff, siteOff), codePos);
+            codePos += span;
+            dstOff += span;
+          }
+          codeBuf.set(inlineSeq, codePos);
+          codePos += inlineSeq.length;
+          dstOff += inlineSeq.length;
+          cumulativeDelta += inlineSeq.length;
+          deltaMap.push({
+            funcIndex: numImportedFuncs + f,
+            origCodeOffset: siteOff,
+            newCodeOffset: dstOff,
+            delta: cumulativeDelta,
+          });
+          srcOff = siteOff;
+        }
+        if (srcOff < body.length) {
+          const tailLen = body.length - srcOff;
+          codeBuf.set(body.subarray(srcOff), codePos);
+          codePos += tailLen;
+        }
+      } else {
+        const newBodyLen = body.length + sites.length * callResolveInstr.length;
+        ensureCodeCap(5 + newBodyLen);
+        codePos = writeLebU32(codeBuf, codePos, newBodyLen);
+
+        let srcOff = 0;
+        let dstOff = 0;
+        let cumulativeDelta = 0;
+        for (const siteOff of sites) {
+          const span = siteOff - srcOff;
+          if (span > 0) {
+            codeBuf.set(body.subarray(srcOff, siteOff), codePos);
+            codePos += span;
+            dstOff += span;
+          }
+          codeBuf.set(callResolveInstr, codePos);
+          codePos += callResolveInstr.length;
+          dstOff += callResolveInstr.length;
+          cumulativeDelta += callResolveInstr.length;
+          deltaMap.push({
+            funcIndex: numImportedFuncs + f,
+            origCodeOffset: siteOff,
+            newCodeOffset: dstOff,
+            delta: cumulativeDelta,
+          });
+          srcOff = siteOff;
+        }
+        if (srcOff < body.length) {
+          const tailLen = body.length - srcOff;
+          codeBuf.set(body.subarray(srcOff), codePos);
+          codePos += tailLen;
+        }
       }
 
       runStart = p;
@@ -1117,7 +1231,8 @@ export function rewriteCallIndirect(
     exportedTableName,
     tableUnlocked,
     dynamicFastCutoff: Boolean(dynamicFastCutoff),
-    splitSlowPath: Boolean(splitSlowPath),
+    splitSlowPath: useSplitSlowPath,
+    inlineFastCheck: useInlineFastCheck,
   };
 }
 
