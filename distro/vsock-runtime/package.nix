@@ -17,7 +17,7 @@ stdenv.mkDerivation (finalAttrs: {
   buildPhase = ''
     runHook preBuild
     $CC -I${linux.headers}/include -O2 -Wall -Wextra -Werror ${./runtime.c} -o vsock-runtime
-    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       vsock-runtime ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
     runHook postBuild
   '';

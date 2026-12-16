@@ -26,7 +26,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
     runHook preBuild
     wasm-linux-fork-cc -O2 -Wall -Wextra -Werror ${./runtime.c} -o linked.wasm
     wasm-linux-fork-finalize linked.wasm cgroup-pids
-    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       cgroup-pids ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
     runHook postBuild
   '';

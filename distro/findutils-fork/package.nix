@@ -53,7 +53,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
     cp xargs/xargs xargs.wasm
     ${sdk}/bin/wasm-linux-cc -O2 -Wall -Wextra -Werror ${./helper.c} -o find-fork-helper
     for binary in find.wasm xargs.wasm; do
-      node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+      node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
         "$binary" ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
     done
     runHook postBuild

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 import type { CloneSyscallLayout } from "./fork-continuation.ts";
-import type { DylinkWorkerSnapshot } from "./dylink_process_worker.ts";
+import type { DylinkWorkerSnapshot } from "./dylink-process-worker.ts";
 import {
   DYNAMIC_LOADER_CLAIMED,
   DYNAMIC_REPLAY_READY,

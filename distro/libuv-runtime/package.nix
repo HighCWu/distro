@@ -68,7 +68,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
       -o libuv-runtime.wasm
 
     for program in libuv-runtime.wasm libuv-helper.wasm; do
-      node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+      node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
         "$program" ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
     done
     runHook postBuild
@@ -99,7 +99,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
 
     cp ${./package.nix} ${./helper.c} ${./runtime.c} ${./runtime-test.sh} \
       ${./wasm-thread-entry.patch} \
-      ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+      ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       build/CMakeCache.txt "$materials/"
     ln -s "$src" "$materials/source"
     ln -s ${sdk.buildMaterials} "$materials/standard-sdk"

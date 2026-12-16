@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { link_dylink_graph } from "../src/dylink_linker.ts";
+import { link_dylink_graph } from "../src/dylink-linker.ts";
 
 type Address = "i32" | "i64";
 const leb = (value: number | bigint) => {

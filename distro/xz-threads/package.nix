@@ -43,7 +43,7 @@ stdenv.mkDerivation (finalAttrs: {
   postBuild = ''
     wasm-linux-cc -O2 -Wall -Wextra -Werror \
       ${./runtime.c} -o xz-threads-runtime.wasm
-    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       xz-threads-runtime.wasm ${toString platform.addressBits} \
       ${toString platform.maximumMemoryBytes}
   '';
@@ -52,7 +52,7 @@ stdenv.mkDerivation (finalAttrs: {
         xz_bin="$out/opt/xz-threads/bin/xz"
         test -x "$xz_bin"
         test -s "$out/opt/xz-threads/lib/liblzma.a"
-        node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+        node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
           "$xz_bin" ${toString platform.addressBits} \
           ${toString platform.maximumMemoryBytes}
 
@@ -71,7 +71,7 @@ stdenv.mkDerivation (finalAttrs: {
         mkdir -p "$materials/licenses/upstream"
         cp ${./package.nix} ${./runtime.c} \
           ${../busybox/check-binary.mjs} \
-          ${../../packages/kernel/src/wasm_binary.ts} \
+          ${../../packages/kernel/src/wasm-binary.ts} \
           xz-threads-runtime.wasm xz-source-version.txt \
           "$materials/"
         cp ${xz.src}/COPYING* "$materials/licenses/upstream/"

@@ -48,7 +48,7 @@ let
         -o liblinux64-abi-variadic.so
 
       for program in linux64-abi-dynamic-runtime.wasm liblinux64-abi-variadic.so; do
-        node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+        node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
           "$program" ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
       done
       runHook postBuild
@@ -85,7 +85,7 @@ let
       materials=$buildMaterials/share/linux64-abi-dynamic-materials
       mkdir -p "$materials"
       cp ${./dynamic.nix} ${./dynamic-runtime.c} ${./dynamic-library.c} \
-        ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+        ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
         "$materials/"
       cp ${dynamicSdk.configSite} "$materials/config.site"
       cp ${dynamicSdk.config} "$materials/compiler.cfg"

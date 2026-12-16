@@ -32,7 +32,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
     wasm-linux-fork-finalize vfork-linked.wasm vfork-runtime.wasm
     wasm-linux-cc -O2 -Wall -Wextra -Werror ${./helper.c} -o vfork-helper.wasm
     for program in vfork-runtime.wasm vfork-helper.wasm; do
-      node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+      node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
         "$program" ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
     done
     runHook postBuild
@@ -55,7 +55,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
     materials=$buildMaterials/share/vfork-runtime-materials
     mkdir -p "$materials"
     cp ${./package.nix} ${./main.c} ${./helper.c} ${./runtime-test.sh} \
-      ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+      ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       "$materials/"
     ln -s ${sdk.buildMaterials} "$materials/standard-sdk"
     ln -s ${sdk-fork-continuation.buildMaterials} "$materials/fork-sdk"

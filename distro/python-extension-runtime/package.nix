@@ -35,7 +35,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
       -Wl,-soname,_wasmbadinit.so -o _wasmbadinit.so
 
     for module in _wasmexample.so _wasmbadinit.so; do
-      node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+      node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
         "$module" ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
     done
     runHook postBuild
@@ -56,7 +56,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
     mkdir -p $buildMaterials/share/python-extension-runtime-materials
     cp ${./package.nix} ${./extension.c} ${./badinit.c} ${./runtime.py} \
       ${./runtime-test.sh} ${../busybox/check-binary.mjs} \
-      ${../../packages/kernel/src/wasm_binary.ts} \
+      ${../../packages/kernel/src/wasm-binary.ts} \
       $buildMaterials/share/python-extension-runtime-materials/
     ln -s ${sdk-dynamic-loader.buildMaterials} \
       $buildMaterials/share/python-extension-runtime-materials/dynamic-sdk

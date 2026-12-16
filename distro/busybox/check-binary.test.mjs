@@ -47,7 +47,7 @@ function moduleBytes({
   ]);
 }
 
-const parser = fileURLToPath(new URL("../../packages/kernel/src/wasm_binary.ts", import.meta.url));
+const parser = fileURLToPath(new URL("../../packages/kernel/src/wasm-binary.ts", import.meta.url));
 const checker = fileURLToPath(new URL("./check-binary.mjs", import.meta.url));
 
 function withFixture(body) {

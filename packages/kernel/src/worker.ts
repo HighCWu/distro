@@ -102,24 +102,24 @@ import {
   read_wasm_main_table,
   user_poll_globals_supported,
   type WasmGlobalImport,
-} from "./wasm_binary.ts";
-import { ProcessDylink } from "./dylink_process.ts";
-import { create_dylink_memory_resolver, type DylinkMemoryGrant } from "./dylink_memory_grants.ts";
-import { DylinkWorkerRuntime } from "./dylink_worker_runtime.ts";
+} from "./wasm-binary.ts";
+import { ProcessDylink } from "./dylink-process.ts";
+import { create_dylink_memory_resolver, type DylinkMemoryGrant } from "./dylink-memory-grants.ts";
+import { DylinkWorkerRuntime } from "./dylink-worker-runtime.ts";
 import {
   DylinkWorkerChannel,
   DylinkWorkerChannelError,
   type DylinkWorkerAdmissionToken,
   type DylinkWorkerChannelResult,
-} from "./dylink_worker_channel.ts";
+} from "./dylink-worker-channel.ts";
 import {
   DylinkWorkerSnapshotError,
   pack_dylink_worker_snapshot,
   unpack_dylink_worker_snapshot,
   type DylinkWorkerSnapshot,
-} from "./dylink_process_worker.ts";
-import type { WorkerHandoff } from "./dylink_worker_handoff.ts";
-import { prepare_dylink_call_metadata } from "./dylink_call_metadata.ts";
+} from "./dylink-process-worker.ts";
+import type { WorkerHandoff } from "./dylink-worker-handoff.ts";
+import { prepare_dylink_call_metadata } from "./dylink-call-metadata.ts";
 import {
   DynamicVforkState,
   dynamic_vfork_allowed,

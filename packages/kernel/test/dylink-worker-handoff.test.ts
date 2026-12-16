@@ -9,8 +9,8 @@ import {
   prepare_dylink_worker_snapshot as prepare,
   unpack_dylink_worker_snapshot as unpack,
   type DylinkWorkerSnapshot,
-} from "../src/dylink_process_worker.ts";
-import type { WorkerHandoff } from "../src/dylink_worker_handoff.ts";
+} from "../src/dylink-process-worker.ts";
+import type { WorkerHandoff } from "../src/dylink-worker-handoff.ts";
 
 function snapshot(width: "i32" | "i64", count = 520): DylinkWorkerSnapshot {
   const alias = "export_λ";

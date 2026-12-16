@@ -43,7 +43,7 @@ let
           -DSQLITE_OMIT_WAL=1 -DSQLITE_MAX_MMAP_SIZE=0 \
           -I$dev/include sqlite-source/shell.c $dev/lib/libsqlite3.a \
           -lm -o $out/bin/sqlite3
-        node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+        node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
           $out/bin/sqlite3 64 ${toString platform-wasm64.maximumMemoryBytes}
         # Preserve the upstream public-domain declaration with its original header.
         cp ${sqlite3.src}/sqlite3.h $out/share/licenses/sqlite3/sqlite3.h
@@ -79,7 +79,7 @@ let
         ${sdk-wasm64}/bin/wasm-linux-cc -O2 -pthread -Wall -Wextra -Werror \
           "''${sqlite_cflags[@]}" ${../sdk/sqlite-example.c} "''${sqlite_libs[@]}" \
           -o $out/sqlite-consumer.wasm
-        node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+        node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
           $out/sqlite-consumer.wasm 64 ${toString platform-wasm64.maximumMemoryBytes}
       '';
 in

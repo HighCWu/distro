@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { link_dylink_graph } from "../src/dylink_linker.ts";
+import { link_dylink_graph } from "../src/dylink-linker.ts";
 
 const u32 = (value: number) => {
   const bytes: number[] = [];

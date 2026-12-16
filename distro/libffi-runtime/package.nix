@@ -73,7 +73,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
     ${sdk-dynamic-loader}/bin/wasm-linux-dlopen-cc -std=c11 -O2 -Wall -Wextra -Werror \
       -I"$out/include" ${./runtime.c} "$out/lib/libffi.a" -lm \
       -o build/libffi-runtime
-    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       build/libffi-runtime ${toString platform.addressBits} \
       ${toString platform.maximumMemoryBytes}
     install -Dm755 build/libffi-runtime "$out/bin/libffi-runtime"
@@ -98,7 +98,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
       ${./ffi-linux-wasm.c} ${./ffi-module-builder.c} ${./ffi-module-builder.h} \
       ${./module-transport.c} ${./module-transport.h} ${./runtime.c} \
       ${./runtime-test.sh} ${../busybox/check-binary.mjs} \
-      ${../../packages/kernel/src/wasm_binary.ts} \
+      ${../../packages/kernel/src/wasm-binary.ts} \
       configure.host "$configureBuildDir/config.log" "$configureBuildDir/Makefile" "$materials/"
     ln -s "$src" "$materials/source"
     ln -s ${pkgs.libffi.src} "$materials/upstream-source"

@@ -2,10 +2,10 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { prepare_dylink_call_metadata } from "../src/dylink_call_metadata.ts";
-import { ProcessDylink } from "../src/dylink_process.ts";
-import { DylinkInitializationError } from "../src/dylink_linker.ts";
-import { prepare_dylink_worker_publication } from "../src/dylink_process_worker.ts";
+import { prepare_dylink_call_metadata } from "../src/dylink-call-metadata.ts";
+import { ProcessDylink } from "../src/dylink-process.ts";
+import { DylinkInitializationError } from "../src/dylink-linker.ts";
+import { prepare_dylink_worker_publication } from "../src/dylink-process-worker.ts";
 
 const u32 = (value: number) => {
   const bytes: number[] = [];

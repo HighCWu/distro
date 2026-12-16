@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ProcessDylink } from "../src/dylink_process.ts";
+import { ProcessDylink } from "../src/dylink-process.ts";
 import type { WasmAddress } from "../src/wasm.ts";
 
 function blockedLoader(address: "i32" | "i64") {

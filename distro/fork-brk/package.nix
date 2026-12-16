@@ -84,7 +84,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
     NODE
 
     for program in fork-limits brk-existing fork-existing exec-child; do
-      node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+      node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
         "$program.wasm" ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
     done
 

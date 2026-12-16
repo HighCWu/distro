@@ -24,7 +24,7 @@ stdenv.mkDerivation (finalAttrs: {
   buildPhase = ''
     runHook preBuild
     $CC -O2 -Wall -Wextra -Werror ${./runtime.c} -o posix-timer-runtime
-    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       posix-timer-runtime ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
     runHook postBuild
   '';

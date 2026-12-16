@@ -269,7 +269,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
     }}
     # Inspect the actual linked bytes: dlsym could find the symbol through
     # dependency scope even if this DSO forgot its own import-function export.
-    node ${./reexport-check.js} ${../../packages/kernel/src/wasm_binary.ts} libreexport-forwarder.so libreexport-provider.so libreexport-consumer.so
+    node ${./reexport-check.js} ${../../packages/kernel/src/wasm-binary.ts} libreexport-forwarder.so libreexport-provider.so libreexport-consumer.so
     ${linkShared {
       name = "liblazy-consumer.so";
       output = "liblazy-consumer.so";

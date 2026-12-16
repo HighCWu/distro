@@ -80,10 +80,10 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
     ${sdk}/bin/wasm-linux-cc -std=c11 -O2 -Wall -Wextra -Werror \
       -I"$out/include" ${./expat-runtime.c} "$out/lib/libexpat.a" \
       -o build/expat-runtime
-    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       build/expat-runtime ${toString platform.addressBits} \
       ${toString platform.maximumMemoryBytes}
-    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       "$out/bin/xmlwf" ${toString platform.addressBits} \
       ${toString platform.maximumMemoryBytes}
     install -Dm755 build/expat-runtime "$out/bin/expat-runtime"
@@ -102,7 +102,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
 
     cp ${./package.nix} ${./expat-runtime.c} ${./runtime-test.sh} \
       ${./xmlwf-runtime-test.sh} \
-      ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+      ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       build/CMakeCache.txt build/install_manifest.txt \
       "$materials/"
     ln -s "$src" "$materials/source"

@@ -73,7 +73,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
     sha256sum -c timeout-source.sha256
     printf '%s\0' ${lib.escapeShellArgs configureFlags} > configure-arguments.nul
     cp src/timeout timeout.wasm
-    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       timeout.wasm ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
     node --input-type=module <<'NODE'
     import assert from "node:assert/strict";
@@ -101,7 +101,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
 
     ${sdk-fork-automatic-poll-libc}/bin/wasm-linux-fork-cc -O2 -Wall -Wextra -Werror \
       ${./timeout-signal-helper.c} -o timeout-signal-helper.wasm
-    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       timeout-signal-helper.wasm ${toString platform.addressBits} \
       ${toString platform.maximumMemoryBytes}
     node --input-type=module <<'NODE'
@@ -155,7 +155,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
       timeout-source.sha256 src/timeout.c ${./package.nix} \
       ${./package.test.js} ${./runtime-test.sh} ${./native-reference.sh} \
       ${./timeout-signal-helper.c} ${../busybox/check-binary.mjs} \
-      ${../../packages/kernel/src/wasm_binary.ts} \
+      ${../../packages/kernel/src/wasm-binary.ts} \
       "$materials/"
     printf 'source=coreutils\nversion=%s\n' "$version" > "$materials/source-identity.txt"
     ln -s "$src" "$materials/source"

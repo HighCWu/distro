@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-import type { WasmDylink } from "./wasm_binary.ts";
+import type { WasmDylink } from "./wasm-binary.ts";
 
 export interface DylinkArena {
   /** First unused offset and exclusive end, in bytes or table elements. */

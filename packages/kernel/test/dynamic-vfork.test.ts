@@ -18,7 +18,7 @@ import {
   dynamic_active_workers_count,
   increment_dynamic_active_workers,
 } from "../src/dynamic-thread.ts";
-import { prepare_dylink_worker_snapshot } from "../src/dylink_process_worker.ts";
+import { prepare_dylink_worker_snapshot } from "../src/dylink-process-worker.ts";
 import type { UserContext, WasmAddress } from "../src/wasm.ts";
 
 const module = new WebAssembly.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]));

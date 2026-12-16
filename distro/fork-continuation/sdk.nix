@@ -331,7 +331,7 @@ pkgs.symlinkJoin {
           cp ${../config.site} distro/config.site
           cp ${./execution-link.test.js} distro/fork-continuation/execution-link.test.js
           cp ${../../packages/kernel/src/user-functions.ts} packages/kernel/src/user-functions.ts
-          cp ${../../packages/kernel/src/wasm_binary.ts} packages/kernel/src/wasm_binary.ts
+          cp ${../../packages/kernel/src/wasm-binary.ts} packages/kernel/src/wasm-binary.ts
           cp ${../default.nix} distro/default.nix
           node --test distro/fork-continuation/sdk.test.js
           FORK_LINK_CLANG=${lib.escapeShellArg "${llvm-toolchain}/bin/clang"} node --test distro/fork-continuation/execution-link.test.js

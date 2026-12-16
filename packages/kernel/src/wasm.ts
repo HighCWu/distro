@@ -6,9 +6,9 @@ import type { ForkSnapshot } from "./fork-continuation.ts";
 import type {
   DylinkWorkerChannelBuffers,
   DylinkWorkerParticipant,
-} from "./dylink_worker_channel.ts";
-import type { DylinkWorkerSnapshot } from "./dylink_process_worker.ts";
-import type { WasmTableType } from "./wasm_binary.ts";
+} from "./dylink-worker-channel.ts";
+import type { DylinkWorkerSnapshot } from "./dylink-process-worker.ts";
+import type { WasmTableType } from "./wasm-binary.ts";
 
 export interface Instance extends WebAssembly.Instance {
   exports: {

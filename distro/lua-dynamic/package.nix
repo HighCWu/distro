@@ -36,7 +36,7 @@ pkgs.stdenvNoCC.mkDerivation {
 
   postBuild = ''
     for program in src/lua src/luac; do
-      node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+      node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
         "$program" ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
     done
   '';

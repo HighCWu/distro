@@ -136,7 +136,7 @@ stdenv.mkDerivation (finalAttrs: {
   '';
 
   postBuild = ''
-    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       src/vim ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
   '';
 

@@ -56,7 +56,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
     runHook preBuild
     make -j"$NIX_BUILD_CORES"
 
-    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       src/m4 ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
     runHook postBuild
   '';
@@ -95,7 +95,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
 
     cp Makefile config.log config.status configure-arguments.nul \
       ${./package.nix} ${./runtime-test.sh} \
-      ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+      ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       "$materials/"
     printf 'source=GNU M4\nversion=%s\n' "$version" > "$materials/source-identity.txt"
     ln -s "$src" "$materials/source"

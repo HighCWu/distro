@@ -35,7 +35,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
       -o cxx-thinlto-runtime
 
     for program in cxx-dynamic-runtime plugin.so cxx-thinlto-runtime; do
-      node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+      node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
         "$program" ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
     done
     runHook postBuild
@@ -68,7 +68,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
     cp ${./package.nix} ${./main.cc} ${./plugin.cc} ${./shared.hpp} \
       ${./thinlto-main.cc} ${./thinlto-indirect.cc} \
       ${./runtime-test.sh} ${../busybox/check-binary.mjs} \
-      ${../../packages/kernel/src/wasm_binary.ts} \
+      ${../../packages/kernel/src/wasm-binary.ts} \
       $buildMaterials/share/cxx-dynamic-runtime-materials/
     ln -s ${sdk-dynamic-loader.buildMaterials} \
       $buildMaterials/share/cxx-dynamic-runtime-materials/dynamic-sdk

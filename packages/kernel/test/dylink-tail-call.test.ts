@@ -4,14 +4,14 @@ import test from "node:test";
 import {
   create_dylink_call_wrapper,
   create_dylink_tail_call_wrapper,
-} from "../src/dylink_call_wrapper.ts";
-import { ProcessDylink } from "../src/dylink_process.ts";
+} from "../src/dylink-call-wrapper.ts";
+import { ProcessDylink } from "../src/dylink-process.ts";
 import {
   dynamic_tail_table_import,
   prepare_wasm_dynamic_tail_calls,
   read_wasm_dynamic_imports,
-} from "../src/wasm_binary.ts";
-import { link_dylink_graph } from "../src/dylink_linker.ts";
+} from "../src/wasm-binary.ts";
+import { link_dylink_graph } from "../src/dylink-linker.ts";
 
 const header = [0, 97, 115, 109, 1, 0, 0, 0];
 const text = (name: string) => {

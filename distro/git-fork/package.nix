@@ -86,7 +86,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
 
     ${sdk}/bin/wasm-linux-cc -O2 -Wall -Wextra -Werror \
       ${./helper.c} -o git-fork-helper
-    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       git-fork-helper ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
     runHook postBuild
   '';
@@ -132,7 +132,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
       for (const name of asyncifyExports)
         assert.ok(exports.has(name), "automatic fork link omitted " + name + " from " + path);
     NODE
-      node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+      node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
         "$program" ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
       relative_program=$(realpath --relative-to="$out" "$program")
       printf '%s\n' "$relative_program" >> linked-programs.txt
@@ -147,7 +147,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
     printf '%s\n' '#!/bin/sh' 'exec /opt/git-fork/bin/git "$@"' > "$out/bin/git-fork"
     chmod 0755 "$out/bin/git-fork"
     install -Dm755 git-fork-helper "$out/bin/git-fork-helper"
-    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       "$out/bin/git-fork-helper" ${toString platform.addressBits} \
       ${toString platform.maximumMemoryBytes}
 
@@ -181,7 +181,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
     cp Makefile GIT-CFLAGS process-source.sha256 git-make-arguments.nul \
       linked-programs.txt ${./package.nix} ${./helper.c} ${./runtime-test.sh} \
       ${../zlib/package.nix} ${../busybox/check-binary.mjs} \
-      ${../../packages/kernel/src/wasm_binary.ts} \
+      ${../../packages/kernel/src/wasm-binary.ts} \
       "$materials/"
     cp COPYING "$materials/COPYING"
     ln -s "$src" "$materials/source"

@@ -204,7 +204,7 @@ stdenv.mkDerivation (finalAttrs: {
   # rather than accepting the build host or output names as ABI evidence.
   postInstall = ''
     for program in "$out/usr/bin/git" "$out/usr/libexec/git-core/git-remote-http"; do
-      node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+      node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
         "$program" ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
     done
     bash ${./install-notices.sh} . ${curl} "$out" ${./notices.md} \
@@ -299,7 +299,7 @@ stdenv.mkDerivation (finalAttrs: {
             test ! -e ${finalAttrs.finalPackage}/build.json
             test ! -e ${finalAttrs.finalPackage}/GIT-CFLAGS
             for program in usr/bin/git usr/libexec/git-core/git-remote-http; do
-              node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+              node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
                 ${finalAttrs.finalPackage}/"$program" ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
             done
             mkdir $out

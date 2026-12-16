@@ -45,7 +45,7 @@ let
               (cd ${bundle} && sha256sum --check SHA256SUMS)
               (cd ${git} && sha256sum --check ${bundle}/BINARY_SHA256SUMS)
               for program in usr/bin/git usr/libexec/git-core/git-remote-http; do
-                node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+                node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
                   ${git}/"$program" ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
               done
               ${pkgs.python313}/bin/python3 -B ${../python/verify-source-bundle.py} --profile git \

@@ -18,7 +18,7 @@ let
       ''
         mkdir -p "$out"
         wasm-linux-cc -O2 -pthread -DTASK_DELAY_RUNTIME -Wall -Wextra -Werror ${./runtime.c} -o "$out/runtime.wasm"
-        node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+        node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
           "$out/runtime.wasm" ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
         chmod 0755 "$out/runtime.wasm"
       '';
@@ -45,7 +45,7 @@ let
       ''
         mkdir -p $out/share/task-io-accounting
         wasm-linux-cc -O2 -Wall -Wextra -Werror ${./runtime.c} -o $out/runtime.wasm
-        node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+        node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
           $out/runtime.wasm ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
         chmod 0755 $out/runtime.wasm
         cp ${./runtime.c} ${./package.nix} $out/share/task-io-accounting/

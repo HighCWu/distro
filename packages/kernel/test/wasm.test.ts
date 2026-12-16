@@ -10,7 +10,7 @@ import { ethernetDevice, ethernetNetwork } from "../src/virtio/net.ts";
 import { vsockDevice } from "../src/virtio/vsock.ts";
 import { VirtioController, close_virtio_device, virtio_imports } from "../src/virtio/core.ts";
 import { serveDevice, workerDevice } from "../src/virtio/remote.ts";
-import { read_wasm_dylink, read_wasm_memories, user_memory_import } from "../src/wasm_binary.ts";
+import { read_wasm_dylink, read_wasm_memories, user_memory_import } from "../src/wasm-binary.ts";
 import {
   allocate_shared_memory,
   memory_bytes,

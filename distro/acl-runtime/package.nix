@@ -114,7 +114,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
       -o "$out/opt/acl-runtime/bin/acl-runtime"
 
     for program in getfacl setfacl chacl acl-runtime; do
-      node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+      node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
         "$out/opt/acl-runtime/bin/$program" \
         ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
     done
@@ -140,7 +140,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
       "$notices/LLD-LICENSE.TXT"
 
     cp ${./package.nix} ${./attr.nix} ${./runtime.c} ${./runtime-test.sh} \
-      ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+      ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       config.log config.status Makefile configure-arguments.nul \
       "$materials/"
     if [ -f config.h ]; then cp config.h "$materials/"; fi

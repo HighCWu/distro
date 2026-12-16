@@ -37,7 +37,7 @@ let
       ''
         mkdir -p "$out/bin" "$buildMaterials/share/prctl-mm-map"
         wasm-linux-cc -std=c11 -O2 -Wall -Wextra -Werror ${./runtime.c} -o "$out/bin/prctl-mm-map"
-        node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+        node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
           "$out/bin/prctl-mm-map" ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
         chmod 0755 "$out/bin/prctl-mm-map"
         cp ${./runtime.c} "$buildMaterials/share/prctl-mm-map/runtime.c"

@@ -35,7 +35,7 @@ stdenv.mkDerivation (finalAttrs: {
   ];
 
   postBuild = ''
-    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       programs/zstd ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
     printf '%s\n' '${zstd.version}' > zstd-source-version.txt
     test -x ${llvm-toolchain}/bin/clang
@@ -44,7 +44,7 @@ stdenv.mkDerivation (finalAttrs: {
     ${llvm-toolchain}/bin/clang --version | sed -n '1p' > llvm-toolchain-version.txt
     ${sdk}/bin/wasm-linux-cc -O2 -Wall -Wextra -Werror \
       ${./runtime.c} -o zstd-threads-runtime.wasm
-    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       zstd-threads-runtime.wasm ${toString platform.addressBits} \
       ${toString platform.maximumMemoryBytes}
   '';
@@ -56,7 +56,7 @@ stdenv.mkDerivation (finalAttrs: {
         ln -s zstd "$(dirname "$zstd_bin")/unzstd"
         ln -s zstd "$(dirname "$zstd_bin")/zstdcat"
 
-        node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+        node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
           "$zstd_bin" ${toString platform.addressBits} \
           ${toString platform.maximumMemoryBytes}
         install -Dm755 zstd-threads-runtime.wasm \
@@ -74,7 +74,7 @@ stdenv.mkDerivation (finalAttrs: {
         mkdir -p "$materials/licenses/upstream"
     cp ${./package.nix} ${./runtime.c} \
           ${../busybox/check-binary.mjs} \
-          ${../../packages/kernel/src/wasm_binary.ts} \
+          ${../../packages/kernel/src/wasm-binary.ts} \
           programs/zstd zstd-threads-runtime.wasm zstd-source-version.txt \
           sdk-compiler-version.txt llvm-toolchain-version.txt \
           "$materials/"

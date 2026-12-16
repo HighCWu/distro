@@ -82,7 +82,7 @@ pkgs.stdenvNoCC.mkDerivation {
     test -s libsqlite3.a
     test -s sqlite3.pc
     grep -qx 'prefix=/' sqlite3.pc
-    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       sqlite3 ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
     runHook postBuild
   '';
@@ -137,7 +137,7 @@ pkgs.stdenvNoCC.mkDerivation {
       "${materialDir}/config.site"
     cp config.log sqlite_cfg.h Makefile libsqlite3.a sqlite3 sqlite3.pc \
       ${./package.nix} ${../busybox/check-binary.mjs} \
-      ${../../packages/kernel/src/wasm_binary.ts} \
+      ${../../packages/kernel/src/wasm-binary.ts} \
       "${materialDir}/"
     cp -rL ${sdk}/share/linux-wasm-sdk/licenses \
       "${materialDir}/standard-sdk-licenses"

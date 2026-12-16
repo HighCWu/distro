@@ -44,7 +44,7 @@ let
           else
             ''wasm-linux-fork-finalize linked.wasm "$out/${runtimeName}"''
         }
-        node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+        node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
           $out/${runtimeName} ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
         cp ${./runtime.c} ${./package.nix} ${./README.md} $out/share/fork-poll/
         cp ${../sdk/LICENSE.MIT} $out/share/fork-poll/LICENSE.MIT

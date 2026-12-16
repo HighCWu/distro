@@ -76,7 +76,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
       -I"$out/include" -I${zlib}/include \
       ${./libpng-runtime.c} "$out/lib/libpng16.a" ${zlib}/lib/libz.a -lm \
       -o build/libpng-runtime
-    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       build/libpng-runtime ${toString platform.addressBits} \
       ${toString platform.maximumMemoryBytes}
     install -Dm755 build/libpng-runtime "$out/bin/libpng-runtime"
@@ -95,7 +95,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
     cp -r ${sdk}/share/linux-wasm-sdk/licenses "$notices/standard-sdk"
 
     cp ${./package.nix} ${./libpng-runtime.c} ${./runtime-test.sh} \
-      ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+      ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       build/CMakeCache.txt build/install_manifest.txt \
       "$materials/"
     ln -s "$src" "$materials/source"

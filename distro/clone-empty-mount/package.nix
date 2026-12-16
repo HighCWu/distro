@@ -27,7 +27,7 @@ let
         mkdir -p $out/share/clone-empty-mount
         wasm-linux-fork-cc -O2 -Wall -Wextra -Werror ${./runtime.c} -o linked.wasm
         wasm-linux-fork-finalize linked.wasm $out/runtime.wasm
-        node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+        node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
           $out/runtime.wasm ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
         cp ${./runtime.c} ${./package.nix} ${./README.md} $out/share/clone-empty-mount/
         cp ${../sdk/LICENSE.MIT} $out/share/clone-empty-mount/LICENSE.MIT

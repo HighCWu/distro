@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-import { createGeneratedCodeImports } from "../../src/GeneratedCodeImports.mjs";
-import { createPersistentCodeCache } from "../../src/PersistentCodeCache.mjs";
+import { createGeneratedCodeImports } from "../../src/generated-code-imports.js";
+import { createPersistentCodeCache } from "../../src/persistent-code-cache.js";
 import { packExecutablePayload, WFRG_MAGIC } from "./fragment-packer.mjs";
 import {
   createPosixExecArena,

@@ -32,7 +32,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
       -Wl,-soname,dladdr-plugin.so ${./plugin.c} -o dladdr-plugin.so
 
     for program in dladdr-runtime dladdr-plugin.so; do
-      node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+      node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
         "$program" ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
     done
     runHook postBuild
@@ -61,7 +61,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
     materials=$buildMaterials/share/dladdr-runtime-materials
     mkdir -p "$materials"
     cp ${./package.nix} ${./main.c} ${./plugin.c} ${./runtime-test.sh} \
-      ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+      ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       "$materials/"
     ln -s ${sdk-dynamic-loader.buildMaterials} "$materials/dynamic-sdk"
     ln -s ${sdk-dynamic-loader.compiler.licenseSource} "$materials/llvm-toolchain-source"

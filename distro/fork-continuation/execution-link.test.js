@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
 import { user_function_imports_supported } from "../../packages/kernel/src/user-functions.ts";
-import { read_wasm_memories } from "../../packages/kernel/src/wasm_binary.ts";
+import { read_wasm_memories } from "../../packages/kernel/src/wasm-binary.ts";
 
 const compiler = process.env.FORK_LINK_CLANG || "clang";
 for (const width of [32, 64]) {

@@ -25,7 +25,7 @@ stdenv.mkDerivation (finalAttrs: {
     runHook preBuild
     $CC -O2 -Wall -Wextra -Werror -Wsign-compare ${./runtime.c} \
       -o epoll-edge-oneshot-runtime
-    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       epoll-edge-oneshot-runtime ${toString platform.addressBits} \
       ${toString platform.maximumMemoryBytes}
     runHook postBuild

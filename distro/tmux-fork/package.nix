@@ -88,7 +88,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
     test -x tmux
     sha256sum -c upstream-source.sha256
     cp tmux tmux.wasm
-    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       tmux.wasm ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
     node --input-type=module <<'NODE'
     import assert from "node:assert/strict";
@@ -149,7 +149,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
     cp Makefile config.log config.status configure.ac configure-arguments.nul \
       upstream-source.sha256 ${./package.nix} ${./package.test.js} \
       ${./runtime-test.sh} ${./native-reference.sh} \
-      ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+      ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       "$materials/"
     cp COPYING "$materials/tmux-COPYING"
     cp ${ncurses.src}/COPYING "$materials/ncurses-COPYING"

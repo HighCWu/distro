@@ -38,7 +38,7 @@ let
         wasm-linux-cc ${if cpuTimers then "-DCOOPERATIVE_CPU_TIMERS=1" else ""} \
           ${if libraryCoverage then "-DCOOPERATIVE_LIBRARY_POLL=1" else ""} \
           -O2 -pthread -Wall -Wextra -Werror ${./runtime.c} -o $out/cooperative-poll.wasm
-        node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+        node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
           $out/cooperative-poll.wasm ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
         chmod 0755 $out/cooperative-poll.wasm
       '';

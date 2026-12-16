@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ProcessDylink } from "../src/dylink_process.ts";
+import { ProcessDylink } from "../src/dylink-process.ts";
 
 // Generated from distro/dladdr-runtime/plugin.c using:
 // clang --target=wasm32-unknown-unknown -O2 -fPIC -matomics -mbulk-memory -c plugin.c -o plugin.o

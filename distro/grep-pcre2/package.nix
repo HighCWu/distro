@@ -56,7 +56,7 @@ stdenv.mkDerivation (finalAttrs: {
       | grep -Eq '[[:space:]]pcre2_compile_8$'
     ${llvm-toolchain}/bin/llvm-nm --defined-only "$out/bin/grep" \
       | grep -Eq '[[:space:]]pcre2_match_8$'
-    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       "$out/bin/grep" ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
 
     notices="$out/share/licenses/grep-pcre2"
@@ -75,7 +75,7 @@ stdenv.mkDerivation (finalAttrs: {
 
     cp ${./package.nix} ${./runtime-test.sh} ${../grep/package.nix} \
       ${../grep/functionality-test.sh} ${../busybox/check-binary.mjs} \
-      ${../../packages/kernel/src/wasm_binary.ts} \
+      ${../../packages/kernel/src/wasm-binary.ts} \
       config.log config.status config.h Makefile src/Makefile \
       "$materials/"
     ln -s ${grep.src} "$materials/grep-source"

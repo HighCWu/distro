@@ -84,7 +84,7 @@ stdenv.mkDerivation (finalAttrs: {
       bash ${./check-install.sh} "$out" "$testSupport" \
       ${file}/bin/file ${busybox}/bin/busybox \
       ${toString platform.addressBits} ${toString platform.maximumMemoryBytes} \
-      ${../../packages/kernel/src/wasm_binary.ts} ${../busybox/check-binary.mjs} \
+      ${../../packages/kernel/src/wasm-binary.ts} ${../busybox/check-binary.mjs} \
       ${file} ${zlib} ${ncurses} ${readline} ${sqlite3}
   '';
 

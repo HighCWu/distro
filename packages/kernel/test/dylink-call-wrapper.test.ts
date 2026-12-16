@@ -4,7 +4,7 @@ import test from "node:test";
 import {
   create_dylink_call_wrapper,
   create_dylink_tail_call_wrapper,
-} from "../src/dylink_call_wrapper.ts";
+} from "../src/dylink-call-wrapper.ts";
 
 const leb = (value: number) => {
   const bytes: number[] = [];

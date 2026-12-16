@@ -47,7 +47,7 @@ let
             ''
               (cd ${bundle} && sha256sum --check SHA256SUMS)
               (cd ${python} && sha256sum --check ${bundle}/BINARY_SHA256SUMS)
-              node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+              node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
                 ${python}/usr/bin/python3.13 ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
               ${pkgs.python313}/bin/python3 -B ${./verify-source-bundle.py} ${spec} \
                 ${python.buildMaterials} ${bundle}/python-selected-sources.tar.gz

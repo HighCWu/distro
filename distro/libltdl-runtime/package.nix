@@ -40,7 +40,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
     wasm-linux-dlopen-cc -shared -Wl,-soname,provider.so provider.o -o provider.so
 
     for program in libltdl-runtime sample.so provider.so; do
-      node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+      node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
         "$program" ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
     done
     runHook postBuild
@@ -62,7 +62,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
 
     mkdir -p $buildMaterials/share/libltdl-runtime-materials
     cp ${./package.nix} ${./runtime.c} ${./plugin.c} ${./provider.c} ${./runtime-test.sh} \
-      ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+      ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       $buildMaterials/share/libltdl-runtime-materials/
     ln -s ${sdk-dynamic-loader.buildMaterials} \
       $buildMaterials/share/libltdl-runtime-materials/dynamic-sdk

@@ -24,7 +24,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
   buildPhase = ''
     runHook preBuild
     wasm-linux-cc -O2 -Wall -Wextra -Werror ${./runtime.c} -o file-mmap-stream.wasm
-    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       file-mmap-stream.wasm ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
     runHook postBuild
   '';

@@ -54,7 +54,7 @@ stdenv.mkDerivation (finalAttrs: {
 
   postBuild = ''
     for program in src/lua src/luac; do
-      node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+      node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
         "$program" ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
     done
   '';
@@ -113,7 +113,7 @@ stdenv.mkDerivation (finalAttrs: {
             ${sdk}/bin/wasm-linux-cc -O2 -Wall -Wextra -Werror -DLINUX_WASM_TEST_INIT \
               "''${cflags[@]}" lua-example.c "''${libs[@]}" -o $out/lua-consumer.wasm
             for program in lua-example lua-consumer; do
-              node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+              node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
                 $out/$program.wasm ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
             done
           '';

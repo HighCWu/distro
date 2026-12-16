@@ -6,8 +6,8 @@ import {
   apply_dylink_worker_publication,
   DylinkWorkerSnapshotError,
   prepare_dylink_worker_snapshot,
-} from "../src/dylink_process_worker.ts";
-import { create_dylink_worker_publication_delta } from "../src/dylink_worker_publication.ts";
+} from "../src/dylink-process-worker.ts";
+import { create_dylink_worker_publication_delta } from "../src/dylink-worker-publication.ts";
 
 const u32 = (value: number) => {
   const bytes: number[] = [];

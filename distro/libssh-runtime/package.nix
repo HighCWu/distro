@@ -82,7 +82,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
       "$out/lib/libssh.a" ${openssl}/lib/libssl.a ${openssl}/lib/libcrypto.a \
       -pthread -o libssh-runtime.wasm
 
-    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       libssh-runtime.wasm ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
     runHook postBuild
   '';
@@ -108,7 +108,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
 
     cp -r ${sdk}/share/linux-wasm-sdk/licenses "$materials/standard-sdk-licenses"
     cp ${./package.nix} ${./runtime.c} ${./runtime-test.sh} \
-      ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+      ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       build/CMakeCache.txt "$materials/"
     ln -s "$src" "$materials/source.tar.xz"
     ln -s ${sdk.buildMaterials} "$materials/standard-sdk"

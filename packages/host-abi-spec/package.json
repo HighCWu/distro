@@ -13,20 +13,19 @@
   },
   "files": [
     "README.md",
-    "index.d.ts",
-    "index.mjs",
+    "src",
     "include"
   ],
   "type": "module",
   "exports": {
     ".": {
-      "types": "./index.d.ts",
-      "default": "./index.mjs"
+      "types": "./src/index.d.ts",
+      "default": "./src/index.js"
     },
     "./include/wasm_host_abi.h": "./include/wasm_host_abi.h",
     "./package.json": "./package.json"
   },
   "scripts": {
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test test/*.test.js"
   }
 }

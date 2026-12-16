@@ -37,7 +37,7 @@ let
         ${sdk}/bin/wasm-linux-cc -O2 -Wall -Wextra -Werror -c ${./provider.c} -o provider.o
         ${sdk}/bin/wasm-linux-cc -O2 -Wall -Wextra -Werror -c ${./runtime.c} -o runtime.o
         ${sdk}/bin/wasm-linux-cc -Wl,--fatal-warnings provider.o runtime.o -o $out/bin/symbol-versions
-        node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+        node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
           $out/bin/symbol-versions ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
         cp ${../sdk/LICENSE.MIT} $out/share/licenses/symbol-versions/test-MIT
         # SDK joins expose notices through store symlinks. The installed Linux

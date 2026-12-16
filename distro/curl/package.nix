@@ -80,7 +80,7 @@ stdenv.mkDerivation (finalAttrs: {
   '';
 
   postBuild = ''
-    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       src/curl ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
   '';
 
@@ -175,7 +175,7 @@ stdenv.mkDerivation (finalAttrs: {
         cp relocated/installation/share/doc/libcurl/examples/fetch.c fetch.c
         ${sdk}/bin/wasm-linux-cc -O2 -Wall -Wextra -Werror \
           "''${cflags[@]}" fetch.c "''${libs[@]}" -o $out/bin/libcurl-fetch
-        node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+        node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
           $out/bin/libcurl-fetch ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
         cp -r relocated/installation/share/licenses/curl $out/share/licenses/
         chmod u+w $out/share/licenses/curl
@@ -200,7 +200,7 @@ stdenv.mkDerivation (finalAttrs: {
         read -ra libs <<< "$libs_text"
         ${sdk}/bin/wasm-linux-cc -O2 -Wall -Wextra -Werror -pthread \
           "''${cflags[@]}" ${./tests/resolver.c} "''${libs[@]}" -o $out/bin/curl-resolver
-        node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+        node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
           $out/bin/curl-resolver ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
         cp -r development/share/licenses/curl $out/share/licenses/
         chmod u+w $out/share/licenses/curl
@@ -233,7 +233,7 @@ stdenv.mkDerivation (finalAttrs: {
         cmake --build build --verbose
         cmake --install build --prefix "$PWD/installed"
         cp installed/bin/libcurl-fetch.wasm $out/bin/libcurl-fetch
-        node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+        node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
           $out/bin/libcurl-fetch ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
         cp -r installed/share/licenses/curl $out/share/licenses/
         # A fresh configure must not recover a missing target dependency from

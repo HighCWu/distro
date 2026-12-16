@@ -58,7 +58,7 @@ stdenv.mkDerivation (finalAttrs: {
     runHook postInstall
   '';
   postFixup = ''
-    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       $out/bin/vmstat ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
   '';
   # Hash only after the binary derivation has completed strip/fixup. Do not

@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { merge_worker_host_functions } from "../src/dylink_process.ts";
+import { merge_worker_host_functions } from "../src/dylink-process.ts";
 
 const host = () => 0;
 const map = (module: string, name: string, fn: CallableFunction = host) =>

@@ -19,27 +19,27 @@
   "exports": {
     ".": {
       "types": "./src/index.d.ts",
-      "default": "./src/index.mjs"
+      "default": "./src/index.js"
     },
     "./display": {
-      "types": "./src/display/DisplayImports.d.ts",
-      "default": "./src/display/DisplayImports.js"
+      "types": "./src/display/display-imports.d.ts",
+      "default": "./src/display/display-imports.js"
     },
     "./audio": {
-      "types": "./src/audio/AudioImports.d.ts",
-      "default": "./src/audio/AudioImports.js"
+      "types": "./src/audio/audio-imports.d.ts",
+      "default": "./src/audio/audio-imports.js"
     },
     "./gpu": {
-      "types": "./src/gpu/GpuImports.d.ts",
-      "default": "./src/gpu/GpuImports.js"
+      "types": "./src/gpu/gpu-imports.d.ts",
+      "default": "./src/gpu/gpu-imports.js"
     },
     "./wayland": {
-      "types": "./src/wayland/WaylandCompositor.d.ts",
-      "default": "./src/wayland/WaylandCompositor.js"
+      "types": "./src/wayland/wayland-compositor.d.ts",
+      "default": "./src/wayland/wayland-compositor.js"
     },
     "./worker": {
-      "types": "./src/WorkerImports.d.ts",
-      "default": "./src/WorkerImports.mjs"
+      "types": "./src/worker-imports.d.ts",
+      "default": "./src/worker-imports.js"
     },
     "./display/*": "./src/display/*",
     "./audio/*": "./src/audio/*",
@@ -48,6 +48,6 @@
     "./package.json": "./package.json"
   },
   "scripts": {
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test test/*.test.js"
   }
 }

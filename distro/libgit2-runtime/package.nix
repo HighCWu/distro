@@ -170,7 +170,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
       ${openssl}/lib/libcrypto.a \
       -pthread \
       -o build/runtime/libgit2-runtime.wasm
-    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       build/runtime/libgit2-runtime.wasm ${toString platform.addressBits} \
       ${toString platform.maximumMemoryBytes}
 

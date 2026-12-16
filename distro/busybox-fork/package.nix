@@ -79,7 +79,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
     ${sdk}/bin/wasm-linux-cc -O2 -Wall -Wextra -Werror \
       ${./helper.c} -o busybox-fork-helper
     for binary in busybox busybox-fork-helper; do
-      node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+      node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
         "$binary" ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
     done
     sha256sum -c source-checksum.sha256
@@ -107,7 +107,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
     cp .config include/autoconf.h include/common_bufsiz.h source-checksum.sha256 \
       ${./package.nix} ${./configure.sh} ${./helper.c} ${./runtime-test.sh} \
       ${./package.test.js} ${../busybox/check-binary.mjs} \
-      ${../../packages/kernel/src/wasm_binary.ts} \
+      ${../../packages/kernel/src/wasm-binary.ts} \
       "$materials/"
     cp ${upstreamPatchManifest} "$materials/upstream-patches.json"
     ${upstreamPatchCopies}

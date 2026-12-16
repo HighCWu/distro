@@ -2,17 +2,17 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { DylinkWorkerChannel, type DylinkWorkerReservation } from "../src/dylink_worker_channel.ts";
-import { ProcessDylink } from "../src/dylink_process.ts";
-import { DylinkWorkerReceiver } from "../src/dylink_worker_receiver.ts";
-import { DylinkWorkerPublicationAbort } from "../src/dylink_worker_abort.ts";
+import { DylinkWorkerChannel, type DylinkWorkerReservation } from "../src/dylink-worker-channel.ts";
+import { ProcessDylink } from "../src/dylink-process.ts";
+import { DylinkWorkerReceiver } from "../src/dylink-worker-receiver.ts";
+import { DylinkWorkerPublicationAbort } from "../src/dylink-worker-abort.ts";
 import {
   coordinateDylinkWorkerAbort,
   createDylinkWorkerAbortDeadline,
-} from "../src/dylink_worker_abort_coordinator.ts";
-import { DylinkWorkerWriter } from "../src/dylink_worker_writer.ts";
-import type { DylinkWorkerSnapshot } from "../src/dylink_process_worker.ts";
-import { create_dylink_worker_publication_delta } from "../src/dylink_worker_publication.ts";
+} from "../src/dylink-worker-abort-coordinator.ts";
+import { DylinkWorkerWriter } from "../src/dylink-worker-writer.ts";
+import type { DylinkWorkerSnapshot } from "../src/dylink-process-worker.ts";
+import { create_dylink_worker_publication_delta } from "../src/dylink-worker-publication.ts";
 
 function u32(value: number): number[] {
   const bytes: number[] = [];

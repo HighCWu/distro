@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import { read_wasm_function_import_probe } from "./wasm_binary.ts";
+import { read_wasm_function_import_probe } from "./wasm-binary.ts";
 import type { WorkerImportFunctionSignature, WorkerImportValueType } from "./worker-imports.ts";
 
 const leb = (n: number): number[] =>

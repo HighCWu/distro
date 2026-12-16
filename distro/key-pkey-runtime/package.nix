@@ -25,7 +25,7 @@ stdenv.mkDerivation (finalAttrs: {
     openssl pkcs8 -topk8 -nocrypt -in test-private.pem -outform DER -out test-private.der
     rm test-private.pem
     $CC -O2 -Wall -Wextra -Werror ${./runtime.c} -o key-pkey-runtime
-    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       key-pkey-runtime ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
     runHook postBuild
   '';

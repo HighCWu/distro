@@ -41,7 +41,7 @@ let
         node ${./images.mjs} ${toString platform.addressBits} $out
         wasm-linux-cc -O2 -Wall -Wextra -Werror ${./runtime.c} -o $out/runtime.wasm
         for mode in runtime good immutable width float syscall-width syscall-result syscall-arity poll-result entry-missing entry-argument entry-result entry-kind; do
-          node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+          node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
             $out/$mode.wasm ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
           chmod 0755 $out/$mode.wasm
         done

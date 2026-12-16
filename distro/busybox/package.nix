@@ -164,7 +164,7 @@ stdenv.mkDerivation (finalAttrs: {
     runHook preBuild
     unset NIX_CFLAGS_LINK
     make -j$NIX_BUILD_CORES CC="$CC" HOSTCC="$CC_FOR_BUILD" CFLAGS_busybox="$linkerFlags" ${lib.optionalString debug "SKIP_STRIP=y"}
-    node ${./check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+    node ${./check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       busybox ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
     runHook postBuild
   '';
@@ -182,10 +182,10 @@ stdenv.mkDerivation (finalAttrs: {
       ${buildMetadata} ${./source-bundle.README.md} \
       ${lib.escapeShellArgs finalAttrs.patches}
     cp ${./check-binary.mjs} "$buildMaterials/check-binary.mjs"
-    cp ${../../packages/kernel/src/wasm_binary.ts} "$buildMaterials/wasm_binary.ts"
+    cp ${../../packages/kernel/src/wasm-binary.ts} "$buildMaterials/wasm-binary.ts"
     cp ${./notices.md} "$buildMaterials/notices.md"
     cp ${./hush-nounset-test.sh} "$buildMaterials/hush-nounset-test.sh"
-    (cd "$buildMaterials" && sha256sum check-binary.mjs wasm_binary.ts notices.md hush-nounset-test.sh >> SHA256SUMS)
+    (cd "$buildMaterials" && sha256sum check-binary.mjs wasm-binary.ts notices.md hush-nounset-test.sh >> SHA256SUMS)
     runHook postInstall
   '';
 

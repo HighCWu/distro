@@ -6,7 +6,7 @@ import {
   read_wasm_memories,
   user_memory_import,
   user_poll_globals_supported,
-} from "../../packages/kernel/src/wasm_binary.ts";
+} from "../../packages/kernel/src/wasm-binary.ts";
 import { user_module_imports_supported } from "../../packages/kernel/src/wasm.ts";
 import { user_function_imports_supported } from "../../packages/kernel/src/user-functions.ts";
 

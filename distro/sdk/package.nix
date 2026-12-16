@@ -239,7 +239,7 @@ let
             SDK_LINK_CC=${cc}/bin/wasm-linux-cc \
               SDK_LINK_CXX=${cxx}/bin/wasm-linux-c++ \
               SDK_LINK_AR=${llvm-toolchain}/bin/llvm-ar \
-              SDK_LINK_PARSER=${../../packages/kernel/src/wasm_binary.ts} \
+              SDK_LINK_PARSER=${../../packages/kernel/src/wasm-binary.ts} \
               SDK_LINK_BITS=${toString platform.addressBits} \
               SDK_LINK_MAXIMUM=${toString platform.maximumMemoryBytes} \
               node --test ${./link-driver.test.js}
@@ -454,7 +454,7 @@ let
         node ${./check-modern-eh.mjs} runtime.s
         wasm-linux-c++ "''${flags[@]}" -c ${../toolchain-smoke/runtime-cxx.cc} -o runtime.o
         wasm-linux-c++ -pthread -Wl,--fatal-warnings runtime.o -o $out/runtime-cxx.wasm
-        node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+        node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
           $out/runtime-cxx.wasm ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
         chmod 0755 $out/runtime-cxx.wasm
       '';
@@ -477,7 +477,7 @@ let
           SDK_TEST_PKG_CONFIG=${sdk}/bin/wasm-linux-pkg-config \
           SDK_TEST_OUTPUT_DIRECTORY=$out \
           node --test ${./.}/installed-consumer-test.js
-        node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+        node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
           $out/sdk-example.wasm ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
         chmod 0755 $out/sdk-example.wasm
       '';

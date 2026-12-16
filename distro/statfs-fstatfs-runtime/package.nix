@@ -26,7 +26,7 @@ stdenv.mkDerivation (finalAttrs: {
     runHook preBuild
     $CC -std=c11 -O2 -Wall -Wextra -Werror -Wsign-compare ${./runtime.c} \
       -o statfs-fstatfs-runtime
-    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       statfs-fstatfs-runtime ${toString platform.addressBits} \
       ${toString platform.maximumMemoryBytes}
     runHook postBuild

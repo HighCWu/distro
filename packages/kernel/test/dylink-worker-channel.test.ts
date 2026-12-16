@@ -8,7 +8,7 @@ import {
   DylinkWorkerChannel,
   type DylinkWorkerChannelPhase,
   type DylinkWorkerParticipant,
-} from "../src/dylink_worker_channel.ts";
+} from "../src/dylink-worker-channel.ts";
 
 const workerSource = `
   const { parentPort, workerData } = require("node:worker_threads");
@@ -81,7 +81,7 @@ async function makeWorker(
   const worker = new Worker(workerSource, {
     eval: true,
     workerData: {
-      module: new URL("../src/dylink_worker_channel.ts", import.meta.url).href,
+      module: new URL("../src/dylink-worker-channel.ts", import.meta.url).href,
       shared: channel.shared,
     },
   });

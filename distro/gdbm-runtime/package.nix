@@ -86,7 +86,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
       -I"$(pwd -P)" -I"$(pwd -P)/src" \
       ${./runtime.c} src/.libs/libgdbm.a \
       -o build/runtime/gdbm-runtime.wasm
-    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       build/runtime/gdbm-runtime.wasm ${toString platform.addressBits} \
       ${toString platform.maximumMemoryBytes}
     node --input-type=module <<'NODE'

@@ -99,7 +99,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
       ${./xattr-fixture.c} -o rsync-xattr-fixture.wasm
 
     for binary in rsync.wasm rsync-fork-helper.wasm rsync-xattr-fixture.wasm; do
-      node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+      node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
         "$binary" ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
       node --input-type=module - "$binary" <<'NODE'
       import assert from "node:assert/strict";
@@ -161,7 +161,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
           ${./package.nix} ${./package.test.js} ${./native-reference.sh} \
           ${./runtime-test.sh} ${./rsync-fork-helper.c} \
           ${./xattr-fixture.c} \
-          ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+          ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
           "$materials/"
         cp COPYING "$materials/rsync-COPYING"
         cp popt/COPYING "$materials/popt-COPYING"

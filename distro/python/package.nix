@@ -206,7 +206,7 @@ let
       # A real upstream configure probe, not a forced cache answer. With this
       # macro CPython's unmodified faulthandler uses sigaltstack and SA_ONSTACK.
       grep -qx '#define HAVE_SIGALTSTACK 1' pyconfig.h
-      node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+      node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
         python ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
     '';
 
@@ -346,7 +346,7 @@ let
             cmp "$materials/LICENSE" ${src}/LICENSE
             test ! -e ${finalAttrs.finalPackage}/pyconfig.h
             test ! -e ${finalAttrs.finalPackage}/build.json
-            node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+            node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
               ${finalAttrs.finalPackage}/usr/bin/python3.13 \
               ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
             bash ${./verify-build-materials.sh} "$materials" ${finalAttrs.finalPackage} "$out"

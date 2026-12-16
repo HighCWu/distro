@@ -38,7 +38,7 @@ stdenv.mkDerivation (finalAttrs: {
   patches = [ ./mmap.patch ];
 
   postBuild = ''
-    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       programs/zstd ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
   '';
 

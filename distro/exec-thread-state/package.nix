@@ -37,7 +37,7 @@ let
           -Wl,--no-entry,--export=_start,--import-memory,--shared-memory,--export-table,--export=__stack_pointer,--max-memory=${toString platform.maximumMemoryBytes} \
           -o $out/entry.wasm
         for file in runtime entry; do
-          node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+          node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
             $out/$file.wasm ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
           chmod 0755 $out/$file.wasm
         done

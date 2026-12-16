@@ -26,7 +26,7 @@ stdenv.mkDerivation (finalAttrs: {
     runHook preBuild
     $CC -O2 -Wall -Wextra -Werror -Wsign-compare ${./runtime.c} \
       -o sched-affinity-priority-runtime
-    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       sched-affinity-priority-runtime ${toString platform.addressBits} \
       ${toString platform.maximumMemoryBytes}
     runHook postBuild

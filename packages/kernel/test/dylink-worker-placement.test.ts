@@ -5,7 +5,7 @@ import {
   DylinkWorkerSnapshotError,
   validate_dylink_worker_snapshot,
   type DylinkWorkerSnapshot,
-} from "../src/dylink_process_worker.ts";
+} from "../src/dylink-process-worker.ts";
 
 type Range = { start: bigint; size: number };
 type Space = "memory" | "table";

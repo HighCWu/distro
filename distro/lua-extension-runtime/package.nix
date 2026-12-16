@@ -28,7 +28,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
     wasm-linux-dlopen-cc -O2 -Wall -Wextra -Werror -fPIC -shared \
       -I${lua-dynamic.dev}/include ${./module.c} \
       -Wl,-soname,nativeprobe.so -o nativeprobe.so
-    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       nativeprobe.so ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
     runHook postBuild
   '';
@@ -42,7 +42,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
     cp -r ${lua-dynamic}/share/licenses/lua-dynamic/. "$notices/lua-dynamic/"
     mkdir -p $buildMaterials/share/lua-extension-runtime-materials
     cp ${./package.nix} ${./module.c} ${./consumer.lua} ${./runtime-test.sh} \
-      ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+      ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       $buildMaterials/share/lua-extension-runtime-materials/
     ln -s ${lua-dynamic.buildMaterials} \
       $buildMaterials/share/lua-extension-runtime-materials/lua-dynamic

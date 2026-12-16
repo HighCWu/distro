@@ -35,7 +35,7 @@ stdenv.mkDerivation (finalAttrs: {
   buildPhase = ''
     runHook preBuild
     $CC -O2 -Wall -Wextra -Werror -Wsign-compare ${./runtime.c} -o fcntl-ofd-lease-runtime
-    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       fcntl-ofd-lease-runtime ${toString platform.addressBits} \
       ${toString platform.maximumMemoryBytes}
     runHook postBuild

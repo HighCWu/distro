@@ -117,7 +117,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
               ${finalAttrs.finalPackage}/lib/libjpeg.a \
               -lm \
               -o jpeg-roundtrip
-            node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+            node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
               jpeg-roundtrip ${toString platform.addressBits} \
               ${toString platform.maximumMemoryBytes}
             runHook postBuild

@@ -11,7 +11,7 @@ import { configure_machine, run_machine_booted } from "./plugin-internal.ts";
 import type { MachinePluginInput } from "./plugin.ts";
 import { reject_user_copy, user_copy_failed } from "./user-copy.ts";
 import { assert, unreachable } from "./util.ts";
-import { read_wasm_memories, type WasmMemoryType } from "./wasm_binary.ts";
+import { read_wasm_memories, type WasmMemoryType } from "./wasm-binary.ts";
 import { close_virtio_device, virtio_device_description, virtio_imports } from "./virtio/core.ts";
 import { attach_framebuffer_plugins } from "./framebuffer.ts";
 import { merge_snapshot_device_tree } from "./immutable-image.ts";
@@ -34,7 +34,7 @@ import {
   dylink_memory_grants,
   snapshot_dylink_memory_grants,
   type DylinkMemoryGrant,
-} from "./dylink_memory_grants.ts";
+} from "./dylink-memory-grants.ts";
 import { create_fork_profile, emit_fork_profile_record, fork_profile_test } from "./fork-profile.ts";
 
 export type {

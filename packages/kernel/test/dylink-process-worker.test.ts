@@ -2,11 +2,11 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { DylinkInitializationError } from "../src/dylink_linker.ts";
-import { ProcessDylink, type DylinkWorkerOwnerRollback } from "../src/dylink_process.ts";
-import { DylinkWorkerChannel } from "../src/dylink_worker_channel.ts";
-import { DylinkWorkerReceiver } from "../src/dylink_worker_receiver.ts";
-import { DylinkWorkerWriter } from "../src/dylink_worker_writer.ts";
+import { DylinkInitializationError } from "../src/dylink-linker.ts";
+import { ProcessDylink, type DylinkWorkerOwnerRollback } from "../src/dylink-process.ts";
+import { DylinkWorkerChannel } from "../src/dylink-worker-channel.ts";
+import { DylinkWorkerReceiver } from "../src/dylink-worker-receiver.ts";
+import { DylinkWorkerWriter } from "../src/dylink-worker-writer.ts";
 import {
   apply_dylink_worker_publication,
   clone_trusted_dylink_worker_snapshot,
@@ -17,13 +17,13 @@ import {
   unpack_dylink_worker_snapshot,
   validate_dylink_worker_snapshot,
   type DylinkWorkerSnapshot,
-} from "../src/dylink_process_worker.ts";
-import { create_dylink_worker_publication_delta } from "../src/dylink_worker_publication.ts";
+} from "../src/dylink-process-worker.ts";
+import { create_dylink_worker_publication_delta } from "../src/dylink-worker-publication.ts";
 import {
   inspect_dylink_worker_empty_tls_scaffold,
   inspect_dylink_worker_memory_initializer,
   prepare_dylink_worker_module,
-} from "../src/dylink_worker_module.ts";
+} from "../src/dylink-worker-module.ts";
 
 const u32 = (value: number) => {
   const bytes: number[] = [];

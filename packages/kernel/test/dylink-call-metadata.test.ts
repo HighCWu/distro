@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 import assert from "node:assert/strict";
 import test from "node:test";
-import { prepare_dylink_call_metadata } from "../src/dylink_call_metadata.ts";
-import { read_wasm_dynamic_signatures } from "../src/wasm_binary.ts";
+import { prepare_dylink_call_metadata } from "../src/dylink-call-metadata.ts";
+import { read_wasm_dynamic_signatures } from "../src/wasm-binary.ts";
 
 const header = [0, 97, 115, 109, 1, 0, 0, 0];
 const text = (name: string) => {

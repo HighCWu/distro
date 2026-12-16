@@ -6,10 +6,10 @@ import {
   DylinkInitializationError,
   link_dylink_graph,
   type DylinkExternalTag,
-} from "../src/dylink_linker.ts";
-import { read_wasm_dynamic_imports } from "../src/wasm_binary.ts";
-import { create_dylink_forwarder } from "../src/dylink_forwarder.ts";
-import { create_dylink_memory_resolver } from "../src/dylink_memory_grants.ts";
+} from "../src/dylink-linker.ts";
+import { read_wasm_dynamic_imports } from "../src/wasm-binary.ts";
+import { create_dylink_forwarder } from "../src/dylink-forwarder.ts";
+import { create_dylink_memory_resolver } from "../src/dylink-memory-grants.ts";
 
 const text = (name: string) => [name.length, ...new TextEncoder().encode(name)];
 const section = (id: number, bytes: number[]) => [id, bytes.length, ...bytes];

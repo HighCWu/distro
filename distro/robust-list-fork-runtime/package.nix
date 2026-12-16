@@ -26,7 +26,7 @@ stdenv.mkDerivation (finalAttrs: {
     runHook preBuild
     $CC -std=c11 -O2 -Wall -Wextra -Werror -Wsign-compare -pthread ${./runtime.c} \
       -o robust-list-fork-runtime
-    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       robust-list-fork-runtime ${toString platform.addressBits} \
       ${toString platform.maximumMemoryBytes}
     runHook postBuild

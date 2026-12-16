@@ -129,12 +129,12 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
     test -s "$out/include/archive.h"
     test -x "$out/bin/bsdtar"
 
-    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       "$out/bin/bsdtar" ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
 
     ${sdk}/bin/wasm-linux-cc -std=c11 -O2 -Wall -Wextra -Werror \
       ${./xattr-helper.c} -o build/libarchive-xattr-helper
-    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       build/libarchive-xattr-helper ${toString platform.addressBits} \
       ${toString platform.maximumMemoryBytes}
     install -Dm755 build/libarchive-xattr-helper "$out/bin/libarchive-xattr-helper"
@@ -157,7 +157,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
 
     cp ${./package.nix} ${./runtime-test.sh} \
       ${./xattr-helper.c} \
-      ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+      ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       build/CMakeCache.txt build/install_manifest.txt \
       "$materials/"
     ln -s "$src" "$materials/source"

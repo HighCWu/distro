@@ -19,35 +19,35 @@
   "exports": {
     ".": {
       "types": "./src/index.d.ts",
-      "default": "./src/index.mjs"
+      "default": "./src/index.js"
     },
-    "./CodeCacheHost.mjs": {
-      "types": "./src/CodeCacheHost.d.ts",
-      "default": "./src/CodeCacheHost.mjs"
+    "./code-cache-host": {
+      "types": "./src/code-cache-host.d.ts",
+      "default": "./src/code-cache-host.js"
     },
-    "./GeneratedCodeArena.mjs": {
-      "types": "./src/GeneratedCodeArena.d.ts",
-      "default": "./src/GeneratedCodeArena.mjs"
+    "./generated-code-arena": {
+      "types": "./src/generated-code-arena.d.ts",
+      "default": "./src/generated-code-arena.js"
     },
-    "./GeneratedCodeImports.mjs": {
-      "types": "./src/GeneratedCodeImports.d.ts",
-      "default": "./src/GeneratedCodeImports.mjs"
+    "./generated-code-imports": {
+      "types": "./src/generated-code-imports.d.ts",
+      "default": "./src/generated-code-imports.js"
     },
-    "./GeneratedCodeModule.mjs": {
-      "types": "./src/GeneratedCodeModule.d.ts",
-      "default": "./src/GeneratedCodeModule.mjs"
+    "./generated-code-module": {
+      "types": "./src/generated-code-module.d.ts",
+      "default": "./src/generated-code-module.js"
     },
-    "./PersistentCodeCache.mjs": {
-      "types": "./src/PersistentCodeCache.d.ts",
-      "default": "./src/PersistentCodeCache.mjs"
+    "./persistent-code-cache": {
+      "types": "./src/persistent-code-cache.d.ts",
+      "default": "./src/persistent-code-cache.js"
     },
-    "./WorkerImports.mjs": {
-      "types": "./src/WorkerImports.d.ts",
-      "default": "./src/WorkerImports.mjs"
+    "./worker": {
+      "types": "./src/worker-imports.d.ts",
+      "default": "./src/worker-imports.js"
     },
     "./package.json": "./package.json"
   },
   "scripts": {
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test test/*.test.js"
   }
 }

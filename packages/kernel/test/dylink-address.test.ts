@@ -2,8 +2,8 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { resolve_dylink_address } from "../src/dylink_address.ts";
-import type { DylinkAddressObject } from "../src/dylink_address.ts";
+import { resolve_dylink_address } from "../src/dylink-address.ts";
+import type { DylinkAddressObject } from "../src/dylink-address.ts";
 
 const object = (
   id: string,

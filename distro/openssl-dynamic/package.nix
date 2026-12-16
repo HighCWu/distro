@@ -91,7 +91,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
       ${./provider-runtime.c} libcrypto.a -ldl -pthread -o provider-runtime.wasm
 
     for program in apps/openssl providers/legacy.so provider-runtime.wasm; do
-      node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+      node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
         "$program" ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
     done
     runHook postBuild
@@ -142,7 +142,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
 
     cp ${./package.nix} ${./provider-runtime.c} ${./runtime-test.sh} \
       ${../openssl/speed-no-mlock-on-wasm.patch} \
-      ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+      ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       configdata.pm Makefile crypto/build.info crypto/buildinf.h util/mkbuildinf.pl \
       "$materials/"
     cp "$CONFIG_SITE" "$materials/config.site"

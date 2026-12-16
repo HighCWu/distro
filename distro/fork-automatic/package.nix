@@ -51,9 +51,9 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
     cmp ${./Makefile} Makefile
     sha256sum --check fork-automatic-source.sha256
 
-    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       fork.wasm ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
-    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       exec-child.wasm ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
 
     node --input-type=module <<'NODE'

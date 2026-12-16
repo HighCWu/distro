@@ -55,7 +55,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
     wasm-linux-fork-cc -O2 -Wall -Wextra -Werror ${runtimeSource} -o verify.linked
     wasm-linux-fork-finalize verify.linked verify.wasm
     for binary in program.wasm verify.wasm; do
-      node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+      node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
         "$binary" ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
     done
     runHook postBuild

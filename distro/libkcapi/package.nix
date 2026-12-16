@@ -62,7 +62,7 @@ stdenv.mkDerivation (finalAttrs: {
   '';
   postFixup = ''
     for tool in kcapi-hasher kcapi-dgst; do
-      node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+      node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
         "$out/bin/$tool" ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
     done
   '';

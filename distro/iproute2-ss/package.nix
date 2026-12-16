@@ -40,7 +40,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
     make -j$NIX_BUILD_CORES CC=wasm-linux-fork-cc AR=llvm-ar SHARED_LIBS=n SUBDIRS=lib
     make -j$NIX_BUILD_CORES CC=wasm-linux-fork-cc AR=llvm-ar SHARED_LIBS=n SUBDIRS=misc TARGETS=ss
     wasm-linux-fork-finalize misc/ss ss.wasm
-    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       ss.wasm ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
     runHook postBuild
   '';

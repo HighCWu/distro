@@ -71,7 +71,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
       cmp ${gawk.src}/"$source_file" "$source_file"
     done
     sha256sum --check process-source.sha256
-    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       gawk ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
     runHook postBuild
   '';
@@ -95,7 +95,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
     cp -r ${sdk-fork-automatic.buildMaterials}/licenses "$notices/automatic-fork-sdk"
 
     cp ${./package.nix} ${./runtime.awk} ${./runtime-test.sh} \
-      ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+      ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       config.h config.log Makefile process-source.sha256 gawk \
       "$materials/"
     cp support/Makefile "$materials/support-Makefile"

@@ -34,7 +34,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
     int main(void) { return 0; }
     C
     wasm-linux-fork-cc -O0 -Wall -Wextra -Werror configure-probe.c -o configure-probe.wasm
-    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       configure-probe.wasm ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
 
     wasm-linux-fork-c++ -std=c++17 -O0 -pthread -Wall -Wextra -Werror \
@@ -42,7 +42,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
     wasm-linux-fork-c++ -std=c++17 -O0 -pthread -Wall -Wextra -Werror \
       runtime.o -o fork-cxx.wasm
 
-    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       fork-cxx.wasm ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
 
     node --input-type=module <<'NODE'
@@ -94,7 +94,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
 
     cp ${./package.nix} runtime.cc runtime.o configure-probe.c configure-probe.wasm \
       fork-cxx.wasm fork-cxx-source.sha256 \
-      ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+      ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       "$materials/"
     ln -s ${sdk-fork-cxx.buildMaterials} "$materials/fork-cxx-sdk"
     ln -s ${sdk.buildMaterials} "$materials/standard-sdk"

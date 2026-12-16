@@ -86,7 +86,7 @@ stdenv.mkDerivation (finalAttrs: {
   enableParallelBuilding = true;
 
   postBuild = ''
-    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       apps/openssl ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
   '';
 
@@ -129,7 +129,7 @@ stdenv.mkDerivation (finalAttrs: {
           $CC -Wall -Wextra -Werror -o verified-handshake ${./tests/verified-handshake.c} \
             -lssl -lcrypto
           for program in handshake verified-handshake; do
-            node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+            node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
               "$program" ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
           done
         '';

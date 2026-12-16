@@ -79,7 +79,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
       ${./badextension.c} -Wl,-soname,badext.so -o badext.so
 
     for binary in gawk wasmext.so badext.so; do
-      node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+      node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
         "$binary" ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
     done
     sha256sum -c process-api-source.sha256
@@ -114,7 +114,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
     materials="$buildMaterials/share/gawk-dynamic-materials"
     mkdir -p "$materials/process-patches"
     cp ${./package.nix} ${./extension.c} ${./badextension.c} ${./runtime-test.sh} \
-      ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+      ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       config.h config.log process-api-source.sha256 ${sdk-dynamic-loader.configSite} \
       "$materials/"
     cp Makefile "$materials/Makefile"

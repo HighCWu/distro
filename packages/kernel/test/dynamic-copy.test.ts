@@ -5,7 +5,7 @@ import test from "node:test";
 import {
   prepare_dylink_worker_snapshot,
   type DylinkWorkerSnapshot,
-} from "../src/dylink_process_worker.ts";
+} from "../src/dylink-process-worker.ts";
 import { create_dynamic_process_state, dynamic_process_value } from "../src/dynamic-thread.ts";
 import {
   create_dynamic_process_copy_context,

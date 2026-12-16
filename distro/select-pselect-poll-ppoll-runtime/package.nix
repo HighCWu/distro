@@ -26,7 +26,7 @@ stdenv.mkDerivation (finalAttrs: {
     runHook preBuild
     $CC -O2 -Wall -Wextra -Werror -Wsign-compare ${./runtime.c} \
       -o select-pselect-poll-ppoll-runtime
-    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       select-pselect-poll-ppoll-runtime ${toString platform.addressBits} \
       ${toString platform.maximumMemoryBytes}
     runHook postBuild

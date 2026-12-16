@@ -5,12 +5,12 @@ import test from "node:test";
 import {
   DylinkWorkerSnapshotError,
   type DylinkWorkerPublication,
-} from "../src/dylink_process_worker.ts";
+} from "../src/dylink-process-worker.ts";
 import { decode_linux_bytes, encode_linux_string } from "../src/linux-string.ts";
 import {
   decode_dylink_worker_publication,
   encode_dylink_worker_publication,
-} from "../src/dylink_worker_transport.ts";
+} from "../src/dylink-worker-transport.ts";
 
 const encodeData = (value: unknown) =>
   encode_dylink_worker_publication(value as DylinkWorkerPublication);

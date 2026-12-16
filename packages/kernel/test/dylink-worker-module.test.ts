@@ -2,12 +2,12 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { prepare_dylink_worker_module } from "../src/dylink_worker_module.ts";
+import { prepare_dylink_worker_module } from "../src/dylink-worker-module.ts";
 import {
   validate_dylink_worker_replayable_module,
   validate_dylink_worker_snapshot,
   type DylinkWorkerSnapshot,
-} from "../src/dylink_process_worker.ts";
+} from "../src/dylink-process-worker.ts";
 
 const header = [0, 0x61, 0x73, 0x6d, 1, 0, 0, 0];
 

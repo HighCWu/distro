@@ -86,7 +86,7 @@ let
         node ${../sdk/check-mmap-capability.mjs} $out/file.wasm present sdk-profile.json
         node ${../sdk/check-mmap-capability.mjs} $out/file-legacy.wasm absent
         node ${../sdk/check-mmap-capability.mjs} $out/staging-legacy.wasm absent
-        node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+        node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
           $out/file.wasm ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
       '';
   correctness = image.mkInitramfs {

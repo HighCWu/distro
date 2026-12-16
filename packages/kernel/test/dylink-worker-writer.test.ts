@@ -2,14 +2,14 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ProcessDylink } from "../src/dylink_process.ts";
-import { DylinkWorkerChannel } from "../src/dylink_worker_channel.ts";
-import { DylinkWorkerReceiver } from "../src/dylink_worker_receiver.ts";
-import { DylinkWorkerWriter } from "../src/dylink_worker_writer.ts";
+import { ProcessDylink } from "../src/dylink-process.ts";
+import { DylinkWorkerChannel } from "../src/dylink-worker-channel.ts";
+import { DylinkWorkerReceiver } from "../src/dylink-worker-receiver.ts";
+import { DylinkWorkerWriter } from "../src/dylink-worker-writer.ts";
 import {
   DylinkWorkerSnapshotError,
   type DylinkWorkerSnapshot,
-} from "../src/dylink_process_worker.ts";
+} from "../src/dylink-process-worker.ts";
 
 type TestOwnerRollback = { restore(): void; release(): void; commit(): void };
 

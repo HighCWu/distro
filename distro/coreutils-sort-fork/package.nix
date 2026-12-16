@@ -46,7 +46,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
     cmp ${coreutils.src}/src/sort.c src/sort.c
     sha256sum src/sort.c > program-source.sha256
     wasm-linux-fork-finalize src/sort sort.wasm
-    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       sort.wasm ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
     runHook postBuild
   '';

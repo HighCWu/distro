@@ -51,9 +51,9 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
     wasm-linux-dlopen-cc -O2 -Wall -Wextra -Werror \
       "''${sqlite_cflags[@]}" ${./linked-client.c} "''${sqlite_libs[@]}" \
       -o linked-client
-    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       sample.so ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
-    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       linked-client ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
     runHook postBuild
   '';
@@ -70,7 +70,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
 
     mkdir -p $buildMaterials/share/sqlite3-extension-runtime-materials
     cp ${./package.nix} ${./extension.c} ${./linked-client.c} ${./runtime-test.sh} \
-      ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+      ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       $buildMaterials/share/sqlite3-extension-runtime-materials/
     cp linked-client $buildMaterials/share/sqlite3-extension-runtime-materials/
     printf '%s\n' "$sqlite_cflags_text" \

@@ -13,7 +13,7 @@ let
       ''
         mkdir $out
         python3 ${./driver.py} ${compiler}/bin/clang $out
-        node ${./driver.mjs} ${../../packages/kernel/src/wasm_binary.ts} $out
+        node ${./driver.mjs} ${../../packages/kernel/src/wasm-binary.ts} $out
         cp ${./driver.py} ${./driver.mjs} $out/
         mkdir -p $out/licenses
         cp ${../sdk/LICENSE.MIT} $out/licenses/probes-MIT

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { plan_dylink_layout } from "../src/dylink.ts";
-import { read_wasm_dylink, type WasmDylink } from "../src/wasm_binary.ts";
+import { read_wasm_dylink, type WasmDylink } from "../src/wasm-binary.ts";
 
 function u32(value: number): number[] {
   const bytes: number[] = [];

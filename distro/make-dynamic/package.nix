@@ -81,7 +81,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
       ${./badplugin.c} -Wl,-soname,badplugin.so -o badplugin.so
 
     for binary in make makeplugin.so badplugin.so; do
-      node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+      node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
         "$binary" ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
     done
     sha256sum -c process-load-source.sha256
@@ -115,7 +115,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
     materials="$buildMaterials/share/make-dynamic-materials"
     mkdir -p "$materials"
     cp ${./package.nix} ${./plugin.c} ${./badplugin.c} ${./runtime-test.sh} \
-      ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+      ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       src/config.h config.log process-load-source.sha256 \
       ${sdk-dynamic-loader.configSite} "$materials/"
     cp Makefile "$materials/Makefile"

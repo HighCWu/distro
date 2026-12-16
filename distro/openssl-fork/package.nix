@@ -79,7 +79,7 @@ stdenv.mkDerivation (finalAttrs: {
       echo 'OpenSSL build information embeds the compiler store path' >&2
       exit 1
     fi
-    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       apps/openssl ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
     node --input-type=module <<'NODE'
     import assert from "node:assert/strict";

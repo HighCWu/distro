@@ -58,7 +58,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
     sha256sum lib/rtapelib.c src/common.h src/misc.c src/system.c > program-source.sha256
     cp src/tar tar.wasm
     ${sdk}/bin/wasm-linux-cc -O2 -Wall -Wextra -Werror ${./helper.c} -o tar-fork-helper.wasm
-    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       tar.wasm ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
 
     cmp ${tar.src}/lib/rtapelib.c lib/rtapelib.c

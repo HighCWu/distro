@@ -31,9 +31,9 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
     node ${./inspect.mjs} elf-container-helper.elf ${toString platform.addressBits} \
       elf-container-helper.wasm
 
-    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       elf-container-runtime.wasm ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
-    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+    node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       elf-container-helper.wasm ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
     runHook postBuild
   '';
@@ -54,7 +54,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
     materials=$buildMaterials/share/elf-container-runtime-materials
     mkdir -p "$materials"
     cp ${./package.nix} ${./main.c} ${./helper.c} ${./runtime-test.sh} ${./inspect.mjs} \
-      ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+      ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
       "$materials/"
     ln -s ${sdk.buildMaterials} "$materials/standard-sdk"
     ln -s ${sdk-elf-container.buildMaterials} "$materials/elf-container-sdk"

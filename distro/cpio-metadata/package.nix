@@ -19,7 +19,7 @@ let
       ''
         ${sdk}/bin/wasm-linux-cc -std=c11 -O2 -Wall -Wextra -Werror \
           ${./runtime.c} -o init
-        node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm_binary.ts} \
+        node ${../busybox/check-binary.mjs} ${../../packages/kernel/src/wasm-binary.ts} \
           init ${toString platform.addressBits} ${toString platform.maximumMemoryBytes}
         mkdir -p $out/bin
         install -m 0755 init $out/bin/init

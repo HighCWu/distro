@@ -4,7 +4,7 @@ import type { CloneSyscallLayout } from "./fork-continuation.ts";
 import {
   prepare_dylink_worker_snapshot,
   type DylinkWorkerSnapshot,
-} from "./dylink_process_worker.ts";
+} from "./dylink-process-worker.ts";
 import {
   claim_dynamic_loader,
   create_dynamic_active_workers,

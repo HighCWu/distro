@@ -52,7 +52,7 @@ let
               grep -qx 'CONFIG_NOMMU=y' ${busybox.buildMaterials}/busybox.config
               grep -qx 'CONFIG_HUSH=y' ${busybox.buildMaterials}/busybox.config
               test -s ${busybox.buildMaterials}/hush-nounset-test.sh
-              node ${busybox.buildMaterials}/check-binary.mjs ${busybox.buildMaterials}/wasm_binary.ts \
+              node ${busybox.buildMaterials}/check-binary.mjs ${busybox.buildMaterials}/wasm-binary.ts \
                 ${busybox}/bin/busybox ${toString addressBits} ${toString maximumMemoryBytes}
               tar -tzf ${bundle}/busybox-source.tar.gz > members
               grep -qx 'busybox/Makefile' members
