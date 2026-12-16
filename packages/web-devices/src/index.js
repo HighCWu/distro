@@ -14,4 +14,5 @@ export * from "./gpu/software-rasterizer.js";
 export * from "./gpu/spirv-to-wgsl.js";
 export * from "./gpu/vulkan-webgpu-executor.js";
 export * from "./wayland/wayland-compositor.js";
+export * from "./virtio/index.js";
 export { createWorkerImportProvider, workerImportFunctions } from "./worker-imports.js";

@@ -37,6 +37,10 @@
       "types": "./src/wayland/wayland-compositor.d.ts",
       "default": "./src/wayland/wayland-compositor.js"
     },
+    "./virtio": {
+      "types": "./src/virtio/index.d.ts",
+      "default": "./src/virtio/index.js"
+    },
     "./worker": {
       "types": "./src/worker-imports.d.ts",
       "default": "./src/worker-imports.js"
@@ -45,6 +49,7 @@
     "./audio/*": "./src/audio/*",
     "./gpu/*": "./src/gpu/*",
     "./wayland/*": "./src/wayland/*",
+    "./virtio/*": "./src/virtio/*",
     "./package.json": "./package.json"
   },
   "scripts": {

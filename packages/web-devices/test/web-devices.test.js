@@ -16,10 +16,10 @@ const PKG_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."
 
 test("All @wasys-dev/web-devices .d.ts files match .js exports", async () => {
   let checked = 0;
-  for (const sub of ["display", "audio", "gpu", "wayland"]) {
+  for (const sub of ["display", "audio", "gpu", "wayland", "virtio"]) {
     const dir = path.join(PKG_ROOT, "src", sub);
     for (const file of fs.readdirSync(dir).sort()) {
-      if (!file.endsWith(".d.ts")) continue;
+      if (!file.endsWith(".d.ts") || file === "index.d.ts") continue;
       const base = file.slice(0, -5);
       const jsPath = path.join(dir, `${base}.js`);
       const dtsPath = path.join(dir, file);
@@ -36,7 +36,7 @@ test("All @wasys-dev/web-devices .d.ts files match .js exports", async () => {
       checked += 1;
     }
   }
-  assert.equal(checked, 15);
+  assert.equal(checked, 19);
 });
 
 test("Display, Audio, and GPU bridges expose clean unversioned namespaces without legacy aliases", () => {
