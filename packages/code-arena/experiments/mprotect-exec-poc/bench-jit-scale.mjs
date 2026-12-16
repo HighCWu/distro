@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: MIT
 import { createGeneratedCodeImports } from "../../src/generated-code-imports.js";
 import { createPersistentCodeCache } from "../../src/persistent-code-cache.js";
-import { rewriteCallIndirect } from "./call-indirect-rewriter.mjs";
-import { createExecLookupTable, DEFAULT_FAST_CUTOFF } from "./exec-lookup-table.mjs";
+import { LOOKUP_MEMORY_IMPORT_NAME, rewriteCallIndirect } from "./call-indirect-rewriter.mjs";
+import {
+  createExecLookupTable,
+  createPrivateLookupMemory,
+  DEFAULT_FAST_CUTOFF,
+} from "./exec-lookup-table.mjs";
 import { encodeWfrgBundle, WFRG_MAGIC } from "./fragment-packer.mjs";
 import { createPosixExecArena, PROT_EXEC, PROT_READ, PROT_WRITE } from "./posix-exec-arena.mjs";
 
@@ -173,19 +177,34 @@ console.log(
   `AOT_SKIP_10MB_MS=${(Number(skip1 - skip0) / 1e6).toFixed(3)} alreadyInstrumented=${skipRes.alreadyInstrumented}`,
 );
 
-// 2. Call-path microbenchmark: uninstrumented static vs rewritten static vs rewritten raw-addr vs JS invoke
+// 2. Call-path microbenchmark: uninstrumented static vs rewritten static vs rewritten raw-addr (mem0 & memory 1) vs JS invoke
 const rawSmall = buildBenchWasmModule(2);
 const rwSmall = rewriteCallIndirect(rawSmall, {
   lookupTableBase: lookupTable.baseOffset,
   lookupTableCapacity: lookupTable.capacity,
   fastCutoff: lookupTable.fastCutoff,
 });
+const ltMem1 = createPrivateLookupMemory(65536);
+const lookupTableM1 = createExecLookupTable({
+  memory: ltMem1,
+  capacity: 65536,
+  fastCutoff: DEFAULT_FAST_CUTOFF,
+});
+const rwSmallM1 = rewriteCallIndirect(rawSmall, {
+  lookupMemoryMode: "multi-memory",
+  lookupTableCapacity: lookupTableM1.capacity,
+  fastCutoff: lookupTableM1.fastCutoff,
+});
 const plainInst = new WebAssembly.Instance(new WebAssembly.Module(rawSmall), { env: { memory: mem, table } });
 const rwInst = new WebAssembly.Instance(new WebAssembly.Module(rwSmall.wasmBytes), { env: { memory: mem, table } });
+const rwInstM1 = new WebAssembly.Instance(new WebAssembly.Module(rwSmallM1.wasmBytes), {
+  env: { memory: mem, table, [LOOKUP_MEMORY_IMPORT_NAME]: ltMem1 },
+});
 
 const jitAddr = 0x02000000; // >= 16 MiB fastCutoff
 const jitLen = writeWfrgV1(mem, jitAddr, 3, 7);
 if (arena.mprotect(jitAddr, jitLen, PROT_READ | PROT_EXEC) !== 0) throw new Error("mprotect failed");
+lookupTableM1.set(jitAddr, arena.execEntry(jitAddr));
 
 const hostMod = new Uint8Array([
   0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
@@ -211,6 +230,7 @@ if (genMask === 0n) throw new Error("hostApi.publish failed");
 plainInst.exports.bench_loop(1n, 50000);
 rwInst.exports.bench_loop(1n, 50000);
 rwInst.exports.bench_loop(BigInt(jitAddr), 50000);
+rwInstM1.exports.bench_loop(BigInt(jitAddr), 50000);
 for (let i = 0; i < 10000; i++) hostApi.invoke(arenaId, 0, 0, BigInt(i));
 
 const ITERS = 5000000;
@@ -226,6 +246,10 @@ const tD0 = process.hrtime.bigint();
 const sumDyn = rwInst.exports.bench_loop(BigInt(jitAddr), ITERS);
 const tD1 = process.hrtime.bigint();
 
+const tM0 = process.hrtime.bigint();
+const sumDynM1 = rwInstM1.exports.bench_loop(BigInt(jitAddr), ITERS);
+const tM1 = process.hrtime.bigint();
+
 const H_ITERS = 1000000;
 const tH0 = process.hrtime.bigint();
 let sumHost = 0n;
@@ -235,11 +259,13 @@ const tH1 = process.hrtime.bigint();
 const plainNs = Number(tP1 - tP0) / ITERS;
 const staticNs = Number(tS1 - tS0) / ITERS;
 const dynNs = Number(tD1 - tD0) / ITERS;
+const dynM1Ns = Number(tM1 - tM0) / ITERS;
 const hostNs = Number(tH1 - tH0) / H_ITERS;
 
 console.log(`PLAIN_STATIC_CALL_INDIRECT_NS=${plainNs.toFixed(2)} sum=${sumPlain}`);
 console.log(`REWRITTEN_STATIC_FASTPATH_NS=${staticNs.toFixed(2)} overhead=${(staticNs - plainNs).toFixed(2)}ns sum=${sumStatic}`);
-console.log(`REWRITTEN_RAW_ADDR_POSIX_NS=${dynNs.toFixed(2)} speedup_vs_js=${(hostNs / dynNs).toFixed(2)}x sum=${sumDyn}`);
+console.log(`REWRITTEN_RAW_ADDR_MEM0_NS=${dynNs.toFixed(2)} speedup_vs_js=${(hostNs / dynNs).toFixed(2)}x sum=${sumDyn}`);
+console.log(`REWRITTEN_RAW_ADDR_MEM1_NS=${dynM1Ns.toFixed(2)} speedup_vs_js=${(hostNs / dynM1Ns).toFixed(2)}x sum=${sumDynM1}`);
 console.log(`JS_HOST_INVOKE_NS=${hostNs.toFixed(2)} sum=${sumHost}`);
 
 // 3. Multi-entry bundle vs single-entry compile (1024 unique functions)

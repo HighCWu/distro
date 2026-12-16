@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: MIT
-import { rewriteCallIndirect } from "./call-indirect-rewriter.mjs";
+import {
+  LOOKUP_MEMORY_IMPORT_NAME,
+  rewriteCallIndirect,
+} from "./call-indirect-rewriter.mjs";
 import { packExecutablePayload } from "./fragment-packer.mjs";
 
 export const PROT_NONE = 0x0;
@@ -8,12 +11,24 @@ export const PROT_WRITE = 0x2;
 export const PROT_EXEC = 0x4;
 
 export const MAP_FIXED = 0x10;
+export const MAP_FIXED_NOREPLACE = 0x100000;
 export const MADV_DONTNEED = 4;
 export const MADV_FREE = 8;
 
 const EACCES = -13;
+const EEXIST = -17;
 const EINVAL = -22;
 const ENOMEM = -12;
+
+export function createSharedExecProcessState() {
+  return {
+    registry: new Map(),
+    lazyVmas: new Map(),
+    epochView: new Int32Array(new SharedArrayBuffer(4)),
+    invalidations: [],
+    workers: new Set(),
+  };
+}
 
 export function createPosixExecArena({
   memory,
@@ -23,11 +38,15 @@ export function createPosixExecArena({
   codeCache = null,
   lookupTable = null,
   sharedRegistry = null,
+  sharedState = null,
   importTable = false,
   rewriteJitModules = false,
   missHandlerSlot = 0,
   allowWxe = false,
+  mdwe = false,
   abiKey = "posix-exec-poc-v1",
+  initialRegions = null,
+  initialLazyVmas = null,
 } = {}) {
   if (!(memory instanceof WebAssembly.Memory)) {
     throw new TypeError("memory must be a WebAssembly.Memory");
@@ -43,6 +62,7 @@ export function createPosixExecArena({
     );
   }
 
+  const registry = sharedState ? sharedState.registry : sharedRegistry;
   const freeSlots = [];
   for (let s = baseSlot + maxSlots; s >= baseSlot + 1; s--) {
     freeSlots.push(s);
@@ -50,9 +70,11 @@ export function createPosixExecArena({
 
   // Active regions in this Worker: start -> { start, end, slot, bindings, compiledModule, generation }
   const regions = new Map();
-  // Lazy PROT_EXEC VMAs (from mmap(PROT_EXEC) / memfd dual-mapping): start -> { start, end }
+  // Lazy PROT_EXEC VMAs (from mmap(PROT_EXEC) / memfd dual-mapping / clearCache): start -> { start, end }
   const lazyVmas = new Map();
 
+  let mdweEnabled = Boolean(mdwe);
+  let localEpoch = sharedState ? Atomics.load(sharedState.epochView, 0) : 0;
   let generation = 0;
   let totalCompiles = 0;
   let totalInstances = 0;
@@ -65,41 +87,150 @@ export function createPosixExecArena({
     return freeSlots.length > 0 ? freeSlots.pop() : 0;
   }
 
-  function releaseRegion(region) {
-    for (const b of region.bindings) {
-      table.set(tableIndex(b.slot), null);
-      freeSlots.push(b.slot);
-      if (lookupTable) lookupTable.delete(b.addr);
-      if (sharedRegistry) sharedRegistry.delete(b.addr);
-      activeEntries--;
+  function hasOverlappingMapping(start, end) {
+    for (const region of regions.values()) {
+      if (region.start < end && start < region.end) return true;
     }
-    regions.delete(region.start);
-    totalReleases++;
-  }
-
-  function releaseOverlapping(start, end) {
-    for (const region of Array.from(regions.values())) {
-      if (region.start < end && start < region.end) {
-        releaseRegion(region);
+    for (const vma of lazyVmas.values()) {
+      if (vma.start < end && start < vma.end) return true;
+    }
+    if (sharedState) {
+      for (const vma of sharedState.lazyVmas.values()) {
+        if (vma.start < end && start < vma.end) return true;
       }
     }
+    return false;
   }
 
-  function removeOverlappingLazy(start, end) {
+  function releaseOverlapping(start, end, { localOnly = false } = {}) {
+    if (!localOnly && sharedState) {
+      syncWorker();
+    }
+    let hadOverlap = false;
+    const overlappedSpans = [];
+
+    for (const region of Array.from(regions.values())) {
+      if (!(region.start < end && start < region.end)) continue;
+
+      const removed = [];
+      const kept = [];
+      for (const b of region.bindings) {
+        if (b.addr < end && start < b.endAddr) {
+          removed.push(b);
+        } else {
+          kept.push(b);
+        }
+      }
+      if (removed.length === 0) continue;
+
+      hadOverlap = true;
+      overlappedSpans.push({ start: region.start, end: region.end });
+
+      for (const b of removed) {
+        table.set(tableIndex(b.slot), null);
+        freeSlots.push(b.slot);
+        if (lookupTable) lookupTable.delete(b.addr);
+        if (!localOnly && registry) registry.delete(b.addr);
+        activeEntries--;
+      }
+
+      if (kept.length === 0) {
+        regions.delete(region.start);
+        totalReleases++;
+      } else {
+        region.bindings = kept;
+        region.slot = kept[0].slot;
+        if (!localOnly && registry) {
+          const keptSpecs = kept.map(({ exportName, offset }) => ({ exportName, offset }));
+          for (const b of kept) {
+            registry.set(b.addr, {
+              regionStart: region.start,
+              regionEnd: region.end,
+              compiledModule: region.compiledModule,
+              entries: keptSpecs,
+            });
+          }
+        }
+      }
+    }
+
+    if (!localOnly && sharedState && hadOverlap) {
+      const nextEpoch = Atomics.add(sharedState.epochView, 0, 1) + 1;
+      sharedState.invalidations.push({ epoch: nextEpoch, start, end });
+      localEpoch = nextEpoch;
+    }
+
+    return { hadOverlap, overlappedSpans };
+  }
+
+  function removeOverlappingLazy(start, end, { localOnly = false } = {}) {
+    const removedSpans = [];
     for (const vma of Array.from(lazyVmas.values())) {
       if (vma.start < end && start < vma.end) {
         lazyVmas.delete(vma.start);
+        removedSpans.push(vma);
       }
     }
+    if (!localOnly && sharedState) {
+      for (const vma of Array.from(sharedState.lazyVmas.values())) {
+        if (vma.start < end && start < vma.end) {
+          sharedState.lazyVmas.delete(vma.start);
+          removedSpans.push(vma);
+        }
+      }
+    }
+    return removedSpans;
+  }
+
+  function syncWorker() {
+    if (!sharedState) return 0;
+    const curEpoch = Atomics.load(sharedState.epochView, 0);
+    if (curEpoch === localEpoch) return 0;
+    let replayed = 0;
+    for (const inv of sharedState.invalidations) {
+      if (inv.epoch > localEpoch && inv.epoch <= curEpoch) {
+        releaseOverlapping(inv.start, inv.end, { localOnly: true });
+        removeOverlappingLazy(inv.start, inv.end, { localOnly: true });
+        replayed++;
+      }
+    }
+    localEpoch = curEpoch;
+    return replayed;
+  }
+
+  function membarrier() {
+    if (!sharedState) return 0;
+    for (const worker of sharedState.workers) {
+      worker.syncWorker();
+    }
+    return 0;
   }
 
   function buildImports() {
-    return importTable
-      ? { env: { memory, __indirect_function_table: table } }
-      : { env: { memory } };
+    const env = { memory };
+    if (importTable) {
+      env.__indirect_function_table = table;
+    }
+    if (lookupTable && lookupTable.memory && lookupTable.memory !== memory) {
+      env[LOOKUP_MEMORY_IMPORT_NAME] = lookupTable.memory;
+    }
+    return { env };
   }
 
-  function bindCompiledModule(start, end, compiledModule, entries) {
+  function computeBindingRanges(start, end, entries) {
+    const sorted = entries
+      .map((spec, index) => ({ spec, index, addr: start + BigInt(spec.offset) }))
+      .sort((a, b) => (a.addr < b.addr ? -1 : a.addr > b.addr ? 1 : a.index - b.index));
+    const endAddrs = new Array(entries.length);
+    for (let i = 0; i < sorted.length; i++) {
+      const cur = sorted[i];
+      const nextAddr = i + 1 < sorted.length ? sorted[i + 1].addr : end;
+      endAddrs[cur.index] = nextAddr > cur.addr ? nextAddr : cur.addr + 1n;
+    }
+    return endAddrs;
+  }
+
+  function bindCompiledModule(start, end, compiledModule, entries, { syncShared = true } = {}) {
     if (freeSlots.length < entries.length) {
       return ENOMEM;
     }
@@ -109,8 +240,14 @@ export function createPosixExecArena({
       const instance = new WebAssembly.Instance(compiledModule, buildImports());
       totalInstances++;
 
+      const endAddrs = computeBindingRanges(start, end, entries);
+      let effectiveEnd = end;
+      for (const ea of endAddrs) {
+        if (ea > effectiveEnd) effectiveEnd = ea;
+      }
       const bindings = [];
-      for (const spec of entries) {
+      for (let i = 0; i < entries.length; i++) {
+        const spec = entries[i];
         const fn = instance.exports[spec.exportName];
         if (typeof fn !== "function") {
           throw new Error(`missing export ${spec.exportName}`);
@@ -123,12 +260,18 @@ export function createPosixExecArena({
           lookupTable.set(entryAddr, slot);
           registeredAddrs.push(entryAddr);
         }
-        const binding = { addr: entryAddr, slot, exportName: spec.exportName, offset: spec.offset };
+        const binding = {
+          addr: entryAddr,
+          endAddr: endAddrs[i],
+          slot,
+          exportName: spec.exportName,
+          offset: spec.offset,
+        };
         bindings.push(binding);
-        if (sharedRegistry) {
-          sharedRegistry.set(entryAddr, {
+        if (syncShared && registry) {
+          registry.set(entryAddr, {
             regionStart: start,
-            regionEnd: end,
+            regionEnd: effectiveEnd,
             compiledModule,
             entries,
           });
@@ -138,7 +281,7 @@ export function createPosixExecArena({
       activeEntries += bindings.length;
       regions.set(start, {
         start,
-        end,
+        end: effectiveEnd,
         slot: bindings[0].slot,
         bindings,
         compiledModule,
@@ -168,12 +311,15 @@ export function createPosixExecArena({
       });
 
       if (rewriteJitModules && lookupTable) {
+        const useMultiMem = Boolean(lookupTable.memory && lookupTable.memory !== memory);
         wasmBytes = rewriteCallIndirect(wasmBytes, {
-          lookupTableBase: lookupTable.baseOffset,
+          lookupMemoryMode: useMultiMem ? "multi-memory" : "mem0",
+          lookupTableBase: useMultiMem ? 0 : lookupTable.baseOffset,
           lookupTableCapacity: lookupTable.capacity,
           fastCutoff: lookupTable.fastCutoff,
-          missHandlerSlot,
+          missHandlerSlot: importTable ? missHandlerSlot : 0,
           addressType: "i64",
+          tableAddressType: tableIs64 ? "i64" : "i32",
         }).wasmBytes;
       }
 
@@ -210,6 +356,9 @@ export function createPosixExecArena({
     if (size === 0n || start < 0n) return EINVAL;
     const end = start + size;
 
+    if ((flags & PROT_EXEC) !== 0 && mdweEnabled) {
+      return EACCES;
+    }
     if ((flags & (PROT_WRITE | PROT_EXEC)) === (PROT_WRITE | PROT_EXEC) && !allowWxe) {
       return EACCES;
     }
@@ -236,15 +385,54 @@ export function createPosixExecArena({
     if (size === 0n || start < 0n) return EINVAL;
     const end = start + size;
 
+    if ((p & PROT_EXEC) !== 0 && mdweEnabled) {
+      return EACCES;
+    }
     if ((p & (PROT_WRITE | PROT_EXEC)) === (PROT_WRITE | PROT_EXEC) && !allowWxe) {
       return EACCES;
     }
-    if ((flags & MAP_FIXED) !== 0) {
+    if ((flags & MAP_FIXED_NOREPLACE) !== 0) {
+      syncWorker();
+      if (hasOverlappingMapping(start, end)) {
+        return EEXIST;
+      }
+    } else if ((flags & MAP_FIXED) !== 0) {
       releaseOverlapping(start, end);
       removeOverlappingLazy(start, end);
     }
     if ((p & PROT_EXEC) !== 0) {
-      lazyVmas.set(start, { start, end });
+      const vma = { start, end };
+      lazyVmas.set(start, vma);
+      if (sharedState) {
+        sharedState.lazyVmas.set(start, vma);
+      }
+    }
+    return 0;
+  }
+
+  function clearCache(addr, len) {
+    const start = BigInt(addr);
+    const size = BigInt(len);
+    if (size === 0n || start < 0n) return EINVAL;
+    const end = start + size;
+    syncWorker();
+
+    const { overlappedSpans } = releaseOverlapping(start, end);
+    const removedLazy = removeOverlappingLazy(start, end);
+
+    const spansToRestore = [];
+    for (const s of overlappedSpans) spansToRestore.push(s);
+    for (const l of removedLazy) spansToRestore.push(l);
+    if (spansToRestore.length === 0 && end <= BigInt(memory.buffer.byteLength)) {
+      spansToRestore.push({ start, end });
+    }
+
+    for (const span of spansToRestore) {
+      const vma = { start: span.start, end: span.end };
+      lazyVmas.set(span.start, vma);
+      if (sharedState) {
+        sharedState.lazyVmas.set(span.start, vma);
+      }
     }
     return 0;
   }
@@ -259,38 +447,51 @@ export function createPosixExecArena({
     const newEnd = newStart + newSize;
     if (newEnd > BigInt(memory.buffer.byteLength)) return EINVAL;
 
+    syncWorker();
+
     // Relocate active region in-place without recompiling!
     const region = regions.get(oldStart);
     if (region) {
+      const oldEnd = region.end;
       regions.delete(oldStart);
       if (newStart !== oldStart) {
         releaseOverlapping(newStart, newEnd);
       }
       const delta = newStart - oldStart;
+      const entrySpecs = region.bindings.map(({ exportName, offset }) => ({ exportName, offset }));
       for (const b of region.bindings) {
         if (lookupTable) lookupTable.delete(b.addr);
-        if (sharedRegistry) sharedRegistry.delete(b.addr);
+        if (registry) registry.delete(b.addr);
         b.addr += delta;
+        b.endAddr += delta;
         if (lookupTable) lookupTable.set(b.addr, b.slot);
-        if (sharedRegistry) {
-          sharedRegistry.set(b.addr, {
+        if (registry) {
+          registry.set(b.addr, {
             regionStart: newStart,
             regionEnd: newEnd,
             compiledModule: region.compiledModule,
-            entries: region.bindings.map(({ exportName, offset }) => ({ exportName, offset })),
+            entries: entrySpecs,
           });
         }
       }
       region.start = newStart;
       region.end = newEnd;
       regions.set(newStart, region);
+      if (sharedState) {
+        const nextEpoch = Atomics.add(sharedState.epochView, 0, 1) + 1;
+        sharedState.invalidations.push({ epoch: nextEpoch, start: oldStart, end: oldEnd });
+        localEpoch = nextEpoch;
+      }
       return 0;
     }
 
-    const vma = lazyVmas.get(oldStart);
+    const vma = lazyVmas.get(oldStart) || sharedState?.lazyVmas.get(oldStart);
     if (vma) {
       lazyVmas.delete(oldStart);
-      lazyVmas.set(newStart, { start: newStart, end: newEnd });
+      sharedState?.lazyVmas.delete(oldStart);
+      const nextVma = { start: newStart, end: newEnd };
+      lazyVmas.set(newStart, nextVma);
+      sharedState?.lazyVmas.set(newStart, nextVma);
     }
     return 0;
   }
@@ -319,43 +520,64 @@ export function createPosixExecArena({
 
   /**
    * Slow-path miss handler invoked when a call_indirect misses the Worker's L1 table:
-   *  1. If another Worker already compiled this address (`sharedRegistry`), instantiate
+   *  1. Sync any pending cross-Worker invalidations (`syncWorker`).
+   *  2. If another Worker already compiled this address (`registry`), instantiate
    *     its compiled WebAssembly.Module locally into THIS Worker's table + lookupTable.
-   *  2. Else if `addr` falls within a lazy `mmap(PROT_EXEC)` VMA, compile & bind now.
-   *  3. Else return `addr` unchanged so `call_indirect` traps cleanly (NX).
+   *  3. Else if `addr` falls within a lazy `mmap(PROT_EXEC)` / `clearCache` VMA, compile & bind now.
+   *  4. Else return `addr` unchanged so `call_indirect` traps cleanly (NX).
    */
   function resolveMiss(addr) {
     const target = BigInt(addr);
     totalMissResolutions++;
+    syncWorker();
 
-    if (sharedRegistry) {
-      const shared = sharedRegistry.get(target);
-      if (shared && !regions.has(shared.regionStart)) {
-        const rc = bindCompiledModule(
-          shared.regionStart,
-          shared.regionEnd,
-          shared.compiledModule,
-          shared.entries,
-        );
-        if (rc === 0) {
-          const r = regions.get(shared.regionStart);
-          const hit = r?.bindings.find((b) => b.addr === target);
+    if (registry) {
+      const shared = registry.get(target);
+      if (shared) {
+        const existing = regions.get(shared.regionStart);
+        if (!existing) {
+          const rc = bindCompiledModule(
+            shared.regionStart,
+            shared.regionEnd,
+            shared.compiledModule,
+            shared.entries,
+            { syncShared: false },
+          );
+          if (rc === 0) {
+            const r = regions.get(shared.regionStart);
+            const hit = r?.bindings.find((b) => b.addr === target);
+            if (hit) return BigInt(hit.slot);
+          }
+        } else {
+          const hit = existing.bindings.find((b) => b.addr === target);
           if (hit) return BigInt(hit.slot);
         }
       }
     }
 
-    for (const vma of lazyVmas.values()) {
-      if (target >= vma.start && target < vma.end) {
-        lazyVmas.delete(vma.start);
-        const rc = compileAndBind(vma.start, vma.end);
-        if (rc === 0) {
-          const r = regions.get(vma.start);
-          const hit = r?.bindings.find((b) => b.addr === target);
-          if (hit) return BigInt(hit.slot);
-        }
-        return target;
+    const findLazyVma = () => {
+      for (const vma of lazyVmas.values()) {
+        if (target >= vma.start && target < vma.end) return vma;
       }
+      if (sharedState) {
+        for (const vma of sharedState.lazyVmas.values()) {
+          if (target >= vma.start && target < vma.end) return vma;
+        }
+      }
+      return null;
+    };
+
+    const vma = findLazyVma();
+    if (vma) {
+      lazyVmas.delete(vma.start);
+      sharedState?.lazyVmas.delete(vma.start);
+      const rc = compileAndBind(vma.start, vma.end);
+      if (rc === 0) {
+        const r = regions.get(vma.start);
+        const hit = r?.bindings.find((b) => b.addr === target);
+        if (hit) return BigInt(hit.slot);
+      }
+      return target;
     }
 
     return target;
@@ -378,21 +600,78 @@ export function createPosixExecArena({
     return 0;
   }
 
-  function resetAll() {
-    for (const region of Array.from(regions.values())) {
-      releaseRegion(region);
-    }
-    lazyVmas.clear();
+  function setMdwe(enabled = true) {
+    mdweEnabled = Boolean(enabled);
   }
 
-  return {
+  function resetAll() {
+    for (const region of Array.from(regions.values())) {
+      releaseOverlapping(region.start, region.end);
+    }
+    lazyVmas.clear();
+    if (sharedState) sharedState.lazyVmas.clear();
+  }
+
+  function cloneForForkChild(childOptions = {}) {
+    syncWorker();
+    const inheritedRegions = [];
+    for (const r of regions.values()) {
+      inheritedRegions.push({
+        start: r.start,
+        end: r.end,
+        compiledModule: r.compiledModule,
+        entries: r.bindings.map(({ exportName, offset }) => ({ exportName, offset })),
+      });
+    }
+    const inheritedLazyVmas = Array.from(lazyVmas.values()).map((v) => ({
+      start: v.start,
+      end: v.end,
+    }));
+
+    return createPosixExecArena({
+      memory: childOptions.memory ?? memory,
+      table: childOptions.table ?? table,
+      baseSlot: childOptions.baseSlot ?? baseSlot,
+      maxSlots: childOptions.maxSlots ?? maxSlots,
+      codeCache: childOptions.codeCache ?? codeCache,
+      lookupTable: childOptions.lookupTable ?? null,
+      sharedRegistry: childOptions.sharedRegistry ?? null,
+      sharedState: childOptions.sharedState ?? null,
+      importTable: childOptions.importTable ?? importTable,
+      rewriteJitModules: childOptions.rewriteJitModules ?? rewriteJitModules,
+      missHandlerSlot: childOptions.missHandlerSlot ?? missHandlerSlot,
+      allowWxe: childOptions.allowWxe ?? allowWxe,
+      mdwe: childOptions.mdwe ?? mdweEnabled,
+      abiKey: childOptions.abiKey ?? abiKey,
+      initialRegions: inheritedRegions,
+      initialLazyVmas: inheritedLazyVmas,
+    });
+  }
+
+  if (Array.isArray(initialRegions)) {
+    for (const r of initialRegions) {
+      bindCompiledModule(r.start, r.end, r.compiledModule, r.entries);
+    }
+  }
+  if (Array.isArray(initialLazyVmas)) {
+    for (const v of initialLazyVmas) {
+      lazyVmas.set(v.start, { start: v.start, end: v.end });
+    }
+  }
+
+  const arena = {
     mprotect,
     mmapExec,
+    clearCache,
     mremap,
     madvise,
     munmap,
     resolveMiss,
+    syncWorker,
+    membarrier,
+    setMdwe,
     execEntry,
+    cloneForForkChild,
     resetForExec: resetAll,
     resetForForkChild: resetAll,
     stats() {
@@ -407,7 +686,15 @@ export function createPosixExecArena({
         cacheHits,
         totalReleases,
         totalMissResolutions,
+        mdweEnabled,
+        localEpoch,
       };
     },
   };
+
+  if (sharedState) {
+    sharedState.workers.add(arena);
+  }
+
+  return arena;
 }

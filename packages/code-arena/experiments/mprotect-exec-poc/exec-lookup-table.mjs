@@ -9,13 +9,25 @@ function isPowerOfTwo(n) {
 }
 
 /**
+ * Allocates an isolated 32-bit WebAssembly.Memory (`memory 1`) sized for a
+ * per-Worker exec lookup table at offset 0 (zero footprint in user memory 0).
+ */
+export function createPrivateLookupMemory(capacity = 4096) {
+  if (!isPowerOfTwo(capacity)) {
+    throw new RangeError(`capacity must be a power of 2 >= 2 (got ${capacity})`);
+  }
+  const pages = Math.max(1, Math.ceil((capacity * ENTRY_BYTES) / 65536));
+  return new WebAssembly.Memory({ initial: pages, maximum: pages });
+}
+
+/**
  * Zero-tombstone open-addressing hash table backed directly by WebAssembly.Memory.
  * Uses 64-bit Fibonacci multiplicative hashing to eliminate stride clustering,
  * and Knuth Algorithm R backward-shift deletion for zero-tombstone churn.
  */
 export function createExecLookupTable({
   memory,
-  baseOffset,
+  baseOffset = 0,
   capacity = 4096,
   fastCutoff = DEFAULT_FAST_CUTOFF,
 } = {}) {
@@ -164,6 +176,7 @@ export function createExecLookupTable({
   }
 
   return {
+    memory,
     baseOffset: base,
     capacity,
     byteLength,

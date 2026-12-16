@@ -7,12 +7,24 @@ import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { packExecutablePayload, encodeWfrgBundle, WFRG_MAGIC } from "./fragment-packer.mjs";
-import { createExecLookupTable, DEFAULT_FAST_CUTOFF } from "./exec-lookup-table.mjs";
-import { rewriteCallIndirect, remapCodeOffset, createMissTrampoline } from "./call-indirect-rewriter.mjs";
+import {
+  createExecLookupTable,
+  createPrivateLookupMemory,
+  DEFAULT_FAST_CUTOFF,
+} from "./exec-lookup-table.mjs";
+import {
+  rewriteCallIndirect,
+  remapCodeOffset,
+  createMissTrampoline,
+  findCallIndirectSites,
+  LOOKUP_MEMORY_IMPORT_NAME,
+} from "./call-indirect-rewriter.mjs";
 import {
   createPosixExecArena,
+  createSharedExecProcessState,
   MADV_DONTNEED,
   MAP_FIXED,
+  MAP_FIXED_NOREPLACE,
   PROT_EXEC,
   PROT_READ,
   PROT_WRITE,
@@ -522,4 +534,373 @@ test("JIT module imports host table and calls both host static function and anot
 
   // h(10) = (10*2 + 9) + (10 + 100) = 29 + 110 = 139
   assert.equal(hostCaller.exports.call_raw(BigInt(bufH), 10n), 139n);
+});
+
+test("Multi-Memory (memory 1) isolates lookup table from user memory 0 and shares compiled Module across Workers", () => {
+  const mem0 = new WebAssembly.Memory({ initial: 512n, maximum: 512n, shared: true, address: "i64" });
+  const sharedState = createSharedExecProcessState();
+
+  const tableA = new WebAssembly.Table({ initial: 128n, maximum: 128n, element: "anyfunc", address: "i64" });
+  const ltMemA = createPrivateLookupMemory(4096);
+  const ltA = createExecLookupTable({ memory: ltMemA, capacity: 4096 });
+  assert.equal(ltA.baseOffset, 0);
+
+  const tableB = new WebAssembly.Table({ initial: 128n, maximum: 128n, element: "anyfunc", address: "i64" });
+  const ltMemB = createPrivateLookupMemory(4096);
+  const ltB = createExecLookupTable({ memory: ltMemB, capacity: 4096 });
+
+  const arenaA = createPosixExecArena({
+    memory: mem0,
+    table: tableA,
+    baseSlot: 16,
+    maxSlots: 64,
+    lookupTable: ltA,
+    sharedState,
+    rewriteJitModules: true,
+    missHandlerSlot: 2,
+  });
+  const arenaB = createPosixExecArena({
+    memory: mem0,
+    table: tableB,
+    baseSlot: 16,
+    maxSlots: 64,
+    lookupTable: ltB,
+    sharedState,
+    rewriteJitModules: true,
+    missHandlerSlot: 2,
+  });
+
+  tableA.set(2n, createMissTrampoline((addr) => arenaA.resolveMiss(addr), { addressType: "i64" }));
+  tableB.set(2n, createMissTrampoline((addr) => arenaB.resolveMiss(addr), { addressType: "i64" }));
+
+  const rw = rewriteCallIndirect(buildStandardPosixCallerWasm64(), {
+    lookupMemoryMode: "multi-memory",
+    lookupTableCapacity: ltA.capacity,
+    missHandlerSlot: 2,
+  });
+  assert.equal(rw.lookupMemoryMode, "multi-memory");
+  assert.equal(rw.lookupMemIdx, 1);
+
+  // Exact same compiled WebAssembly.Module shared by Worker A and Worker B!
+  const sharedCallerMod = new WebAssembly.Module(rw.wasmBytes);
+  const instA = new WebAssembly.Instance(sharedCallerMod, {
+    env: { memory: mem0, table: tableA, [LOOKUP_MEMORY_IMPORT_NAME]: ltMemA },
+  });
+  const instB = new WebAssembly.Instance(sharedCallerMod, {
+    env: { memory: mem0, table: tableB, [LOOKUP_MEMORY_IMPORT_NAME]: ltMemB },
+  });
+
+  const buf = 0x01800000;
+  const len = writeWfrgMulAdd(mem0, buf, 4, 9);
+  assert.equal(arenaA.mprotect(buf, len, PROT_READ | PROT_EXEC), 0);
+
+  // Corrupt user memory 0 at offset 0..4096: must NOT affect private memory 1 lookup table!
+  new Uint8Array(mem0.buffer, 0, 4096).fill(0xff);
+
+  assert.equal(instA.exports.call_raw(BigInt(buf), 10n), 49n);
+  // Worker B resolves lazily from sharedState into its own private memory 1 & tableB
+  assert.equal(instB.exports.call_raw(BigInt(buf), 10n), 49n);
+  assert.equal(arenaB.stats().totalCompiles, 0);
+});
+
+test("Hybrid memory64 + table32 module rewrites with i32 table resolver and executes via memory 1", () => {
+  const magic = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
+  const sec = (id, b) => [id, ...lebU32Test(b.length), ...b];
+  const str = (s) => [s.length, ...new TextEncoder().encode(s)];
+  function lebU32Test(n) {
+    const out = [];
+    let v = n >>> 0;
+    do { let b = v & 0x7f; v >>>= 7; if (v !== 0) b |= 0x80; out.push(b); } while (v !== 0);
+    return out;
+  }
+
+  // Type 0: (i64)->i64, Type 1: (i32 fnSlot, i64 arg)->i64
+  // Imports: env.memory (memory64 shared), env.table (table32 funcref!)
+  const hybridBytes = new Uint8Array([
+    ...magic,
+    ...sec(1, [2, 0x60, 1, 0x7e, 1, 0x7e, 0x60, 2, 0x7f, 0x7e, 1, 0x7e]),
+    ...sec(2, [
+      2,
+      ...str("env"), ...str("memory"), 0x02, 0x07, ...lebU32Test(512), ...lebU32Test(512),
+      ...str("env"), ...str("table"), 0x01, 0x70, 0x00, ...lebU32Test(16),
+    ]),
+    ...sec(3, [2, 0, 1]),
+    ...sec(7, [1, ...str("call32"), 0x00, 1]),
+    ...sec(9, [1, 0x00, 0x41, 0x01, 0x0b, 0x01, 0x00]),
+    ...sec(10, [
+      2,
+      10, 0x00, 0x20, 0x00, 0x42, 0x03, 0x7e, 0x42, 0x05, 0x7c, 0x0b,
+      9, 0x00, 0x20, 0x01, 0x20, 0x00, 0x11, 0x00, 0x00, 0x0b,
+    ]),
+  ]);
+
+  const mem = new WebAssembly.Memory({ initial: 512n, maximum: 512n, shared: true, address: "i64" });
+  const table32 = new WebAssembly.Table({ initial: 64, maximum: 64, element: "anyfunc" });
+  const ltMem = createPrivateLookupMemory(4096);
+  const lt = createExecLookupTable({ memory: ltMem, capacity: 4096 });
+
+  const rw = rewriteCallIndirect(hybridBytes, {
+    lookupMemoryMode: "multi-memory",
+    lookupTableCapacity: lt.capacity,
+  });
+  assert.equal(rw.isMemory64, true);
+  assert.equal(rw.isTable64, false);
+
+  const inst = new WebAssembly.Instance(new WebAssembly.Module(rw.wasmBytes), {
+    env: { memory: mem, table: table32, [LOOKUP_MEMORY_IMPORT_NAME]: ltMem },
+  });
+  // Static slot 1 (< 16 MiB fast path): 10 * 3 + 5 = 35
+  assert.equal(inst.exports.call32(1, 10n), 35n);
+
+  // Dynamic JIT address >= 16 MiB stored at slot 9
+  const dynAddr = 0x01500000;
+  table32.set(9, inst.exports.call32 ? new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array([
+    ...magic,
+    ...sec(1, [1, 0x60, 1, 0x7e, 1, 0x7e]),
+    ...sec(3, [1, 0]),
+    ...sec(7, [1, ...str("f"), 0x00, 0]),
+    ...sec(10, [1, 7, 0x00, 0x20, 0x00, 0x42, 0x2a, 0x7c, 0x0b]),
+  ]))).exports.f : null);
+  lt.set(dynAddr, 9);
+  assert.equal(inst.exports.call32(dynAddr, 10n), 52n);
+});
+
+test("findCallIndirectSites & rewriter handle try_table (0x1f), call_ref (0x14), and multi-memory memarg", () => {
+  // Synthetic body:
+  //   locals=0 (0x00)
+  //   i32.const 0 (0x41 0x00)
+  //   i64.load align=3|0x40 memIdx=1 offset=0 (0x29 0x43 0x01 0x00)
+  //   drop (0x1a)
+  //   try_table void (0x1f 0x40 0x01 0x02 0x00) nop (0x01) end (0x0b)
+  //   call_ref 0 (0x14 0x00) -> drop (0x1a)
+  //   call_indirect type=0 table=0 (0x11 0x00 0x00) <- MUST find exact offset here!
+  //   end (0x0b)
+  const syntheticBody = new Uint8Array([
+    0x00,
+    0x41, 0x00,
+    0x29, 0x43, 0x01, 0x00,
+    0x1a,
+    0x1f, 0x40, 0x01, 0x02, 0x00, 0x01, 0x0b,
+    0x14, 0x00, 0x1a,
+    0x11, 0x00, 0x00,
+    0x0b,
+  ]);
+  const sites = findCallIndirectSites(syntheticBody, 1);
+  assert.deepEqual(sites, [18]);
+
+  // Real V8 validation + execution of a module with try_table + call_indirect
+  const magic = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
+  const sec = (id, b) => [id, b.length, ...b];
+  const str = (s) => [s.length, ...new TextEncoder().encode(s)];
+  const modWithTryTable = new Uint8Array([
+    ...magic,
+    ...sec(1, [2, 0x60, 1, 0x7e, 1, 0x7e, 0x60, 2, 0x7e, 0x7e, 1, 0x7e]),
+    ...sec(2, [
+      2,
+      ...str("env"), ...str("memory"), 0x02, 0x03, 1, 1,
+      ...str("env"), ...str("table"), 0x01, 0x70, 0x04, 1,
+    ]),
+    ...sec(3, [2, 0, 1]),
+    ...sec(7, [1, ...str("run"), 0x00, 1]),
+    ...sec(9, [1, 0x00, 0x42, 0x01, 0x0b, 0x01, 0x00]),
+    ...sec(10, [
+      2,
+      10, 0x00, 0x20, 0x00, 0x42, 0x02, 0x7e, 0x42, 0x03, 0x7c, 0x0b,
+      16, 0x00, 0x02, 0x40, 0x1f, 0x40, 0x01, 0x02, 0x00, 0x01, 0x0b, 0x0b, 0x20, 0x01, 0x20, 0x00, 0x11, 0x00, 0x00, 0x0b,
+    ]),
+  ]);
+  // Note: fix body length (18 bytes) & section lengths cleanly:
+  const body1 = [10, 0x00, 0x20, 0x00, 0x42, 0x02, 0x7e, 0x42, 0x03, 0x7c, 0x0b];
+  const body2Content = [0x00, 0x02, 0x40, 0x1f, 0x40, 0x01, 0x02, 0x00, 0x01, 0x0b, 0x0b, 0x20, 0x01, 0x20, 0x00, 0x11, 0x00, 0x00, 0x0b];
+  const codePayload = [2, ...body1, body2Content.length, ...body2Content];
+  const validTryTableMod = new Uint8Array([
+    ...magic,
+    ...sec(1, [2, 0x60, 1, 0x7e, 1, 0x7e, 0x60, 2, 0x7e, 0x7e, 1, 0x7e]),
+    ...sec(2, [
+      2,
+      ...str("env"), ...str("memory"), 0x02, 0x07, 1, 1,
+      ...str("env"), ...str("table"), 0x01, 0x70, 0x04, 1,
+    ]),
+    ...sec(3, [2, 0, 1]),
+    ...sec(7, [1, ...str("run"), 0x00, 1]),
+    ...sec(9, [1, 0x00, 0x42, 0x01, 0x0b, 0x01, 0x00]),
+    ...sec(10, codePayload),
+  ]);
+  const ltMem = createPrivateLookupMemory(4096);
+  const rw = rewriteCallIndirect(validTryTableMod, { lookupMemoryMode: "multi-memory", lookupTableCapacity: 4096 });
+  assert.equal(rw.rewrittenSites, 1);
+  const mem = new WebAssembly.Memory({ initial: 1n, maximum: 1n, shared: true, address: "i64" });
+  const table = new WebAssembly.Table({ initial: 8n, maximum: 8n, element: "anyfunc", address: "i64" });
+  const inst = new WebAssembly.Instance(new WebAssembly.Module(rw.wasmBytes), {
+    env: { memory: mem, table, [LOOKUP_MEMORY_IMPORT_NAME]: ltMem },
+  });
+  assert.equal(inst.exports.run(1n, 20n), 43n);
+});
+
+test("Partial-range mprotect(PROT_READ) / munmap invalidates only overlapping entries in a WFRG v2 bundle", () => {
+  const mem = new WebAssembly.Memory({ initial: 512n, maximum: 512n, shared: true, address: "i64" });
+  const table = new WebAssembly.Table({ initial: 512n, maximum: 512n, element: "anyfunc", address: "i64" });
+  const ltMem = createPrivateLookupMemory(4096);
+  const lt = createExecLookupTable({ memory: ltMem, capacity: 4096 });
+  const arena = createPosixExecArena({
+    memory: mem, table, baseSlot: 16, maxSlots: 300, lookupTable: lt,
+  });
+
+  const rw = rewriteCallIndirect(buildStandardPosixCallerWasm64(), {
+    lookupMemoryMode: "multi-memory",
+    lookupTableCapacity: lt.capacity,
+  });
+  const caller = new WebAssembly.Instance(new WebAssembly.Module(rw.wasmBytes), {
+    env: { memory: mem, table, [LOOKUP_MEMORY_IMPORT_NAME]: ltMem },
+  });
+
+  const entries = [];
+  for (let i = 0; i < 32; i++) {
+    entries.push({
+      offset: i * 64,
+      params: [0x7e],
+      results: [0x7e],
+      body: new Uint8Array([0x00, 0x20, 0x00, 0x42, i + 1, 0x7c, 0x0b]),
+    });
+  }
+  const bundle = encodeWfrgBundle(entries);
+  const base = 0x01800000;
+  new Uint8Array(mem.buffer, base, bundle.byteLength).set(bundle);
+  assert.equal(arena.mprotect(base, bundle.byteLength, PROT_READ | PROT_EXEC), 0);
+  assert.equal(arena.stats().activeEntries, 32);
+
+  // Unprotect entries 10..15 only ([base + 10*64, base + 16*64))
+  assert.equal(arena.mprotect(base + 10 * 64, 6 * 64, PROT_READ), 0);
+  assert.equal(arena.stats().activeEntries, 26);
+  assert.equal(arena.stats().activeRegions, 1);
+
+  assert.equal(caller.exports.call_raw(BigInt(base + 9 * 64), 100n), 110n);
+  assert.equal(caller.exports.call_raw(BigInt(base + 16 * 64), 100n), 117n);
+  for (let k = 10; k < 16; k++) {
+    assert.throws(() => caller.exports.call_raw(BigInt(base + k * 64), 100n), /table|function|null|index/i);
+  }
+});
+
+test("Cross-Worker membarrier() shootdown prevents stale code execution in sibling Workers", () => {
+  const mem = new WebAssembly.Memory({ initial: 512n, maximum: 512n, shared: true, address: "i64" });
+  const sharedState = createSharedExecProcessState();
+
+  const tableA = new WebAssembly.Table({ initial: 128n, maximum: 128n, element: "anyfunc", address: "i64" });
+  const ltMemA = createPrivateLookupMemory(4096);
+  const ltA = createExecLookupTable({ memory: ltMemA, capacity: 4096 });
+
+  const tableB = new WebAssembly.Table({ initial: 128n, maximum: 128n, element: "anyfunc", address: "i64" });
+  const ltMemB = createPrivateLookupMemory(4096);
+  const ltB = createExecLookupTable({ memory: ltMemB, capacity: 4096 });
+
+  const arenaA = createPosixExecArena({
+    memory: mem, table: tableA, baseSlot: 16, maxSlots: 64, lookupTable: ltA, sharedState, missHandlerSlot: 2,
+  });
+  const arenaB = createPosixExecArena({
+    memory: mem, table: tableB, baseSlot: 16, maxSlots: 64, lookupTable: ltB, sharedState, missHandlerSlot: 2,
+  });
+  tableA.set(2n, createMissTrampoline((addr) => arenaA.resolveMiss(addr), { addressType: "i64" }));
+  tableB.set(2n, createMissTrampoline((addr) => arenaB.resolveMiss(addr), { addressType: "i64" }));
+
+  const rw = rewriteCallIndirect(buildStandardPosixCallerWasm64(), {
+    lookupMemoryMode: "multi-memory",
+    lookupTableCapacity: ltA.capacity,
+    missHandlerSlot: 2,
+  });
+  const mod = new WebAssembly.Module(rw.wasmBytes);
+  const instB = new WebAssembly.Instance(mod, { env: { memory: mem, table: tableB, [LOOKUP_MEMORY_IMPORT_NAME]: ltMemB } });
+
+  const buf = 0x01800000;
+  const len1 = writeWfrgMulAdd(mem, buf, 3, 1);
+  assert.equal(arenaA.mprotect(buf, len1, PROT_READ | PROT_EXEC), 0);
+  // Worker B executes gen 1 cleanly
+  assert.equal(instB.exports.call_raw(BigInt(buf), 10n), 31n);
+
+  // Worker A drops PROT_EXEC and issues membarrier() shootdown
+  assert.equal(arenaA.mprotect(buf, len1, PROT_READ | PROT_WRITE), 0);
+  assert.equal(arenaA.membarrier(), 0);
+  assert.throws(() => instB.exports.call_raw(BigInt(buf), 10n), /table|function|null|index/i);
+
+  // Worker A writes gen 2 (x * 9 + 2) and re-protects PROT_EXEC
+  const len2 = writeWfrgMulAdd(mem, buf, 9, 2);
+  assert.equal(arenaA.mprotect(buf, len2, PROT_READ | PROT_EXEC), 0);
+  assert.equal(instB.exports.call_raw(BigInt(buf), 10n), 92n);
+});
+
+test("clearCache(addr, len) invalidates dual-mapped memfd code and triggers lazy recompile on next call", () => {
+  const mem = new WebAssembly.Memory({ initial: 512n, maximum: 512n, shared: true, address: "i64" });
+  const table = new WebAssembly.Table({ initial: 128n, maximum: 128n, element: "anyfunc", address: "i64" });
+  const ltMem = createPrivateLookupMemory(4096);
+  const lt = createExecLookupTable({ memory: ltMem, capacity: 4096 });
+  const arena = createPosixExecArena({
+    memory: mem, table, baseSlot: 16, maxSlots: 64, lookupTable: lt, missHandlerSlot: 2,
+  });
+  table.set(2n, createMissTrampoline((addr) => arena.resolveMiss(addr), { addressType: "i64" }));
+
+  const rw = rewriteCallIndirect(buildStandardPosixCallerWasm64(), {
+    lookupMemoryMode: "multi-memory",
+    lookupTableCapacity: lt.capacity,
+    missHandlerSlot: 2,
+  });
+  const inst = new WebAssembly.Instance(new WebAssembly.Module(rw.wasmBytes), {
+    env: { memory: mem, table, [LOOKUP_MEMORY_IMPORT_NAME]: ltMem },
+  });
+
+  const buf = 0x01800000;
+  const len1 = writeWfrgMulAdd(mem, buf, 4, 5);
+  assert.equal(arena.mmapExec(buf, 4096, PROT_READ | PROT_EXEC), 0);
+  assert.equal(inst.exports.call_raw(BigInt(buf), 10n), 45n);
+
+  // Dual-mapped RW alias overwrites bytes in place, then calls __builtin___clear_cache
+  writeWfrgMulAdd(mem, buf, 7, 11);
+  assert.equal(arena.clearCache(buf, 64), 0);
+  assert.equal(inst.exports.call_raw(BigInt(buf), 10n), 81n);
+});
+
+test("MAP_FIXED_NOREPLACE returns -EEXIST without clobbering active code, and setMdwe(true) blocks PROT_EXEC with -EACCES", () => {
+  const mem = new WebAssembly.Memory({ initial: 512n, maximum: 512n, shared: true, address: "i64" });
+  const table = new WebAssembly.Table({ initial: 128n, maximum: 128n, element: "anyfunc", address: "i64" });
+  const arena = createPosixExecArena({ memory: mem, table, baseSlot: 16, maxSlots: 64 });
+
+  const buf = 0x01800000;
+  const len = writeWfrgMulAdd(mem, buf, 2, 3);
+  assert.equal(arena.mprotect(buf, len, PROT_READ | PROT_EXEC), 0);
+  assert.equal(arena.mmapExec(buf, len, PROT_READ | PROT_EXEC, MAP_FIXED_NOREPLACE), -17);
+  const slot = arena.execEntry(buf);
+  assert.equal(table.get(BigInt(slot))(10n), 23n);
+
+  arena.setMdwe(true);
+  const buf2 = 0x01810000;
+  const len2 = writeWfrgMulAdd(mem, buf2, 5, 1);
+  assert.equal(arena.mprotect(buf2, len2, PROT_READ | PROT_EXEC), -13);
+  assert.equal(arena.mmapExec(buf2, len2, PROT_READ | PROT_EXEC), -13);
+});
+
+test("cloneForForkChild inherits compiled JIT modules with 0 recompiles and isolates child munmap from parent", () => {
+  const mem = new WebAssembly.Memory({ initial: 512n, maximum: 512n, shared: true, address: "i64" });
+  const parentTable = new WebAssembly.Table({ initial: 128n, maximum: 128n, element: "anyfunc", address: "i64" });
+  const parentLt = createExecLookupTable({ memory: createPrivateLookupMemory(4096), capacity: 4096 });
+  const parentArena = createPosixExecArena({
+    memory: mem, table: parentTable, baseSlot: 16, maxSlots: 64, lookupTable: parentLt,
+  });
+
+  const buf = 0x01800000;
+  const len = writeWfrgMulAdd(mem, buf, 6, 4);
+  assert.equal(parentArena.mprotect(buf, len, PROT_READ | PROT_EXEC), 0);
+
+  const childTable = new WebAssembly.Table({ initial: 128n, maximum: 128n, element: "anyfunc", address: "i64" });
+  const childLt = createExecLookupTable({ memory: createPrivateLookupMemory(4096), capacity: 4096 });
+  const childArena = parentArena.cloneForForkChild({ table: childTable, lookupTable: childLt });
+
+  assert.equal(childArena.stats().activeRegions, 1);
+  assert.equal(childArena.stats().totalCompiles, 0);
+  const childSlot = childArena.execEntry(buf);
+  assert.ok(childSlot > 0);
+  assert.equal(childTable.get(BigInt(childSlot))(10n), 64n);
+
+  // Child munmap isolates cleanly from parent
+  assert.equal(childArena.munmap(buf, len), 0);
+  assert.equal(childArena.execEntry(buf), 0);
+  const parentSlot = parentArena.execEntry(buf);
+  assert.equal(parentTable.get(BigInt(parentSlot))(10n), 64n);
 });
