@@ -1691,8 +1691,8 @@ test("createBoundedModuleCache evicts LRU entries and inlineFastCheck validates 
   });
   assert.equal(rw.inlineFastCheck, true);
   assert.ok(WebAssembly.validate(rw.wasmBytes));
-  assert.ok(rw.deltaMap.length === 1 && rw.deltaMap[0].delta > 0);
-  assert.equal(remapCodeOffset(rw.deltaMap, 1, rw.deltaMap[0].newCodeOffset), rw.deltaMap[0].origCodeOffset);
+  assert.ok(rw.deltaMap.length === 2 && rw.deltaMap[1].delta > 0);
+  assert.equal(remapCodeOffset(rw.deltaMap, 1, rw.deltaMap[1].newCodeOffset), rw.deltaMap[1].origCodeOffset);
 
   const inst = new WebAssembly.Instance(new WebAssembly.Module(rw.wasmBytes), {
     env: { memory: mem, table, [LOOKUP_MEMORY_IMPORT_NAME]: ltMem },
@@ -1703,4 +1703,132 @@ test("createBoundedModuleCache evicts LRU entries and inlineFastCheck validates 
   assert.equal(inlineArena.mprotect(jitAddr, jitLen, PROT_READ | PROT_EXEC), 0);
   assert.equal(inst.exports.call_raw(1n, 10n), 31n);
   assert.equal(inst.exports.call_raw(BigInt(jitAddr), 10n), 83n);
+});
+
+test("i64.lt_u (0x54) & i64.ge_u (0x5a) treat high-bit 64-bit pointers as unsigned, and inlineFastCheck deltaMap tracks headerDelta", () => {
+  const magic = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
+  const sec = (id, b) => [id, ...lebU32(b.length), ...b];
+  const str = (s) => [s.length, ...new TextEncoder().encode(s)];
+  function lebU32(n) {
+    const out = [];
+    let v = n >>> 0;
+    do { let b = v & 0x7f; v >>>= 7; if (v !== 0) b |= 0x80; out.push(b); } while (v !== 0);
+    return out;
+  }
+
+  const mod = new Uint8Array([
+    ...magic,
+    ...sec(1, [2, 0x60, 1, 0x7e, 1, 0x7e, 0x60, 2, 0x7e, 0x7e, 1, 0x7e]),
+    ...sec(2, [
+      2,
+      ...str("env"), ...str("memory"), 0x02, 0x07, ...lebU32(512), ...lebU32(512),
+      ...str("env"), ...str("table"), 0x01, 0x70, 0x04, 0x40,
+    ]),
+    ...sec(3, [2, 0, 1]),
+    ...sec(7, [2, ...str("target_fn"), 0x00, 0, ...str("call_raw"), 0x00, 1]),
+    ...sec(9, [1, 0x00, 0x42, 0x01, 0x0b, 0x01, 0x00]),
+    ...sec(10, [
+      2,
+      10, 0x00, 0x20, 0x00, 0x42, 0x06, 0x7e, 0x42, 0x07, 0x7c, 0x0b, // target_fn(x) = x*6+7
+      // call_raw with 2 nops before call_indirect (locals=0 -> headerDelta=+1):
+      11, 0x00, 0x01, 0x01, 0x20, 0x01, 0x20, 0x00, 0x11, 0x00, 0x00, 0x0b,
+    ]),
+  ]);
+
+  const mem = new WebAssembly.Memory({ initial: 512n, maximum: 512n, shared: true, address: "i64" });
+  const table = new WebAssembly.Table({ initial: 128n, maximum: 128n, element: "anyfunc", address: "i64" });
+  const ltMem = createPrivateLookupMemory(4096);
+  const lt = createExecLookupTable({ memory: ltMem, capacity: 4096 });
+
+  const highBitPtr = 0x8000_0000_0001_0000n; // negative if interpreted as signed i64!
+  lt.set(highBitPtr, 1n);
+
+  for (const inlineFastCheck of [false, true]) {
+    const rw = rewriteCallIndirect(mod, {
+      lookupMemoryMode: "multi-memory",
+      lookupTableCapacity: lt.capacity,
+      inlineFastCheck,
+    });
+    assert.ok(WebAssembly.validate(rw.wasmBytes));
+    if (inlineFastCheck) {
+      // Check headerDelta before first call_indirect site
+      const firstEntry = rw.deltaMap[0];
+      assert.equal(firstEntry.origCodeOffset, 1); // bodyHeaderLen
+      assert.equal(remapCodeOffset(rw.deltaMap, 1, firstEntry.newCodeOffset + 1), 2);
+    }
+    const inst = new WebAssembly.Instance(new WebAssembly.Module(rw.wasmBytes), {
+      env: { memory: mem, table, [LOOKUP_MEMORY_IMPORT_NAME]: ltMem },
+    });
+    assert.equal(inst.exports.call_raw(highBitPtr, 10n), 67n);
+  }
+});
+
+test("publishSabEvent replays concurrent events, late-joining Worker inherits SAB seals & MDWE, and resolveFunction normalizes 32-bit unsigned", () => {
+  const mem = new WebAssembly.Memory({ initial: 512n, maximum: 512n, shared: true, address: "i64" });
+  const sab = createSharedExecSabState(16, 16);
+
+  const tableA = new WebAssembly.Table({ initial: 128n, maximum: 128n, element: "anyfunc", address: "i64" });
+  const arenaA = createPosixExecArena({ memory: mem, table: tableA, baseSlot: 16, maxSlots: 64, sharedSab: sab });
+  const tableB = new WebAssembly.Table({ initial: 128n, maximum: 128n, element: "anyfunc", address: "i64" });
+  const arenaB = createPosixExecArena({ memory: mem, table: tableB, baseSlot: 16, maxSlots: 64, sharedSab: sab });
+
+  // Both Workers hold region X; Worker B also holds region Y
+  const bufX = 0x01800000;
+  const lenX = writeWfrgMulAdd(mem, bufX, 2, 3);
+  const bufY = 0x01810000;
+  const lenY = writeWfrgMulAdd(mem, bufY, 4, 5);
+  assert.equal(arenaA.mprotect(bufX, lenX, PROT_READ | PROT_EXEC), 0);
+  assert.equal(arenaB.mprotect(bufX, lenX, PROT_READ | PROT_EXEC), 0);
+  assert.equal(arenaB.mprotect(bufY, lenY, PROT_READ | PROT_EXEC), 0);
+
+  // Concurrent invalidation race: Worker B unmaps X (seq=1), then Worker A unmaps Y (seq=2) WITHOUT calling syncWorker() first!
+  assert.equal(arenaB.munmap(bufX, lenX), 0);
+  assert.equal(arenaA.munmap(bufY, lenY), 0);
+  assert.equal(arenaA.execEntry(bufX), 0); // Worker A must NOT have skipped seq=1!
+
+  // Seal + MDWE on Worker A, then late-joining Worker C attaches to sab
+  const bufSeal = 0x01820000;
+  const lenSeal = writeWfrgMulAdd(mem, bufSeal, 5, 1);
+  assert.equal(arenaA.mprotect(bufSeal, lenSeal, PROT_READ | PROT_EXEC), 0);
+  assert.equal(arenaA.sealRegion(bufSeal, lenSeal, F_SEAL_WRITE), 0);
+  arenaA.setMdwe(true);
+
+  const tableC = new WebAssembly.Table({ initial: 128n, maximum: 128n, element: "anyfunc", address: "i64" });
+  const arenaC = createPosixExecArena({ memory: mem, table: tableC, baseSlot: 16, maxSlots: 64, sharedSab: sab });
+  assert.equal(arenaC.mprotect(bufSeal, lenSeal, PROT_READ | PROT_WRITE), -1); // -EPERM for late-joiner!
+  assert.equal(arenaC.mprotect(0x01830000, lenSeal, PROT_READ | PROT_EXEC), -13); // -EACCES via shared MDWE!
+
+  // Relocate sealed region via mremap + trigger >16 ring-wrap invalidations -> relocated seal survives!
+  const bufSealNew = 0x01840000;
+  assert.equal(arenaA.mremap(bufSeal, lenSeal, bufSealNew, lenSeal, 0), 0);
+  arenaA.setMdwe(false);
+  for (let i = 0; i < 20; i++) {
+    const tmp = 0x01850000 + i * 64;
+    const tlen = writeWfrgMulAdd(mem, tmp, 2, i & 15);
+    assert.equal(arenaA.mprotect(tmp, tlen, PROT_READ | PROT_EXEC), 0);
+    assert.equal(arenaA.munmap(tmp, tlen), 0);
+  }
+  assert.equal(arenaC.mprotect(bufSealNew, lenSeal, PROT_READ | PROT_WRITE), -1);
+
+  // resolveFunction on memory32 with signed negative i32 high-bit pointer (-2147483648 == 0x80000000)
+  const mem32 = new WebAssembly.Memory({ initial: 8, maximum: 16 });
+  const tbl32 = new WebAssembly.Table({ initial: 64, element: "anyfunc" });
+  const lt32 = createExecLookupTable({ memory: createPrivateLookupMemory(4096), capacity: 4096 });
+  const arena32 = createPosixExecArena({ memory: mem32, table: tbl32, baseSlot: 8, maxSlots: 32, lookupTable: lt32 });
+  const fnMod = new WebAssembly.Instance(
+    new WebAssembly.Module(
+      new Uint8Array([
+        0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+        0x01, 0x06, 0x01, 0x60, 0x01, 0x7f, 0x01, 0x7f,
+        0x03, 0x02, 0x01, 0x00,
+        0x07, 0x05, 0x01, 0x01, 0x66, 0x00, 0x00,
+        0x0a, 0x06, 0x01, 0x04, 0x00, 0x20, 0x00, 0x0b,
+      ]),
+    ),
+  );
+  tbl32.set(9, fnMod.exports.f);
+  lt32.set(0x80000000n, 9n);
+  const resolved32 = arena32.resolveFunction(-2147483648); // signed i32 representation of 0x80000000
+  assert.equal(typeof resolved32, "function");
+  assert.equal(resolved32(42), 42);
 });

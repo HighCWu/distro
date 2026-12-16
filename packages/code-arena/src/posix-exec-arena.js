@@ -40,24 +40,28 @@ export function createSharedExecProcessState() {
 }
 
 const SAB_HEADER_BYTES = 64;
+const SAB_DEFAULT_SEAL_CAPACITY = 64;
 const SAB_RING_ENTRY_U64 = 4; // [epoch, kind, start, end]
 const SAB_KIND_INVALIDATE = 1n;
 const SAB_KIND_CUTOFF_CAP = 2n;
-const SAB_KIND_SEAL = 3n;
-const SAB_KIND_UNSEAL = 4n;
 
 /**
- * Allocates a SharedArrayBuffer-backed cross-Worker coordination ring that can be
- * transferred via postMessage between real Web Workers without shared JS heap.
+ * Allocates a SharedArrayBuffer-backed cross-Worker coordination ring + authoritative
+ * seal/MDWE state that can be transferred via postMessage without shared JS heap.
  */
-export function createSharedExecSabState(ringCapacity = 256) {
+export function createSharedExecSabState(ringCapacity = 256, sealCapacity = SAB_DEFAULT_SEAL_CAPACITY) {
   if (!Number.isInteger(ringCapacity) || ringCapacity < 16 || (ringCapacity & (ringCapacity - 1)) !== 0) {
     throw new RangeError(`ringCapacity must be a power of 2 >= 16 (got ${ringCapacity})`);
   }
-  const buffer = new SharedArrayBuffer(SAB_HEADER_BYTES + ringCapacity * SAB_RING_ENTRY_U64 * 8);
+  if (!Number.isInteger(sealCapacity) || sealCapacity < 1) {
+    throw new RangeError(`sealCapacity must be >= 1 (got ${sealCapacity})`);
+  }
+  const sealBytes = sealCapacity * 16;
+  const buffer = new SharedArrayBuffer(SAB_HEADER_BYTES + sealBytes + ringCapacity * SAB_RING_ENTRY_U64 * 8);
   const headerI32 = new Int32Array(buffer, 0, 16);
   headerI32[1] = ringCapacity;
-  return { buffer, ringCapacity };
+  headerI32[3] = sealCapacity;
+  return { buffer, ringCapacity, sealCapacity };
 }
 
 /**
@@ -186,11 +190,17 @@ export function createPosixExecArena({
         : null;
   const sabHeaderI32 = sabBuffer ? new Int32Array(sabBuffer, 0, 16) : null;
   const sabHeaderU64 = sabBuffer ? new BigUint64Array(sabBuffer, 0, 8) : null;
-  const sabRingCap = sabHeaderI32 ? sabHeaderI32[1] || ((sabBuffer.byteLength - SAB_HEADER_BYTES) / 32) : 0;
+  const sabSealCap = sabHeaderI32 ? sabHeaderI32[3] || SAB_DEFAULT_SEAL_CAPACITY : 0;
+  const sabSealBytes = sabSealCap * 16;
+  const sabSealU64 = sabBuffer ? new BigUint64Array(sabBuffer, SAB_HEADER_BYTES, sabSealCap * 2) : null;
+  const sabRingCap = sabHeaderI32
+    ? sabHeaderI32[1] || ((sabBuffer.byteLength - SAB_HEADER_BYTES - sabSealBytes) / 32)
+    : 0;
   const sabRingMask = sabRingCap > 0 ? sabRingCap - 1 : 0;
-  const sabRingU64 = sabBuffer ? new BigUint64Array(sabBuffer, SAB_HEADER_BYTES, sabRingCap * SAB_RING_ENTRY_U64) : null;
+  const sabRingU64 = sabBuffer
+    ? new BigUint64Array(sabBuffer, SAB_HEADER_BYTES + sabSealBytes, sabRingCap * SAB_RING_ENTRY_U64)
+    : null;
   let localSabEpoch = sabHeaderI32 ? Atomics.load(sabHeaderI32, 0) : 0;
-  let sabSealedRanges = [];
   if (sabHeaderU64 && lookupTable && lookupTable.hasDynamicCutoff) {
     const sabCap = Atomics.load(sabHeaderU64, 2);
     if (sabCap > 0n && sabCap < lookupTable.getFastCutoff()) {
@@ -329,6 +339,146 @@ export function createPosixExecArena({
     return false;
   }
 
+  function withSabSealLock(fn) {
+    if (!sabHeaderI32) return fn();
+    while (Atomics.compareExchange(sabHeaderI32, 6, 0, 1) !== 0) {
+      // short spinlock across Workers
+    }
+    try {
+      return fn();
+    } finally {
+      Atomics.store(sabHeaderI32, 6, 0);
+    }
+  }
+
+  function hasSabSealedOverlap(start, end) {
+    if (!sabHeaderI32 || !sabSealU64) return false;
+    if (Atomics.load(sabHeaderI32, 7) === 0) return false;
+    return withSabSealLock(() => {
+      const cnt = Atomics.load(sabHeaderI32, 7);
+      for (let i = 0; i < cnt; i++) {
+        const s = sabSealU64[i * 2];
+        const e = sabSealU64[i * 2 + 1];
+        if (s < end && start < e) return true;
+      }
+      return false;
+    });
+  }
+
+  function addSabSealedRange(start, end) {
+    if (!sabHeaderI32 || !sabSealU64) return;
+    withSabSealLock(() => {
+      const cnt = Atomics.load(sabHeaderI32, 7);
+      for (let i = 0; i < cnt; i++) {
+        if (sabSealU64[i * 2] === start && sabSealU64[i * 2 + 1] === end) return;
+      }
+      if (cnt < sabSealCap) {
+        sabSealU64[cnt * 2] = start;
+        sabSealU64[cnt * 2 + 1] = end;
+        Atomics.store(sabHeaderI32, 7, cnt + 1);
+      }
+    });
+  }
+
+  function subtractSabSealedRange(start, end) {
+    if (!sabHeaderI32 || !sabSealU64) return;
+    if (Atomics.load(sabHeaderI32, 7) === 0) return;
+    withSabSealLock(() => {
+      const cnt = Atomics.load(sabHeaderI32, 7);
+      const cur = [];
+      for (let i = 0; i < cnt; i++) {
+        cur.push({ start: sabSealU64[i * 2], end: sabSealU64[i * 2 + 1] });
+      }
+      const next = subtractRanges(cur, start, end);
+      const writeCnt = Math.min(next.length, sabSealCap);
+      for (let i = 0; i < writeCnt; i++) {
+        sabSealU64[i * 2] = next[i].start;
+        sabSealU64[i * 2 + 1] = next[i].end;
+      }
+      Atomics.store(sabHeaderI32, 7, writeCnt);
+    });
+  }
+
+  function relocateSabSealedRange(oldStart, oldRangeEnd, newStart, newEnd) {
+    if (!sabHeaderI32 || !sabSealU64) return;
+    if (Atomics.load(sabHeaderI32, 7) === 0) return;
+    withSabSealLock(() => {
+      const cnt = Atomics.load(sabHeaderI32, 7);
+      const cur = [];
+      const moved = [];
+      for (let i = 0; i < cnt; i++) {
+        const s = sabSealU64[i * 2];
+        const e = sabSealU64[i * 2 + 1];
+        cur.push({ start: s, end: e });
+        if (s < oldRangeEnd && oldStart < e) {
+          const ovStart = s > oldStart ? s : oldStart;
+          const ovEnd = e < oldRangeEnd ? e : oldRangeEnd;
+          const nextStart = newStart + (ovStart - oldStart);
+          let nextEnd = newStart + (ovEnd - oldStart);
+          if (nextEnd > newEnd) nextEnd = newEnd;
+          if (nextEnd > nextStart) moved.push({ start: nextStart, end: nextEnd });
+        }
+      }
+      if (moved.length === 0) return;
+      const next = subtractRanges(cur, oldStart, oldRangeEnd);
+      for (const m of moved) next.push(m);
+      const writeCnt = Math.min(next.length, sabSealCap);
+      for (let i = 0; i < writeCnt; i++) {
+        sabSealU64[i * 2] = next[i].start;
+        sabSealU64[i * 2 + 1] = next[i].end;
+      }
+      Atomics.store(sabHeaderI32, 7, writeCnt);
+    });
+  }
+
+  function replaySabRange(fromEpoch, toEpoch) {
+    if (!sabHeaderI32 || !sabRingU64 || toEpoch < fromEpoch) return 0;
+    const delta = toEpoch - fromEpoch + 1;
+    if (delta > sabRingCap || delta < 0) {
+      for (const r of Array.from(regions.values())) {
+        releaseOverlapping(r.start, r.end, { localOnly: true });
+      }
+      lazyVmas.clear();
+      const sabCap = Atomics.load(sabHeaderU64, 2);
+      if (sabCap > 0n && lookupTable && lookupTable.hasDynamicCutoff && sabCap < lookupTable.getFastCutoff()) {
+        lookupTable.setFastCutoff(sabCap);
+      }
+      return delta > 0 ? delta : 1;
+    }
+    let replayed = 0;
+    for (let e = fromEpoch; e <= toEpoch; e++) {
+      const slotBase = ((e - 1) & sabRingMask) * SAB_RING_ENTRY_U64;
+      let spin = 0;
+      let slotEpoch = Atomics.load(sabRingU64, slotBase);
+      while (slotEpoch < BigInt(e) && spin < 10000) {
+        slotEpoch = Atomics.load(sabRingU64, slotBase);
+        spin++;
+      }
+      if (slotEpoch !== BigInt(e)) {
+        for (const r of Array.from(regions.values())) {
+          releaseOverlapping(r.start, r.end, { localOnly: true });
+        }
+        lazyVmas.clear();
+        break;
+      }
+      const kind = sabRingU64[slotBase + 1];
+      const start = sabRingU64[slotBase + 2];
+      const end = sabRingU64[slotBase + 3];
+      if (kind === SAB_KIND_INVALIDATE) {
+        if (end > start) {
+          releaseOverlapping(start, end, { localOnly: true });
+          removeOverlappingLazy(start, end, { localOnly: true });
+        }
+      } else if (kind === SAB_KIND_CUTOFF_CAP) {
+        if (start > 0n && lookupTable && lookupTable.hasDynamicCutoff && start < lookupTable.getFastCutoff()) {
+          lookupTable.setFastCutoff(start);
+        }
+      }
+      replayed++;
+    }
+    return replayed;
+  }
+
   function publishSabEvent(kind, start, end) {
     if (!sabHeaderI32 || !sabRingU64) return;
     const seq = Atomics.add(sabHeaderI32, 0, 1) + 1;
@@ -337,7 +487,16 @@ export function createPosixExecArena({
     sabRingU64[slotBase + 2] = BigInt(start);
     sabRingU64[slotBase + 3] = BigInt(end);
     Atomics.store(sabRingU64, slotBase, BigInt(seq));
+    if (seq > localSabEpoch + 1) {
+      replaySabRange(localSabEpoch + 1, seq - 1);
+    }
     localSabEpoch = seq;
+  }
+
+  function isMdweEnabled() {
+    if (mdweEnabled) return true;
+    if (sabHeaderI32 && (Atomics.load(sabHeaderI32, 2) & 1) !== 0) return true;
+    return false;
   }
 
   function lowerDynamicCutoffForExec(start) {
@@ -371,9 +530,7 @@ export function createPosixExecArena({
     for (const vma of lazyVmas.values()) {
       if (vma.sealed && vma.start < end && start < vma.end) return true;
     }
-    for (const s of sabSealedRanges) {
-      if (s.start < end && start < s.end) return true;
-    }
+    if (hasSabSealedOverlap(start, end)) return true;
     if (sharedState) {
       for (const vma of sharedState.lazyVmas.values()) {
         if (vma.sealed && vma.start < end && start < vma.end) return true;
@@ -492,6 +649,7 @@ export function createPosixExecArena({
   }
 
   function relocateSealedRanges(oldStart, oldRangeEnd, newStart, newEnd) {
+    relocateSabSealedRange(oldStart, oldRangeEnd, newStart, newEnd);
     if (!sharedState || sharedState.sealedRanges.length === 0) return;
     const moved = [];
     for (const s of sharedState.sealedRanges) {
@@ -637,17 +795,15 @@ export function createPosixExecArena({
       }
     }
 
-    if (!localOnly && (hadOverlap || sharedHadOverlap)) {
-      if (sabHeaderI32) {
-        publishSabEvent(SAB_KIND_INVALIDATE, start, end);
-      }
-      if (sharedState) {
-        const nextEpoch = Atomics.add(sharedState.epochView, 0, 1) + 1;
-        sharedState.invalidations.push({ epoch: nextEpoch, start, end });
-        localEpoch = nextEpoch;
-        if (autoShootdown) {
-          membarrier();
-        }
+    if (!localOnly && sabHeaderI32) {
+      publishSabEvent(SAB_KIND_INVALIDATE, start, end);
+    }
+    if (!localOnly && sharedState && (hadOverlap || sharedHadOverlap)) {
+      const nextEpoch = Atomics.add(sharedState.epochView, 0, 1) + 1;
+      sharedState.invalidations.push({ epoch: nextEpoch, start, end });
+      localEpoch = nextEpoch;
+      if (autoShootdown) {
+        membarrier();
       }
     }
 
@@ -694,54 +850,7 @@ export function createPosixExecArena({
     if (sabHeaderI32 && sabRingU64) {
       const curSabEpoch = Atomics.load(sabHeaderI32, 0);
       if (curSabEpoch !== localSabEpoch) {
-        const delta = curSabEpoch - localSabEpoch;
-        if (delta > sabRingCap || delta < 0) {
-          // Ring wrapped or overflowed: conservatively flush all local active/lazy regions
-          for (const r of Array.from(regions.values())) {
-            releaseOverlapping(r.start, r.end, { localOnly: true });
-          }
-          lazyVmas.clear();
-          const sabCap = Atomics.load(sabHeaderU64, 2);
-          if (sabCap > 0n && lookupTable && lookupTable.hasDynamicCutoff && sabCap < lookupTable.getFastCutoff()) {
-            lookupTable.setFastCutoff(sabCap);
-          }
-          replayed += delta > 0 ? delta : 1;
-        } else {
-          for (let e = localSabEpoch + 1; e <= curSabEpoch; e++) {
-            const slotBase = ((e - 1) & sabRingMask) * SAB_RING_ENTRY_U64;
-            let spin = 0;
-            let slotEpoch = Atomics.load(sabRingU64, slotBase);
-            while (slotEpoch < BigInt(e) && spin < 10000) {
-              slotEpoch = Atomics.load(sabRingU64, slotBase);
-              spin++;
-            }
-            if (slotEpoch !== BigInt(e)) {
-              for (const r of Array.from(regions.values())) {
-                releaseOverlapping(r.start, r.end, { localOnly: true });
-              }
-              lazyVmas.clear();
-              break;
-            }
-            const kind = sabRingU64[slotBase + 1];
-            const start = sabRingU64[slotBase + 2];
-            const end = sabRingU64[slotBase + 3];
-            if (kind === SAB_KIND_INVALIDATE) {
-              if (end > start) {
-                releaseOverlapping(start, end, { localOnly: true });
-                removeOverlappingLazy(start, end, { localOnly: true });
-              }
-            } else if (kind === SAB_KIND_CUTOFF_CAP) {
-              if (start > 0n && lookupTable && lookupTable.hasDynamicCutoff && start < lookupTable.getFastCutoff()) {
-                lookupTable.setFastCutoff(start);
-              }
-            } else if (kind === SAB_KIND_SEAL) {
-              sabSealedRanges.push({ start, end });
-            } else if (kind === SAB_KIND_UNSEAL) {
-              sabSealedRanges = subtractRanges(sabSealedRanges, start, end);
-            }
-            replayed++;
-          }
-        }
+        replayed += replaySabRange(localSabEpoch + 1, curSabEpoch);
         localSabEpoch = curSabEpoch;
       }
     }
@@ -947,7 +1056,7 @@ export function createPosixExecArena({
     if (size === 0n || start < 0n) return EINVAL;
     const end = start + size;
 
-    if ((flags & PROT_EXEC) !== 0 && mdweEnabled) {
+    if ((flags & PROT_EXEC) !== 0 && isMdweEnabled()) {
       return EACCES;
     }
     if ((flags & (PROT_WRITE | PROT_EXEC)) === (PROT_WRITE | PROT_EXEC) && !allowWxe) {
@@ -986,7 +1095,7 @@ export function createPosixExecArena({
     if (size === 0n || start < 0n) return EINVAL;
     const end = start + size;
 
-    if ((p & PROT_EXEC) !== 0 && mdweEnabled) {
+    if ((p & PROT_EXEC) !== 0 && isMdweEnabled()) {
       return EACCES;
     }
     if ((p & (PROT_WRITE | PROT_EXEC)) === (PROT_WRITE | PROT_EXEC) && !allowWxe) {
@@ -1086,11 +1195,7 @@ export function createPosixExecArena({
       }
     }
     if (matched > 0 && sabHeaderI32) {
-      const dupSab = sabSealedRanges.some((s) => s.start === start && s.end === end);
-      if (!dupSab) {
-        sabSealedRanges.push({ start, end });
-      }
-      publishSabEvent(SAB_KIND_SEAL, start, end);
+      addSabSealedRange(start, end);
     }
     return matched > 0 ? 0 : EINVAL;
   }
@@ -1340,10 +1445,7 @@ export function createPosixExecArena({
       sharedState.sealedRanges = subtractRanges(sharedState.sealedRanges, start, end);
     }
     if (sabHeaderI32) {
-      if (sabSealedRanges.length > 0) {
-        sabSealedRanges = subtractRanges(sabSealedRanges, start, end);
-      }
-      publishSabEvent(SAB_KIND_UNSEAL, start, end);
+      subtractSabSealedRange(start, end);
     }
     return 0;
   }
@@ -1451,7 +1553,7 @@ export function createPosixExecArena({
 
   function resolveFunction(fnPtr) {
     syncWorker();
-    const fnBig = BigInt.asUintN(64, BigInt(fnPtr));
+    const fnBig = BigInt.asUintN(memoryIs64 ? 64 : 32, BigInt(fnPtr));
     if (fnBig === 0n) return null;
     const cutoff = lookupTable ? lookupTable.getFastCutoff() : minAddr;
     const tableLen = BigInt(table.length);
@@ -1471,6 +1573,13 @@ export function createPosixExecArena({
 
   function setMdwe(enabled = true) {
     mdweEnabled = Boolean(enabled);
+    if (sabHeaderI32) {
+      if (mdweEnabled) {
+        Atomics.or(sabHeaderI32, 2, 1);
+      } else {
+        Atomics.and(sabHeaderI32, 2, ~1);
+      }
+    }
   }
 
   function resetAll() {
@@ -1536,6 +1645,15 @@ export function createPosixExecArena({
     }
   }
 
+  function getEffectiveCutoffCap() {
+    let cap = sharedState?.cutoffCap ?? null;
+    if (sabHeaderU64) {
+      const sabCap = Atomics.load(sabHeaderU64, 2);
+      if (sabCap > 0n && (cap === null || sabCap < cap)) cap = sabCap;
+    }
+    return cap;
+  }
+
   function registerStaticSlot(slot) {
     const s = BigInt(slot);
     if (!lookupTable) return false;
@@ -1544,7 +1662,7 @@ export function createPosixExecArena({
     }
     if (lookupTable.hasDynamicCutoff) {
       const curCutoff = lookupTable.getFastCutoff();
-      const cap = sharedState?.cutoffCap;
+      const cap = getEffectiveCutoffCap();
       if (
         s + 1n > curCutoff &&
         (cap === null || cap === undefined || s + 1n <= cap) &&
@@ -1568,7 +1686,7 @@ export function createPosixExecArena({
     }
     if (lookupTable.hasDynamicCutoff) {
       const curCutoff = lookupTable.getFastCutoff();
-      const cap = sharedState?.cutoffCap;
+      const cap = getEffectiveCutoffCap();
       if (
         end > curCutoff &&
         (cap === null || cap === undefined || end <= cap) &&
@@ -1624,7 +1742,7 @@ export function createPosixExecArena({
         totalMissResolutions,
         tlbRefills,
         staticTlbRefills,
-        mdweEnabled,
+        mdweEnabled: isMdweEnabled(),
         localEpoch,
         minExecAddr: minAddr,
       };

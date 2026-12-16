@@ -31,6 +31,7 @@ export interface SharedExecProcessState {
 export interface SharedExecSabState {
   buffer: SharedArrayBuffer;
   ringCapacity: number;
+  sealCapacity: number;
 }
 
 export interface BoundedModuleCache {
@@ -126,6 +127,9 @@ export interface PosixExecArena {
 }
 
 export declare function createSharedExecProcessState(): SharedExecProcessState;
-export declare function createSharedExecSabState(ringCapacity?: number): SharedExecSabState;
+export declare function createSharedExecSabState(
+  ringCapacity?: number,
+  sealCapacity?: number,
+): SharedExecSabState;
 export declare function createBoundedModuleCache(options?: { maxEntries?: number }): BoundedModuleCache;
 export declare function createPosixExecArena(options: CreatePosixExecArenaOptions): PosixExecArena;

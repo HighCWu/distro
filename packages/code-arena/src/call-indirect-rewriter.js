@@ -386,7 +386,7 @@ function buildFastStubBody({
   dynamicFastCutoff = false,
   resolveSlowIdx,
 }) {
-  const tablePtrLtU = isTable64 ? 0x53 : 0x49;
+  const tablePtrLtU = isTable64 ? 0x54 : 0x49;
   const cutoffOperand = makeCutoffOperand({
     isTable64,
     isLookupMem64,
@@ -443,7 +443,7 @@ function buildResolverBody({
     : [0x29, 0x03, ...encodeLebU64(baseBig + 8n)];
 
   const tablePtrConst = (val) => (isTable64 ? [0x42, ...encodeLebS64(val)] : [0x41, ...encodeLebS32(val)]);
-  const tablePtrLtU = isTable64 ? 0x53 : 0x49;
+  const tablePtrLtU = isTable64 ? 0x54 : 0x49;
   const tablePtrFromI64 = isTable64 ? [] : [0xa7];
   const i64FromTablePtr = isTable64 ? [] : [0xad];
   const tablePtrType = isTable64 ? VALTYPE_I64 : VALTYPE_I32;
@@ -1012,7 +1012,7 @@ export function rewriteCallIndirect(
         dynamicFastCutoff: Boolean(dynamicFastCutoff),
       })
     : null;
-  const inlineTablePtrLtU = isTable64 ? 0x53 : 0x49;
+  const inlineTablePtrGeU = isTable64 ? 0x5a : 0x4f; // i64.ge_u / i32.ge_u
 
   const codeSec = sections.find((s) => s.id === 10);
   const origCodeLen = codeSec ? codeSec.payload.length : 0;
@@ -1072,13 +1072,13 @@ export function rewriteCallIndirect(
         const inlineSeq = new Uint8Array([
           0x22, ...tmpLeb,
           ...inlineCutoffOperand,
-          inlineTablePtrLtU,
-          0x04, tablePtrType,
-            0x20, ...tmpLeb,
-          0x05,
+          inlineTablePtrGeU,
+          0x04, 0x40,
             0x20, ...tmpLeb,
             ...callResolveInstr,
+            0x21, ...tmpLeb,
           0x0b,
+          0x20, ...tmpLeb,
         ]);
         const newGroupCntLeb = encodeLebU32(localsInfo.groupCount + 1);
         const existingGroups = body.subarray(localsInfo.groupsStart, localsInfo.bodyHeaderLen);
@@ -1096,6 +1096,15 @@ export function rewriteCallIndirect(
         }
         codeBuf[codePos++] = 0x01;
         codeBuf[codePos++] = tablePtrType;
+
+        if (headerDelta !== 0) {
+          deltaMap.push({
+            funcIndex: numImportedFuncs + f,
+            origCodeOffset: localsInfo.bodyHeaderLen,
+            newCodeOffset: newHeaderLen,
+            delta: headerDelta,
+          });
+        }
 
         let srcOff = localsInfo.bodyHeaderLen;
         let dstOff = newHeaderLen;
