@@ -12,7 +12,9 @@
     ".": {
       "types": "./src/index.d.ts",
       "default": "./src/index.mjs"
-    }
+    },
+    "./CodeCacheHost.mjs": "./src/CodeCacheHost.mjs",
+    "./package.json": "./package.json"
   },
   "scripts": {
     "test": "node --test test/*.test.mjs"

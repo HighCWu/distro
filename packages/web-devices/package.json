@@ -36,7 +36,8 @@
     "./display/*": "./src/display/*",
     "./audio/*": "./src/audio/*",
     "./gpu/*": "./src/gpu/*",
-    "./wayland/*": "./src/wayland/*"
+    "./wayland/*": "./src/wayland/*",
+    "./package.json": "./package.json"
   },
   "scripts": {
     "test": "node --test test/*.test.mjs"
