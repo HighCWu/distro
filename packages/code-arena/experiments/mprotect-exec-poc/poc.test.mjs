@@ -990,17 +990,41 @@ test("Synchronous autoShootdown invalidates sibling Workers on mprotect(RW) with
   assert.throws(() => instB.exports.call_raw(BigInt(buf), 10n), /table|function|null|index/i);
 });
 
-test("minExecAddr >= fastCutoff prevents low-address mmap/mprotect from colliding with static table slots", () => {
+test("VM_MMAP_MIN_ADDR (64 KiB) returns -EACCES below 64 KiB, allows 1 MiB exec, and supports overflow static slots", () => {
   const mem = new WebAssembly.Memory({ initial: 512n, maximum: 512n, shared: true, address: "i64" });
-  const table = new WebAssembly.Table({ initial: 128n, maximum: 128n, element: "anyfunc", address: "i64" });
-  const lt = createExecLookupTable({ memory: createPrivateLookupMemory(4096), capacity: 4096 });
+  const table = new WebAssembly.Table({ initial: 70016n, maximum: 70016n, element: "anyfunc", address: "i64" });
+  const ltMem = createPrivateLookupMemory(4096);
+  const lt = createExecLookupTable({ memory: ltMem, capacity: 4096 });
   const arena = createPosixExecArena({ memory: mem, table, baseSlot: 16, maxSlots: 64, lookupTable: lt });
 
-  assert.equal(arena.stats().minExecAddr, BigInt(DEFAULT_FAST_CUTOFF));
-  const lowAddr = 0x00100000; // < 16 MiB fastCutoff
-  const len = writeWfrgMulAdd(mem, lowAddr, 2, 1);
-  assert.equal(arena.mprotect(lowAddr, len, PROT_READ | PROT_EXEC), -22);
-  assert.equal(arena.mmapExec(lowAddr, len, PROT_READ | PROT_EXEC), -22);
+  assert.equal(DEFAULT_FAST_CUTOFF, 0x10000);
+  assert.equal(arena.stats().minExecAddr, 0x10000n);
+
+  const rw = rewriteCallIndirect(buildStandardPosixCallerWasm64(), {
+    lookupMemoryMode: "multi-memory",
+    lookupTableCapacity: lt.capacity,
+  });
+  const inst = new WebAssembly.Instance(new WebAssembly.Module(rw.wasmBytes), {
+    env: { memory: mem, table, [LOOKUP_MEMORY_IMPORT_NAME]: ltMem },
+  });
+
+  // Below vm.mmap_min_addr (64 KiB) -> -EACCES (-13)
+  const belowMinAddr = 0x00008000;
+  const lenBad = writeWfrgMulAdd(mem, belowMinAddr, 2, 1);
+  assert.equal(arena.mprotect(belowMinAddr, lenBad, PROT_READ | PROT_EXEC), -13);
+  assert.equal(arena.mmapExec(belowMinAddr, lenBad, PROT_READ | PROT_EXEC), -13);
+
+  // At 1 MiB (0x00100000 >= 64 KiB) -> standard Linux allows PROT_EXEC!
+  const oneMiB = 0x00100000;
+  const lenOk = writeWfrgMulAdd(mem, oneMiB, 4, 7);
+  assert.equal(arena.mprotect(oneMiB, lenOk, PROT_READ | PROT_EXEC), 0);
+  assert.equal(inst.exports.call_raw(BigInt(oneMiB), 10n), 47n);
+
+  // Overflow static slot >= 65536 registered via registerStaticSlot()
+  table.set(70000n, inst.exports.static_fn);
+  assert.equal(arena.registerStaticSlot(1), false);
+  assert.equal(arena.registerStaticSlot(70000), true);
+  assert.equal(inst.exports.call_raw(70000n, 10n), 29n);
 });
 
 test("prepareTableForExec unlocks fixed-max internal table 0, auto-exports it, and multi-memory rejects defined memories", () => {

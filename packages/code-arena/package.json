@@ -41,6 +41,10 @@
       "types": "./src/persistent-code-cache.d.ts",
       "default": "./src/persistent-code-cache.js"
     },
+    "./posix-exec": {
+      "types": "./src/posix-exec.d.ts",
+      "default": "./src/posix-exec.js"
+    },
     "./worker": {
       "types": "./src/worker-imports.d.ts",
       "default": "./src/worker-imports.js"

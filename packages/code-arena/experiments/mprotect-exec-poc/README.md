@@ -2,6 +2,9 @@
 
 # Experimental PoC: POSIX `mmap` + `mprotect(PROT_READ | PROT_EXEC)` Data-to-Code Execution
 
+> [!NOTE]
+> The 4 core modules (`exec-lookup-table`, `call-indirect-rewriter`, `fragment-packer`, `posix-exec-arena`) have now been promoted into `@wasys-dev/code-arena/posix-exec` (`../../src/`), and the `.mjs` files in this folder are thin re-export shims. Fast-path cutoff is aligned with Linux `vm.mmap_min_addr` (`64 KiB` = `0x10000`) plus `registerStaticSlot` / `registerStaticRange` for overflow static slots `>= 65536`.
+
 ## Overview
 
 This exploratory PoC demonstrates a POSIX-shaped "data block -> code block" primitive on top of WebAssembly's Harvard architecture (`@wasys-dev/code-arena` + `WebAssembly.Table`):

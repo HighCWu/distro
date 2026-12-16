@@ -16,3 +16,4 @@ export type {
 } from "./worker-imports.js";
 export { handleCodeCacheHostMessage } from "./code-cache-host.js";
 export * from "./persistent-code-cache.js";
+export * from "./posix-exec.js";
