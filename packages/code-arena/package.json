@@ -13,12 +13,30 @@
       "types": "./src/index.d.ts",
       "default": "./src/index.mjs"
     },
-    "./CodeCacheHost.mjs": "./src/CodeCacheHost.mjs",
-    "./GeneratedCodeArena.mjs": "./src/GeneratedCodeArena.mjs",
-    "./GeneratedCodeImports.mjs": "./src/GeneratedCodeImports.mjs",
-    "./GeneratedCodeModule.mjs": "./src/GeneratedCodeModule.mjs",
-    "./PersistentCodeCache.mjs": "./src/PersistentCodeCache.mjs",
-    "./WorkerImports.mjs": "./src/WorkerImports.mjs",
+    "./CodeCacheHost.mjs": {
+      "types": "./src/CodeCacheHost.d.ts",
+      "default": "./src/CodeCacheHost.mjs"
+    },
+    "./GeneratedCodeArena.mjs": {
+      "types": "./src/GeneratedCodeArena.d.ts",
+      "default": "./src/GeneratedCodeArena.mjs"
+    },
+    "./GeneratedCodeImports.mjs": {
+      "types": "./src/GeneratedCodeImports.d.ts",
+      "default": "./src/GeneratedCodeImports.mjs"
+    },
+    "./GeneratedCodeModule.mjs": {
+      "types": "./src/GeneratedCodeModule.d.ts",
+      "default": "./src/GeneratedCodeModule.mjs"
+    },
+    "./PersistentCodeCache.mjs": {
+      "types": "./src/PersistentCodeCache.d.ts",
+      "default": "./src/PersistentCodeCache.mjs"
+    },
+    "./WorkerImports.mjs": {
+      "types": "./src/WorkerImports.d.ts",
+      "default": "./src/WorkerImports.mjs"
+    },
     "./package.json": "./package.json"
   },
   "scripts": {
