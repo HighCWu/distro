@@ -1,0 +1,14 @@
+Include <fcntl.h> in timers/mqueue-lat.c for O_CREAT and O_RDONLY under musl.
+
+Unlike glibc, musl's <mqueue.h> does not transitively include <fcntl.h>.
+
+--- a/tools/testing/selftests/timers/mqueue-lat.c	2026-12-17 07:54:01.170938490 +0800
++++ b/tools/testing/selftests/timers/mqueue-lat.c	2026-12-17 07:54:01.185338278 +0800
+@@ -28,6 +28,7 @@
+ #include <string.h>
+ #include <signal.h>
+ #include <errno.h>
++#include <fcntl.h>
+ #include <mqueue.h>
+ #include <include/vdso/time64.h>
+ #include "kselftest.h"
