@@ -3,13 +3,13 @@
 export const WASM_AUDIO_ABI_VERSION = 1;
 export const WASM_AUDIO_RING_HEADER_BYTES = 32;
 
-export const FexAudioFormat = Object.freeze({
+export const WasmAudioFormat = Object.freeze({
   S16LE: 1,
   F32LE: 2,
   S32LE: 3,
 });
 
-export const FexAudioStreamFlags = Object.freeze({
+export const WasmAudioStreamFlags = Object.freeze({
   NONE: 0,
   PAUSED: 1 << 0,
 });
@@ -25,10 +25,10 @@ const HAS_SAB = typeof SharedArrayBuffer !== "undefined";
 
 function sampleByteSize(format) {
   switch (format >>> 0) {
-    case FexAudioFormat.S16LE:
+    case WasmAudioFormat.S16LE:
       return 2;
-    case FexAudioFormat.F32LE:
-    case FexAudioFormat.S32LE:
+    case WasmAudioFormat.F32LE:
+    case WasmAudioFormat.S32LE:
       return 4;
     default:
       return 0;
@@ -302,15 +302,15 @@ export function createAudioImports(options) {
     stream.dataView = null;
     stream.u8View = null;
     stream.i16View =
-      stream.format === FexAudioFormat.S16LE && (stream.dataBase & 1) === 0
+      stream.format === WasmAudioFormat.S16LE && (stream.dataBase & 1) === 0
         ? new Int16Array(buffer, stream.dataBase, stream.capacityBytes / 2)
         : null;
     stream.f32View =
-      stream.format === FexAudioFormat.F32LE && (stream.dataBase & 3) === 0
+      stream.format === WasmAudioFormat.F32LE && (stream.dataBase & 3) === 0
         ? new Float32Array(buffer, stream.dataBase, stream.capacityBytes / 4)
         : null;
     stream.i32View =
-      stream.format === FexAudioFormat.S32LE && (stream.dataBase & 3) === 0
+      stream.format === WasmAudioFormat.S32LE && (stream.dataBase & 3) === 0
         ? new Int32Array(buffer, stream.dataBase, stream.capacityBytes / 4)
         : null;
   }
@@ -500,7 +500,7 @@ export function createAudioImports(options) {
       const firstSamples = firstBytes >>> stream.sampleShift;
 
       if (
-        stream.format === FexAudioFormat.S16LE &&
+        stream.format === WasmAudioFormat.S16LE &&
         stream.i16View &&
         (start & 1) === 0
       ) {
@@ -517,7 +517,7 @@ export function createAudioImports(options) {
           }
         }
       } else if (
-        stream.format === FexAudioFormat.F32LE &&
+        stream.format === WasmAudioFormat.F32LE &&
         stream.f32View &&
         (start & 3) === 0
       ) {
@@ -534,7 +534,7 @@ export function createAudioImports(options) {
           }
         }
       } else if (
-        stream.format === FexAudioFormat.S32LE &&
+        stream.format === WasmAudioFormat.S32LE &&
         stream.i32View &&
         (start & 3) === 0
       ) {
@@ -566,11 +566,11 @@ export function createAudioImports(options) {
             viewToRead = wrapView;
             readOff = 0;
           }
-          if (stream.format === FexAudioFormat.S16LE) {
+          if (stream.format === WasmAudioFormat.S16LE) {
             samples[i] = viewToRead.getInt16(readOff, true) / 32768;
-          } else if (stream.format === FexAudioFormat.F32LE) {
+          } else if (stream.format === WasmAudioFormat.F32LE) {
             samples[i] = viewToRead.getFloat32(readOff, true);
-          } else if (stream.format === FexAudioFormat.S32LE) {
+          } else if (stream.format === WasmAudioFormat.S32LE) {
             samples[i] = viewToRead.getInt32(readOff, true) / 2147483648;
           }
         }

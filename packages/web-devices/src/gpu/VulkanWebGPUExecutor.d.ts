@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-export const FexGpuVulkanOpcode: Readonly<Record<string, number>>;
+export const WasmGpuVulkanOpcode: Readonly<Record<string, number>>;
 export const VK_VERTEX_FORMAT_TO_WEBGPU: Readonly<Record<number, string>>;
 export const SPIRV_MAGIC: number;
 

@@ -1355,7 +1355,7 @@ export function createNagaSpirvCompiler(wasmBytes, { maxCacheEntries = DEFAULT_N
  *
  * @param {string} [dbName]
  */
-export function createIndexedDbWgslCache(dbName = "fex-wgsl-cache-v1", { maxEntries = 1024 } = {}) {
+export function createIndexedDbWgslCache(dbName = "wasys-wgsl-cache", { maxEntries = 1024 } = {}) {
   const cap = Math.max(1, maxEntries | 0);
   const mem = new Map();
   let hits = 0;

@@ -3,13 +3,13 @@
 export const WASM_AUDIO_ABI_VERSION: number;
 export const WASM_AUDIO_RING_HEADER_BYTES: number;
 
-export const FexAudioFormat: {
+export const WasmAudioFormat: {
   readonly S16LE: 1;
   readonly F32LE: 2;
   readonly S32LE: 3;
 };
 
-export const FexAudioStreamFlags: {
+export const WasmAudioStreamFlags: {
   readonly NONE: 0;
   readonly PAUSED: 1;
 };

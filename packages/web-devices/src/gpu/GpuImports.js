@@ -13,13 +13,13 @@ export const WASM_GPU_RING_HEADER_BYTES = 32;
 export const WASM_GPU_CMD_HEADER_BYTES = 8;
 export const WASM_GPU_CMD_ALIGN = 8;
 
-export const FexGpuSubmitFlags = Object.freeze({
+export const WasmGpuSubmitFlags = Object.freeze({
   NONE: 0,
   PRESENT: 1 << 0,
   SYNC: 1 << 1,
 });
 
-export const FexGpuOpcode = Object.freeze({
+export const WasmGpuOpcode = Object.freeze({
   NOP: 0,
   VIEWPORT: 1,
   CLEAR_COLOR: 2,
@@ -174,9 +174,9 @@ export function copyStagingRange(
 
 function decodeCommand(view, offset, type, flags, sizeBytes, stagingView, slab, sliceStaging) {
   switch (type) {
-    case FexGpuOpcode.NOP:
+    case WasmGpuOpcode.NOP:
       return { type, flags };
-    case FexGpuOpcode.VIEWPORT:
+    case WasmGpuOpcode.VIEWPORT:
       if (sizeBytes < 24) throw new RangeError("truncated VIEWPORT packet");
       return {
         type,
@@ -186,7 +186,7 @@ function decodeCommand(view, offset, type, flags, sizeBytes, stagingView, slab, 
         width: view.getUint32(offset + 16, true),
         height: view.getUint32(offset + 20, true),
       };
-    case FexGpuOpcode.CLEAR_COLOR:
+    case WasmGpuOpcode.CLEAR_COLOR:
       if (sizeBytes < 24) throw new RangeError("truncated CLEAR_COLOR packet");
       return {
         type,
@@ -196,14 +196,14 @@ function decodeCommand(view, offset, type, flags, sizeBytes, stagingView, slab, 
         b: view.getFloat32(offset + 16, true),
         a: view.getFloat32(offset + 20, true),
       };
-    case FexGpuOpcode.CLEAR:
+    case WasmGpuOpcode.CLEAR:
       if (sizeBytes < 16) throw new RangeError("truncated CLEAR packet");
       return {
         type,
         flags,
         mask: view.getUint32(offset + 8, true),
       };
-    case FexGpuOpcode.CREATE_SHADER: {
+    case WasmGpuOpcode.CREATE_SHADER: {
       if (sizeBytes < 24) throw new RangeError("truncated CREATE_SHADER packet");
       const stagingOffset = view.getUint32(offset + 16, true);
       const srcBytes = view.getUint32(offset + 20, true);
@@ -220,14 +220,14 @@ function decodeCommand(view, offset, type, flags, sizeBytes, stagingView, slab, 
         sourceBytes: sliceStaging(stagingOffset, srcBytes),
       };
     }
-    case FexGpuOpcode.CREATE_PROGRAM:
+    case WasmGpuOpcode.CREATE_PROGRAM:
       if (sizeBytes < 16) throw new RangeError("truncated CREATE_PROGRAM packet");
       return {
         type,
         flags,
         programId: view.getUint32(offset + 8, true),
       };
-    case FexGpuOpcode.LINK_PROGRAM:
+    case WasmGpuOpcode.LINK_PROGRAM:
       if (sizeBytes < 24) throw new RangeError("truncated LINK_PROGRAM packet");
       return {
         type,
@@ -236,14 +236,14 @@ function decodeCommand(view, offset, type, flags, sizeBytes, stagingView, slab, 
         vsId: view.getUint32(offset + 12, true),
         fsId: view.getUint32(offset + 16, true),
       };
-    case FexGpuOpcode.USE_PROGRAM:
+    case WasmGpuOpcode.USE_PROGRAM:
       if (sizeBytes < 16) throw new RangeError("truncated USE_PROGRAM packet");
       return {
         type,
         flags,
         programId: view.getUint32(offset + 8, true),
       };
-    case FexGpuOpcode.CREATE_BUFFER:
+    case WasmGpuOpcode.CREATE_BUFFER:
       if (sizeBytes < 16) throw new RangeError("truncated CREATE_BUFFER packet");
       return {
         type,
@@ -251,7 +251,7 @@ function decodeCommand(view, offset, type, flags, sizeBytes, stagingView, slab, 
         bufferId: view.getUint32(offset + 8, true),
         target: view.getUint32(offset + 12, true),
       };
-    case FexGpuOpcode.BUFFER_DATA_STAGING: {
+    case WasmGpuOpcode.BUFFER_DATA_STAGING: {
       if (sizeBytes < 32) throw new RangeError("truncated BUFFER_DATA_STAGING packet");
       const stagingOffset = view.getUint32(offset + 16, true);
       const dataBytes = view.getUint32(offset + 20, true);
@@ -269,7 +269,7 @@ function decodeCommand(view, offset, type, flags, sizeBytes, stagingView, slab, 
         data: sliceStaging(stagingOffset, dataBytes),
       };
     }
-    case FexGpuOpcode.VERTEX_ATTRIB_PTR:
+    case WasmGpuOpcode.VERTEX_ATTRIB_PTR:
       if (sizeBytes < 32) throw new RangeError("truncated VERTEX_ATTRIB_PTR packet");
       return {
         type,
@@ -282,7 +282,7 @@ function decodeCommand(view, offset, type, flags, sizeBytes, stagingView, slab, 
         offset: view.getUint32(offset + 28, true),
         bufferId: sizeBytes >= 36 ? view.getUint32(offset + 32, true) : 0,
       };
-    case FexGpuOpcode.CREATE_TEXTURE_2D:
+    case WasmGpuOpcode.CREATE_TEXTURE_2D:
       if (sizeBytes < 16) throw new RangeError("truncated CREATE_TEXTURE_2D packet");
       return {
         type,
@@ -290,7 +290,7 @@ function decodeCommand(view, offset, type, flags, sizeBytes, stagingView, slab, 
         textureId: view.getUint32(offset + 8, true),
         target: view.getUint32(offset + 12, true),
       };
-    case FexGpuOpcode.TEX_IMAGE_STAGING: {
+    case WasmGpuOpcode.TEX_IMAGE_STAGING: {
       if (sizeBytes < 48) throw new RangeError("truncated TEX_IMAGE_STAGING packet");
       const stagingOffset = view.getUint32(offset + 40, true);
       const dataBytes = view.getUint32(offset + 44, true);
@@ -313,7 +313,7 @@ function decodeCommand(view, offset, type, flags, sizeBytes, stagingView, slab, 
         data: sliceStaging(stagingOffset, dataBytes),
       };
     }
-    case FexGpuOpcode.DRAW_ARRAYS:
+    case WasmGpuOpcode.DRAW_ARRAYS:
       if (sizeBytes < 24) throw new RangeError("truncated DRAW_ARRAYS packet");
       return {
         type,
@@ -322,7 +322,7 @@ function decodeCommand(view, offset, type, flags, sizeBytes, stagingView, slab, 
         first: view.getInt32(offset + 12, true),
         count: view.getUint32(offset + 16, true),
       };
-    case FexGpuOpcode.DRAW_ELEMENTS:
+    case WasmGpuOpcode.DRAW_ELEMENTS:
       if (sizeBytes < 24) throw new RangeError("truncated DRAW_ELEMENTS packet");
       return {
         type,
@@ -332,7 +332,7 @@ function decodeCommand(view, offset, type, flags, sizeBytes, stagingView, slab, 
         indexType: view.getUint32(offset + 16, true),
         indexOffset: view.getUint32(offset + 20, true),
       };
-    case FexGpuOpcode.SWAP_BUFFERS:
+    case WasmGpuOpcode.SWAP_BUFFERS:
       if (sizeBytes < 16) throw new RangeError("truncated SWAP_BUFFERS packet");
       return {
         type,
@@ -340,22 +340,22 @@ function decodeCommand(view, offset, type, flags, sizeBytes, stagingView, slab, 
         dispHandle: view.getInt32(offset + 8, true),
         swapInterval: view.getUint32(offset + 12, true),
       };
-    case FexGpuOpcode.ENABLE:
-    case FexGpuOpcode.DISABLE:
+    case WasmGpuOpcode.ENABLE:
+    case WasmGpuOpcode.DISABLE:
       if (sizeBytes < 16) throw new RangeError("truncated ENABLE/DISABLE packet");
       return {
         type,
         flags,
         cap: view.getUint32(offset + 8, true),
       };
-    case FexGpuOpcode.DEPTH_FUNC:
+    case WasmGpuOpcode.DEPTH_FUNC:
       if (sizeBytes < 16) throw new RangeError("truncated DEPTH_FUNC packet");
       return {
         type,
         flags,
         func: view.getUint32(offset + 8, true),
       };
-    case FexGpuOpcode.BLEND_FUNC:
+    case WasmGpuOpcode.BLEND_FUNC:
       if (sizeBytes < 16) throw new RangeError("truncated BLEND_FUNC packet");
       return {
         type,
@@ -363,7 +363,7 @@ function decodeCommand(view, offset, type, flags, sizeBytes, stagingView, slab, 
         sfactor: view.getUint32(offset + 8, true),
         dfactor: view.getUint32(offset + 12, true),
       };
-    case FexGpuOpcode.SCISSOR:
+    case WasmGpuOpcode.SCISSOR:
       if (sizeBytes < 24) throw new RangeError("truncated SCISSOR packet");
       return {
         type,
@@ -373,7 +373,7 @@ function decodeCommand(view, offset, type, flags, sizeBytes, stagingView, slab, 
         width: view.getUint32(offset + 16, true),
         height: view.getUint32(offset + 20, true),
       };
-    case FexGpuOpcode.UNIFORM_MAT4FV: {
+    case WasmGpuOpcode.UNIFORM_MAT4FV: {
       if (sizeBytes < 24) throw new RangeError("truncated UNIFORM_MAT4FV packet");
       const count = view.getUint32(offset + 12, true);
       const stagingOffset = view.getUint32(offset + 20, true);
@@ -408,7 +408,7 @@ function decodeCommand(view, offset, type, flags, sizeBytes, stagingView, slab, 
         floats,
       };
     }
-    case FexGpuOpcode.UNIFORM_4FV:
+    case WasmGpuOpcode.UNIFORM_4FV:
       if (sizeBytes < 32) throw new RangeError("truncated UNIFORM_4FV packet");
       return {
         type,
@@ -422,7 +422,7 @@ function decodeCommand(view, offset, type, flags, sizeBytes, stagingView, slab, 
           view.getFloat32(offset + 28, true),
         ]),
       };
-    case FexGpuOpcode.UNIFORM_1I:
+    case WasmGpuOpcode.UNIFORM_1I:
       if (sizeBytes < 16) throw new RangeError("truncated UNIFORM_1I packet");
       return {
         type,
@@ -430,14 +430,14 @@ function decodeCommand(view, offset, type, flags, sizeBytes, stagingView, slab, 
         location: view.getInt32(offset + 8, true),
         v0: view.getInt32(offset + 12, true),
       };
-    case FexGpuOpcode.ACTIVE_TEXTURE:
+    case WasmGpuOpcode.ACTIVE_TEXTURE:
       if (sizeBytes < 16) throw new RangeError("truncated ACTIVE_TEXTURE packet");
       return {
         type,
         flags,
         textureUnit: view.getUint32(offset + 8, true),
       };
-    case FexGpuOpcode.TEX_PARAMETERI:
+    case WasmGpuOpcode.TEX_PARAMETERI:
       if (sizeBytes < 24) throw new RangeError("truncated TEX_PARAMETERI packet");
       return {
         type,
@@ -446,15 +446,15 @@ function decodeCommand(view, offset, type, flags, sizeBytes, stagingView, slab, 
         pname: view.getUint32(offset + 12, true),
         param: view.getInt32(offset + 16, true),
       };
-    case FexGpuOpcode.GEN_VERTEX_ARRAYS:
-    case FexGpuOpcode.BIND_VERTEX_ARRAY:
+    case WasmGpuOpcode.GEN_VERTEX_ARRAYS:
+    case WasmGpuOpcode.BIND_VERTEX_ARRAY:
       if (sizeBytes < 16) throw new RangeError("truncated VERTEX_ARRAY packet");
       return {
         type,
         flags,
         vaoId: view.getUint32(offset + 8, true),
       };
-    case FexGpuOpcode.REGISTER_UNIFORM: {
+    case WasmGpuOpcode.REGISTER_UNIFORM: {
       if (sizeBytes < 24) throw new RangeError("truncated REGISTER_UNIFORM packet");
       const stagingOffset = view.getUint32(offset + 16, true);
       const nameLen = view.getUint32(offset + 20, true);
@@ -471,7 +471,7 @@ function decodeCommand(view, offset, type, flags, sizeBytes, stagingView, slab, 
         nameBytes: sliceStaging(stagingOffset, nameLen),
       };
     }
-    case FexGpuOpcode.BIND_ATTRIB_LOCATION: {
+    case WasmGpuOpcode.BIND_ATTRIB_LOCATION: {
       if (sizeBytes < 24) throw new RangeError("truncated BIND_ATTRIB_LOCATION packet");
       const stagingOffset = view.getUint32(offset + 16, true);
       const nameLen = view.getUint32(offset + 20, true);
@@ -488,7 +488,7 @@ function decodeCommand(view, offset, type, flags, sizeBytes, stagingView, slab, 
         nameBytes: sliceStaging(stagingOffset, nameLen),
       };
     }
-    case FexGpuOpcode.ENABLE_VERTEX_ATTRIB:
+    case WasmGpuOpcode.ENABLE_VERTEX_ATTRIB:
       if (sizeBytes < 16) throw new RangeError("truncated ENABLE_VERTEX_ATTRIB packet");
       return {
         type,
@@ -496,14 +496,14 @@ function decodeCommand(view, offset, type, flags, sizeBytes, stagingView, slab, 
         index: view.getUint32(offset + 8, true),
         enable: view.getUint32(offset + 12, true) !== 0,
       };
-    case FexGpuOpcode.GEN_FRAMEBUFFERS:
+    case WasmGpuOpcode.GEN_FRAMEBUFFERS:
       if (sizeBytes < 16) throw new RangeError("truncated GEN_FRAMEBUFFERS packet");
       return {
         type,
         flags,
         fboId: view.getUint32(offset + 8, true),
       };
-    case FexGpuOpcode.BIND_FRAMEBUFFER:
+    case WasmGpuOpcode.BIND_FRAMEBUFFER:
       if (sizeBytes < 16) throw new RangeError("truncated BIND_FRAMEBUFFER packet");
       return {
         type,
@@ -511,7 +511,7 @@ function decodeCommand(view, offset, type, flags, sizeBytes, stagingView, slab, 
         target: view.getUint32(offset + 8, true),
         fboId: view.getUint32(offset + 12, true),
       };
-    case FexGpuOpcode.FRAMEBUFFER_TEXTURE_2D:
+    case WasmGpuOpcode.FRAMEBUFFER_TEXTURE_2D:
       if (sizeBytes < 32) throw new RangeError("truncated FRAMEBUFFER_TEXTURE_2D packet");
       return {
         type,
@@ -522,7 +522,7 @@ function decodeCommand(view, offset, type, flags, sizeBytes, stagingView, slab, 
         textureId: view.getUint32(offset + 20, true),
         level: view.getInt32(offset + 24, true),
       };
-    case FexGpuOpcode.TEX_SUB_IMAGE_STAGING: {
+    case WasmGpuOpcode.TEX_SUB_IMAGE_STAGING: {
       if (sizeBytes < 56) throw new RangeError("truncated TEX_SUB_IMAGE_STAGING packet");
       const stagingOffset = view.getUint32(offset + 44, true);
       const dataBytes = view.getUint32(offset + 48, true);
@@ -546,7 +546,7 @@ function decodeCommand(view, offset, type, flags, sizeBytes, stagingView, slab, 
         data: sliceStaging(stagingOffset, dataBytes),
       };
     }
-    case FexGpuOpcode.DELETE_RESOURCE:
+    case WasmGpuOpcode.DELETE_RESOURCE:
       if (sizeBytes < 16) throw new RangeError("truncated DELETE_RESOURCE packet");
       return {
         type,
@@ -554,7 +554,7 @@ function decodeCommand(view, offset, type, flags, sizeBytes, stagingView, slab, 
         kind: view.getUint32(offset + 8, true),
         id: view.getUint32(offset + 12, true),
       };
-    case FexGpuOpcode.CULL_FRONT_FACE:
+    case WasmGpuOpcode.CULL_FRONT_FACE:
       if (sizeBytes < 16) throw new RangeError("truncated CULL_FRONT_FACE packet");
       return {
         type,
@@ -562,7 +562,7 @@ function decodeCommand(view, offset, type, flags, sizeBytes, stagingView, slab, 
         op: view.getUint32(offset + 8, true),
         mode: view.getUint32(offset + 12, true),
       };
-    case FexGpuOpcode.UNIFORM_1F_2F_3F:
+    case WasmGpuOpcode.UNIFORM_1F_2F_3F:
       if (sizeBytes < 32) throw new RangeError("truncated UNIFORM_1F_2F_3F packet");
       return {
         type,
@@ -574,7 +574,7 @@ function decodeCommand(view, offset, type, flags, sizeBytes, stagingView, slab, 
         v2: view.getFloat32(offset + 24, true),
         componentCount: view.getUint32(offset + 28, true),
       };
-    case FexGpuOpcode.DRAW_ARRAYS_INSTANCED:
+    case WasmGpuOpcode.DRAW_ARRAYS_INSTANCED:
       if (sizeBytes < 24) throw new RangeError("truncated DRAW_ARRAYS_INSTANCED packet");
       return {
         type,
@@ -584,7 +584,7 @@ function decodeCommand(view, offset, type, flags, sizeBytes, stagingView, slab, 
         count: view.getUint32(offset + 16, true),
         instanceCount: view.getUint32(offset + 20, true),
       };
-    case FexGpuOpcode.DRAW_ELEMENTS_INSTANCED:
+    case WasmGpuOpcode.DRAW_ELEMENTS_INSTANCED:
       if (sizeBytes < 32) throw new RangeError("truncated DRAW_ELEMENTS_INSTANCED packet");
       return {
         type,
@@ -595,7 +595,7 @@ function decodeCommand(view, offset, type, flags, sizeBytes, stagingView, slab, 
         indexOffset: view.getUint32(offset + 20, true),
         instanceCount: view.getUint32(offset + 24, true),
       };
-    case FexGpuOpcode.VERTEX_ATTRIB_DIVISOR:
+    case WasmGpuOpcode.VERTEX_ATTRIB_DIVISOR:
       if (sizeBytes < 16) throw new RangeError("truncated VERTEX_ATTRIB_DIVISOR packet");
       return {
         type,
@@ -603,7 +603,7 @@ function decodeCommand(view, offset, type, flags, sizeBytes, stagingView, slab, 
         index: view.getUint32(offset + 8, true),
         divisor: view.getUint32(offset + 12, true),
       };
-    case FexGpuOpcode.GENERATE_MIPMAP:
+    case WasmGpuOpcode.GENERATE_MIPMAP:
       if (sizeBytes < 16) throw new RangeError("truncated GENERATE_MIPMAP packet");
       return {
         type,
@@ -645,7 +645,7 @@ function decodeRingRange(ringView, ringU32, dataOffset, start, end, stagingView,
     if (cursor + sizeBytes > end) {
       throw new RangeError("wasm_gpu packet exceeds range");
     }
-    if (type !== FexGpuOpcode.NOP) {
+    if (type !== WasmGpuOpcode.NOP) {
       outCommands.push(decodeCommand(ringView, off, type, flags, sizeBytes, stagingView, slab, sliceStagingFn));
     }
     cursor += sizeBytes;
@@ -721,7 +721,7 @@ export function createSoftwareRasterBackend({ display, nagaCompile, persistentCa
           continue;
         }
         switch (cmd.type) {
-          case FexGpuOpcode.VIEWPORT:
+          case WasmGpuOpcode.VIEWPORT:
             if (state.viewport) {
               state.viewport.x = cmd.x;
               state.viewport.y = cmd.y;
@@ -731,10 +731,10 @@ export function createSoftwareRasterBackend({ display, nagaCompile, persistentCa
               state.viewport = { x: cmd.x, y: cmd.y, width: cmd.width, height: cmd.height };
             }
             break;
-          case FexGpuOpcode.CLEAR_COLOR:
+          case WasmGpuOpcode.CLEAR_COLOR:
             state.clearColor = [cmd.r, cmd.g, cmd.b, cmd.a];
             break;
-          case FexGpuOpcode.CLEAR:
+          case WasmGpuOpcode.CLEAR:
             clearRgbaBuffer(
               state.pixels,
               state.width,
@@ -746,27 +746,27 @@ export function createSoftwareRasterBackend({ display, nagaCompile, persistentCa
               state.clearColor[3],
             );
             break;
-          case FexGpuOpcode.CREATE_SHADER:
+          case WasmGpuOpcode.CREATE_SHADER:
             state.shaders.set(cmd.shaderId, { shaderType: cmd.shaderType, sourceBytes: cmd.sourceBytes });
             break;
-          case FexGpuOpcode.CREATE_PROGRAM:
+          case WasmGpuOpcode.CREATE_PROGRAM:
             state.programs.set(cmd.programId, { vsId: 0, fsId: 0, linked: false });
             break;
-          case FexGpuOpcode.LINK_PROGRAM:
+          case WasmGpuOpcode.LINK_PROGRAM:
             state.programs.set(cmd.programId, { vsId: cmd.vsId, fsId: cmd.fsId, linked: true });
             break;
-          case FexGpuOpcode.USE_PROGRAM:
+          case WasmGpuOpcode.USE_PROGRAM:
             state.activeProgram = cmd.programId;
             break;
-          case FexGpuOpcode.CREATE_BUFFER:
+          case WasmGpuOpcode.CREATE_BUFFER:
             if (!state.buffers.has(cmd.bufferId)) {
               state.buffers.set(cmd.bufferId, EMPTY_U8);
             }
             break;
-          case FexGpuOpcode.BUFFER_DATA_STAGING:
+          case WasmGpuOpcode.BUFFER_DATA_STAGING:
             state.buffers.set(cmd.bufferId, cmd.data.slice());
             break;
-          case FexGpuOpcode.VERTEX_ATTRIB_PTR:
+          case WasmGpuOpcode.VERTEX_ATTRIB_PTR:
             state.boundAttrib = {
               index: cmd.index,
               size: cmd.size,
@@ -775,15 +775,15 @@ export function createSoftwareRasterBackend({ display, nagaCompile, persistentCa
               bufferId: cmd.bufferId,
             };
             break;
-          case FexGpuOpcode.CREATE_TEXTURE_2D:
+          case WasmGpuOpcode.CREATE_TEXTURE_2D:
             if (!state.textures.has(cmd.textureId)) {
               state.textures.set(cmd.textureId, null);
             }
             break;
-          case FexGpuOpcode.TEX_IMAGE_STAGING:
+          case WasmGpuOpcode.TEX_IMAGE_STAGING:
             state.textures.set(cmd.textureId, { width: cmd.width, height: cmd.height, data: cmd.data.slice() });
             break;
-          case FexGpuOpcode.DRAW_ARRAYS: {
+          case WasmGpuOpcode.DRAW_ARRAYS: {
             state.draws++;
             const vb = state.boundAttrib ? state.buffers.get(state.boundAttrib.bufferId) ?? null : null;
             drawTrianglesToRgbaBuffer(state.pixels, state.width, state.height, state.viewport, {
@@ -795,7 +795,7 @@ export function createSoftwareRasterBackend({ display, nagaCompile, persistentCa
             });
             break;
           }
-          case FexGpuOpcode.DRAW_ELEMENTS: {
+          case WasmGpuOpcode.DRAW_ELEMENTS: {
             state.draws++;
             const vb = state.boundAttrib ? state.buffers.get(state.boundAttrib.bufferId) ?? null : null;
             drawTrianglesToRgbaBuffer(state.pixels, state.width, state.height, state.viewport, {
@@ -807,7 +807,7 @@ export function createSoftwareRasterBackend({ display, nagaCompile, persistentCa
             });
             break;
           }
-          case FexGpuOpcode.SWAP_BUFFERS: {
+          case WasmGpuOpcode.SWAP_BUFFERS: {
             state.swaps++;
             const targetDisp = cmd.dispHandle > 0 ? cmd.dispHandle : state.dispHandle;
             if (display && targetDisp > 0) {
@@ -852,9 +852,9 @@ export function createTraceBackend({ onBatch, onSwapBuffers } = {}) {
       if (state) {
         state.batches++;
         for (const cmd of commands) {
-          if (cmd.type === FexGpuOpcode.DRAW_ARRAYS || cmd.type === FexGpuOpcode.DRAW_ELEMENTS) {
+          if (cmd.type === WasmGpuOpcode.DRAW_ARRAYS || cmd.type === WasmGpuOpcode.DRAW_ELEMENTS) {
             state.draws++;
-          } else if (cmd.type === FexGpuOpcode.SWAP_BUFFERS) {
+          } else if (cmd.type === WasmGpuOpcode.SWAP_BUFFERS) {
             state.swaps++;
             onSwapBuffers?.({ ctxHandle: ctx.handle, dispHandle: cmd.dispHandle, swapInterval: cmd.swapInterval });
           }
@@ -1021,7 +1021,7 @@ export function createWebGPUBackend({
         if (isVulkanOpcode(cmd.type)) {
           vkCommands.push(cmd);
         } else {
-          if (cmd.type === FexGpuOpcode.CREATE_SHADER) {
+          if (cmd.type === WasmGpuOpcode.CREATE_SHADER) {
             const src = decoder.decode(cmd.sourceBytes);
             cmd._decodedSource = src;
             if (/^\s*(?:\/\/\s*WGSL|@vertex|@fragment|@compute)/.test(src)) {
@@ -1085,7 +1085,7 @@ export function createWebGPUBackend({
 
       for (const cmd of commands) {
         switch (cmd.type) {
-          case FexGpuOpcode.VIEWPORT:
+          case WasmGpuOpcode.VIEWPORT:
             if (state.viewport) {
               state.viewport.x = cmd.x;
               state.viewport.y = cmd.y;
@@ -1101,24 +1101,24 @@ export function createWebGPUBackend({
             }
             if (pass) pass.setViewport(cmd.x, cmd.y, cmd.width, cmd.height, 0, 1);
             break;
-          case FexGpuOpcode.CLEAR_COLOR:
+          case WasmGpuOpcode.CLEAR_COLOR:
             state.clearColor = { r: cmd.r, g: cmd.g, b: cmd.b, a: cmd.a };
             break;
-          case FexGpuOpcode.CLEAR:
+          case WasmGpuOpcode.CLEAR:
             endPass();
             ensurePass("clear");
             break;
-          case FexGpuOpcode.CREATE_SHADER:
+          case WasmGpuOpcode.CREATE_SHADER:
             state.shaders.set(cmd.shaderId, {
               shaderType: cmd.shaderType,
               code: cmd._decodedSource ?? decoder.decode(cmd.sourceBytes),
               module: null,
             });
             break;
-          case FexGpuOpcode.CREATE_PROGRAM:
+          case WasmGpuOpcode.CREATE_PROGRAM:
             state.programs.set(cmd.programId, { vsId: 0, fsId: 0, vs: null, fs: null, vsModule: null, fsModule: null, pipeline: null, dirtyLayout: false });
             break;
-          case FexGpuOpcode.LINK_PROGRAM: {
+          case WasmGpuOpcode.LINK_PROGRAM: {
             const prog = state.programs.get(cmd.programId) ?? {};
             prog.vsId = cmd.vsId;
             prog.fsId = cmd.fsId;
@@ -1139,15 +1139,15 @@ export function createWebGPUBackend({
             state.programs.set(cmd.programId, prog);
             break;
           }
-          case FexGpuOpcode.USE_PROGRAM:
+          case WasmGpuOpcode.USE_PROGRAM:
             state.activeProgram = cmd.programId;
             break;
-          case FexGpuOpcode.CREATE_BUFFER:
+          case WasmGpuOpcode.CREATE_BUFFER:
             if (!state.buffers.has(cmd.bufferId)) {
               state.buffers.set(cmd.bufferId, null);
             }
             break;
-          case FexGpuOpcode.BUFFER_DATA_STAGING: {
+          case WasmGpuOpcode.BUFFER_DATA_STAGING: {
             const prev = state.buffers.get(cmd.bufferId);
             prev?.destroy?.();
             const usage = 0x0020 | 0x0010 | 0x0008; // VERTEX | INDEX | COPY_DST
@@ -1159,7 +1159,7 @@ export function createWebGPUBackend({
             state.buffers.set(cmd.bufferId, buf);
             break;
           }
-          case FexGpuOpcode.VERTEX_ATTRIB_PTR:
+          case WasmGpuOpcode.VERTEX_ATTRIB_PTR:
             state.boundVertexBuffer = cmd.bufferId;
             state.vertexAttribs.set(cmd.index, {
               index: cmd.index,
@@ -1172,12 +1172,12 @@ export function createWebGPUBackend({
               prog.dirtyLayout = true;
             }
             break;
-          case FexGpuOpcode.CREATE_TEXTURE_2D:
+          case WasmGpuOpcode.CREATE_TEXTURE_2D:
             if (!state.textures.has(cmd.textureId)) {
               state.textures.set(cmd.textureId, null);
             }
             break;
-          case FexGpuOpcode.TEX_IMAGE_STAGING: {
+          case WasmGpuOpcode.TEX_IMAGE_STAGING: {
             const prev = state.textures.get(cmd.textureId);
             prev?.destroy?.();
             const tex = device.createTexture({
@@ -1194,7 +1194,7 @@ export function createWebGPUBackend({
             state.textures.set(cmd.textureId, tex);
             break;
           }
-          case FexGpuOpcode.DRAW_ARRAYS: {
+          case WasmGpuOpcode.DRAW_ARRAYS: {
             const rp = ensurePass("load");
             if (rp) {
               const prog = state.programs.get(state.activeProgram);
@@ -1211,7 +1211,7 @@ export function createWebGPUBackend({
             }
             break;
           }
-          case FexGpuOpcode.DRAW_ELEMENTS: {
+          case WasmGpuOpcode.DRAW_ELEMENTS: {
             const rp = ensurePass("load");
             if (rp) {
               const prog = state.programs.get(state.activeProgram);
@@ -1226,7 +1226,7 @@ export function createWebGPUBackend({
             }
             break;
           }
-          case FexGpuOpcode.SWAP_BUFFERS:
+          case WasmGpuOpcode.SWAP_BUFFERS:
             endPass();
             onSwapBuffers?.({
               ctxHandle: ctx.handle,
@@ -1417,7 +1417,7 @@ export function createWebGL2Backend({ gl, canvas, detail = "webgl2", onResize, o
       if (!state) return;
       for (const cmd of commands) {
         switch (cmd.type) {
-          case FexGpuOpcode.VIEWPORT:
+          case WasmGpuOpcode.VIEWPORT:
             state.viewport.x = cmd.x;
             state.viewport.y = cmd.y;
             state.viewport.width = cmd.width;
@@ -1429,13 +1429,13 @@ export function createWebGL2Backend({ gl, canvas, detail = "webgl2", onResize, o
             }
             gl.viewport(cmd.x, cmd.y, cmd.width, cmd.height);
             break;
-          case FexGpuOpcode.CLEAR_COLOR:
+          case WasmGpuOpcode.CLEAR_COLOR:
             gl.clearColor(cmd.r, cmd.g, cmd.b, cmd.a);
             break;
-          case FexGpuOpcode.CLEAR:
+          case WasmGpuOpcode.CLEAR:
             gl.clear(cmd.mask);
             break;
-          case FexGpuOpcode.CREATE_SHADER: {
+          case WasmGpuOpcode.CREATE_SHADER: {
             const s = gl.createShader(cmd.shaderType);
             if (!s) break;
             const normalized = normalizeGlslTo300Es(decoder.decode(cmd.sourceBytes), cmd.shaderType);
@@ -1444,13 +1444,13 @@ export function createWebGL2Backend({ gl, canvas, detail = "webgl2", onResize, o
             state.shaders.set(cmd.shaderId, s);
             break;
           }
-          case FexGpuOpcode.CREATE_PROGRAM: {
+          case WasmGpuOpcode.CREATE_PROGRAM: {
             const prog = gl.createProgram();
             if (!prog) break;
             state.programs.set(cmd.programId, prog);
             break;
           }
-          case FexGpuOpcode.LINK_PROGRAM: {
+          case WasmGpuOpcode.LINK_PROGRAM: {
             const p = state.programs.get(cmd.programId);
             const vs = state.shaders.get(cmd.vsId);
             const fs = state.shaders.get(cmd.fsId);
@@ -1472,11 +1472,11 @@ export function createWebGL2Backend({ gl, canvas, detail = "webgl2", onResize, o
             }
             break;
           }
-          case FexGpuOpcode.USE_PROGRAM:
+          case WasmGpuOpcode.USE_PROGRAM:
             state.activeProgramId = cmd.programId;
             gl.useProgram(getProg(state, cmd.programId) ?? null);
             break;
-          case FexGpuOpcode.CREATE_BUFFER: {
+          case WasmGpuOpcode.CREATE_BUFFER: {
             if (cmd.bufferId === 0) {
               gl.bindBuffer(cmd.target, null);
             } else {
@@ -1492,7 +1492,7 @@ export function createWebGL2Backend({ gl, canvas, detail = "webgl2", onResize, o
             }
             break;
           }
-          case FexGpuOpcode.BUFFER_DATA_STAGING: {
+          case WasmGpuOpcode.BUFFER_DATA_STAGING: {
             let b = getBuf(state, cmd.bufferId);
             if (!b) {
               b = gl.createBuffer();
@@ -1505,7 +1505,7 @@ export function createWebGL2Backend({ gl, canvas, detail = "webgl2", onResize, o
             gl.bufferData(cmd.target, cmd.data, cmd.usage);
             break;
           }
-          case FexGpuOpcode.VERTEX_ATTRIB_PTR: {
+          case WasmGpuOpcode.VERTEX_ATTRIB_PTR: {
             if (cmd.bufferId > 0) {
               const b = getBuf(state, cmd.bufferId);
               if (b) {
@@ -1517,7 +1517,7 @@ export function createWebGL2Backend({ gl, canvas, detail = "webgl2", onResize, o
             gl.vertexAttribPointer(cmd.index, cmd.size, cmd.attribType, cmd.normalized, cmd.stride, cmd.offset);
             break;
           }
-          case FexGpuOpcode.CREATE_TEXTURE_2D: {
+          case WasmGpuOpcode.CREATE_TEXTURE_2D: {
             if (cmd.textureId === 0) {
               gl.bindTexture(cmd.target, null);
             } else {
@@ -1532,7 +1532,7 @@ export function createWebGL2Backend({ gl, canvas, detail = "webgl2", onResize, o
             }
             break;
           }
-          case FexGpuOpcode.TEX_IMAGE_STAGING: {
+          case WasmGpuOpcode.TEX_IMAGE_STAGING: {
             let t = getTex(state, cmd.textureId);
             if (!t) {
               t = gl.createTexture();
@@ -1554,13 +1554,13 @@ export function createWebGL2Backend({ gl, canvas, detail = "webgl2", onResize, o
             );
             break;
           }
-          case FexGpuOpcode.DRAW_ARRAYS:
+          case WasmGpuOpcode.DRAW_ARRAYS:
             gl.drawArrays(cmd.mode, cmd.first, cmd.count);
             break;
-          case FexGpuOpcode.DRAW_ELEMENTS:
+          case WasmGpuOpcode.DRAW_ELEMENTS:
             gl.drawElements(cmd.mode, cmd.count, cmd.indexType, cmd.indexOffset);
             break;
-          case FexGpuOpcode.SWAP_BUFFERS:
+          case WasmGpuOpcode.SWAP_BUFFERS:
             gl.flush?.();
             onSwapBuffers?.({
               ctxHandle: ctx.handle,
@@ -1572,22 +1572,22 @@ export function createWebGL2Backend({ gl, canvas, detail = "webgl2", onResize, o
               height: canvas?.height ?? state.viewport.height,
             });
             break;
-          case FexGpuOpcode.ENABLE:
+          case WasmGpuOpcode.ENABLE:
             gl.enable(cmd.cap);
             break;
-          case FexGpuOpcode.DISABLE:
+          case WasmGpuOpcode.DISABLE:
             gl.disable(cmd.cap);
             break;
-          case FexGpuOpcode.DEPTH_FUNC:
+          case WasmGpuOpcode.DEPTH_FUNC:
             gl.depthFunc(cmd.func);
             break;
-          case FexGpuOpcode.BLEND_FUNC:
+          case WasmGpuOpcode.BLEND_FUNC:
             gl.blendFunc(cmd.sfactor, cmd.dfactor);
             break;
-          case FexGpuOpcode.SCISSOR:
+          case WasmGpuOpcode.SCISSOR:
             gl.scissor(cmd.x, cmd.y, cmd.width, cmd.height);
             break;
-          case FexGpuOpcode.REGISTER_UNIFORM: {
+          case WasmGpuOpcode.REGISTER_UNIFORM: {
             const p = getProg(state, cmd.programId);
             const name = decoder.decode(cmd.nameBytes);
             if (p && gl.getUniformLocation) {
@@ -1598,35 +1598,35 @@ export function createWebGL2Backend({ gl, canvas, detail = "webgl2", onResize, o
             }
             break;
           }
-          case FexGpuOpcode.UNIFORM_MAT4FV: {
+          case WasmGpuOpcode.UNIFORM_MAT4FV: {
             const loc = state.uniformLocations.get((state.activeProgramId >>> 0) * 0x100000000 + (cmd.location >>> 0)) ?? null;
             if (loc !== null) gl.uniformMatrix4fv(loc, cmd.transpose, cmd.floats);
             break;
           }
-          case FexGpuOpcode.UNIFORM_4FV: {
+          case WasmGpuOpcode.UNIFORM_4FV: {
             const loc = state.uniformLocations.get((state.activeProgramId >>> 0) * 0x100000000 + (cmd.location >>> 0)) ?? null;
             if (loc !== null) gl.uniform4fv(loc, cmd.values);
             break;
           }
-          case FexGpuOpcode.UNIFORM_1I: {
+          case WasmGpuOpcode.UNIFORM_1I: {
             const loc = state.uniformLocations.get((state.activeProgramId >>> 0) * 0x100000000 + (cmd.location >>> 0)) ?? null;
             if (loc !== null) gl.uniform1i(loc, cmd.v0);
             break;
           }
-          case FexGpuOpcode.ACTIVE_TEXTURE:
+          case WasmGpuOpcode.ACTIVE_TEXTURE:
             gl.activeTexture(cmd.textureUnit);
             break;
-          case FexGpuOpcode.TEX_PARAMETERI:
+          case WasmGpuOpcode.TEX_PARAMETERI:
             gl.texParameteri(cmd.target, cmd.pname, cmd.param);
             break;
-          case FexGpuOpcode.GEN_VERTEX_ARRAYS: {
+          case WasmGpuOpcode.GEN_VERTEX_ARRAYS: {
             const vao = gl.createVertexArray();
             state.vaos.set(cmd.vaoId, vao);
             state.mruVaoId = cmd.vaoId;
             state.mruVao = vao;
             break;
           }
-          case FexGpuOpcode.BIND_VERTEX_ARRAY: {
+          case WasmGpuOpcode.BIND_VERTEX_ARRAY: {
             if (cmd.vaoId === 0) {
               gl.bindVertexArray(null);
             } else {
@@ -1641,7 +1641,7 @@ export function createWebGL2Backend({ gl, canvas, detail = "webgl2", onResize, o
             }
             break;
           }
-          case FexGpuOpcode.BIND_ATTRIB_LOCATION: {
+          case WasmGpuOpcode.BIND_ATTRIB_LOCATION: {
             const p = getProg(state, cmd.programId);
             const name = decoder.decode(cmd.nameBytes);
             if (p && gl.bindAttribLocation) {
@@ -1649,21 +1649,21 @@ export function createWebGL2Backend({ gl, canvas, detail = "webgl2", onResize, o
             }
             break;
           }
-          case FexGpuOpcode.ENABLE_VERTEX_ATTRIB:
+          case WasmGpuOpcode.ENABLE_VERTEX_ATTRIB:
             if (cmd.enable) {
               gl.enableVertexAttribArray?.(cmd.index);
             } else {
               gl.disableVertexAttribArray?.(cmd.index);
             }
             break;
-          case FexGpuOpcode.GEN_FRAMEBUFFERS: {
+          case WasmGpuOpcode.GEN_FRAMEBUFFERS: {
             const fbo = gl.createFramebuffer?.();
             state.fbos.set(cmd.fboId, fbo);
             state.mruFboId = cmd.fboId;
             state.mruFbo = fbo;
             break;
           }
-          case FexGpuOpcode.BIND_FRAMEBUFFER: {
+          case WasmGpuOpcode.BIND_FRAMEBUFFER: {
             if (cmd.fboId === 0) {
               gl.bindFramebuffer?.(cmd.target, null);
             } else {
@@ -1678,12 +1678,12 @@ export function createWebGL2Backend({ gl, canvas, detail = "webgl2", onResize, o
             }
             break;
           }
-          case FexGpuOpcode.FRAMEBUFFER_TEXTURE_2D: {
+          case WasmGpuOpcode.FRAMEBUFFER_TEXTURE_2D: {
             const t = getTex(state, cmd.textureId) ?? null;
             gl.framebufferTexture2D?.(cmd.target, cmd.attachment, cmd.textarget, t, cmd.level);
             break;
           }
-          case FexGpuOpcode.TEX_SUB_IMAGE_STAGING: {
+          case WasmGpuOpcode.TEX_SUB_IMAGE_STAGING: {
             const t = getTex(state, cmd.textureId);
             if (t) gl.bindTexture?.(cmd.target, t);
             gl.texSubImage2D?.(
@@ -1699,7 +1699,7 @@ export function createWebGL2Backend({ gl, canvas, detail = "webgl2", onResize, o
             );
             break;
           }
-          case FexGpuOpcode.DELETE_RESOURCE: {
+          case WasmGpuOpcode.DELETE_RESOURCE: {
             if (cmd.kind === 1) {
               const b = getBuf(state, cmd.id);
               if (b) {
@@ -1744,11 +1744,11 @@ export function createWebGL2Backend({ gl, canvas, detail = "webgl2", onResize, o
             }
             break;
           }
-          case FexGpuOpcode.CULL_FRONT_FACE:
+          case WasmGpuOpcode.CULL_FRONT_FACE:
             if (cmd.op === 1) gl.cullFace?.(cmd.mode);
             else if (cmd.op === 2) gl.frontFace?.(cmd.mode);
             break;
-          case FexGpuOpcode.UNIFORM_1F_2F_3F: {
+          case WasmGpuOpcode.UNIFORM_1F_2F_3F: {
             const loc = state.uniformLocations.get((state.activeProgramId >>> 0) * 0x100000000 + (cmd.location >>> 0)) ?? null;
             if (loc !== null) {
               if (cmd.componentCount === 1) gl.uniform1f?.(loc, cmd.v0);
@@ -1757,10 +1757,10 @@ export function createWebGL2Backend({ gl, canvas, detail = "webgl2", onResize, o
             }
             break;
           }
-          case FexGpuOpcode.DRAW_ARRAYS_INSTANCED:
+          case WasmGpuOpcode.DRAW_ARRAYS_INSTANCED:
             gl.drawArraysInstanced?.(cmd.mode, cmd.first, cmd.count, cmd.instanceCount);
             break;
-          case FexGpuOpcode.DRAW_ELEMENTS_INSTANCED:
+          case WasmGpuOpcode.DRAW_ELEMENTS_INSTANCED:
             gl.drawElementsInstanced?.(
               cmd.mode,
               cmd.count,
@@ -1769,10 +1769,10 @@ export function createWebGL2Backend({ gl, canvas, detail = "webgl2", onResize, o
               cmd.instanceCount,
             );
             break;
-          case FexGpuOpcode.VERTEX_ATTRIB_DIVISOR:
+          case WasmGpuOpcode.VERTEX_ATTRIB_DIVISOR:
             gl.vertexAttribDivisor?.(cmd.index, cmd.divisor);
             break;
-          case FexGpuOpcode.GENERATE_MIPMAP:
+          case WasmGpuOpcode.GENERATE_MIPMAP:
             gl.generateMipmap?.(cmd.target);
             break;
           default:
@@ -2025,7 +2025,7 @@ export function createGpuImports({
 
     if (wOff === readOffset) {
       advanceRingHeader(ringView, ringU32, wOff, false);
-      if (uFlags !== FexGpuSubmitFlags.NONE) {
+      if (uFlags !== WasmGpuSubmitFlags.NONE) {
         try {
           activeBackend.executeBatch(ctx, EMPTY_COMMANDS, uFlags);
         } catch (err) {
@@ -2062,7 +2062,7 @@ export function createGpuImports({
 
     advanceRingHeader(ringView, ringU32, wOff, true);
 
-    if (commands.length > 0 || uFlags !== FexGpuSubmitFlags.NONE) {
+    if (commands.length > 0 || uFlags !== WasmGpuSubmitFlags.NONE) {
       try {
         activeBackend.executeBatch(ctx, commands, uFlags);
       } catch (err) {
@@ -2079,7 +2079,7 @@ export function createGpuImports({
     const ctx = getContextFast(id);
     if (!ctx) return -EBADF;
     const uFlags = flags >>> 0;
-    if ((commands && commands.length > 0) || uFlags !== FexGpuSubmitFlags.NONE) {
+    if ((commands && commands.length > 0) || uFlags !== WasmGpuSubmitFlags.NONE) {
       try {
         activeBackend.executeBatch(ctx, commands ?? EMPTY_COMMANDS, uFlags);
       } catch (err) {

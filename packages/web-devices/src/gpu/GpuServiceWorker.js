@@ -24,7 +24,7 @@ if (typeof self?.location?.search === "string" && self.location.search.includes(
 let deviceLostCount = 0;
 let lastDeviceLostReason = "";
 let lastDeviceLostMessage = "";
-const prewarmedWgslCache = createIndexedDbWgslCache("fex-wgsl-cache-v1", { maxEntries: 1024 });
+const prewarmedWgslCache = createIndexedDbWgslCache("wasys-wgsl-cache", { maxEntries: 1024 });
 const postGpuTrace = (line) => {
   if (gpuTracePostCount < MAX_GPU_TRACE_POSTS) {
     gpuTracePostCount++;

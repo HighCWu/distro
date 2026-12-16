@@ -9,20 +9,20 @@ export function createSharedClipboardBuffer(byteLength?: number): SharedArrayBuf
 export function writeClipboardToSharedBuffer(sab: SharedArrayBuffer | ArrayBuffer, text: string): number;
 export function readClipboardFromSharedBuffer(sab: SharedArrayBuffer | ArrayBuffer): string;
 
-export const FexDispPixelFormat: Readonly<{
+export const WasmDispPixelFormat: Readonly<{
   ARGB8888: 1;
   RGBA8888: 2;
   ABGR8888: 3;
   XRGB8888: 4;
 }>;
 
-export const FexDispPresentFlags: Readonly<{
+export const WasmDispPresentFlags: Readonly<{
   NONE: 0;
   VSYNC: 1;
   FULL: 2;
 }>;
 
-export const FexDispEventType: Readonly<{
+export const WasmDispEventType: Readonly<{
   NONE: 0;
   QUIT: 1;
   KEY_DOWN: 2;

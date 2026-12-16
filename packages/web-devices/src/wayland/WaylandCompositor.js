@@ -5,7 +5,7 @@ export const WL_SHM_FORMAT_XRGB8888 = 1;
 export const WL_SHM_FORMAT_RGBA8888 = 0x34324152;
 export const WL_SHM_FORMAT_ABGR8888 = 0x34324241;
 
-// Matches DisplayBridgeABI.h FexDispPixelFormat (ARGB8888=1, RGBA8888=2, ABGR8888=3)
+// Matches DisplayBridgeABI.h WasmDispPixelFormat (ARGB8888=1, RGBA8888=2, ABGR8888=3)
 const DISP_FORMAT_ARGB8888 = 1;
 const DISP_FORMAT_RGBA8888 = 2;
 const DISP_FORMAT_ABGR8888 = 3;
@@ -765,7 +765,7 @@ export function createWaylandCompositor({
     const mods = (ev.modifiers ?? 0) >>> 0;
     seat.modifiers = mods;
 
-    // Support FexDispEventType (KEY_DOWN=2, KEY_UP=3, MOUSE_MOTION=4, BTN_DOWN=5, BTN_UP=6, WHEEL=7, RESIZE=8, QUIT=1)
+    // Support WasmDispEventType (KEY_DOWN=2, KEY_UP=3, MOUSE_MOTION=4, BTN_DOWN=5, BTN_UP=6, WHEEL=7, RESIZE=8, QUIT=1)
     switch (type) {
       case 1: // QUIT
         for (const tl of toplevels.values()) closeToplevel(tl.id);

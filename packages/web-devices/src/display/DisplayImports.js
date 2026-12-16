@@ -83,20 +83,20 @@ export function readClipboardFromSharedBuffer(sab) {
   return TEXT_DECODER.decode(copy);
 }
 
-export const FexDispPixelFormat = Object.freeze({
+export const WasmDispPixelFormat = Object.freeze({
   ARGB8888: 1,
   RGBA8888: 2,
   ABGR8888: 3,
   XRGB8888: 4,
 });
 
-export const FexDispPresentFlags = Object.freeze({
+export const WasmDispPresentFlags = Object.freeze({
   NONE: 0,
   VSYNC: 1 << 0,
   FULL: 1 << 1,
 });
 
-export const FexDispEventType = Object.freeze({
+export const WasmDispEventType = Object.freeze({
   NONE: 0,
   QUIT: 1,
   KEY_DOWN: 2,
@@ -348,7 +348,7 @@ function copyDirtyRectPixels(src, width, height, strideBytes, format, rx, ry, rw
   const contiguous = rx === 0 && rw === width && strideBytes === dstRowBytes;
   const alignedU32 = (src.byteOffset & 3) === 0 && (strideBytes & 3) === 0;
 
-  if (format === FexDispPixelFormat.ABGR8888) {
+  if (format === WasmDispPixelFormat.ABGR8888) {
     if (contiguous) {
       if (ry === 0 && src.byteLength === needed) {
         out.set(src);
@@ -392,7 +392,7 @@ function copyDirtyRectPixels(src, width, height, strideBytes, format, rx, ry, rw
       cachedDstU32 ?? new Uint32Array(out.buffer, out.byteOffset, out.byteLength >>> 2);
     const srcStrideU32 = strideBytes >>> 2;
 
-    if (format === FexDispPixelFormat.ARGB8888) {
+    if (format === WasmDispPixelFormat.ARGB8888) {
       if (contiguous) {
         const sBase = ry * srcStrideU32;
         const count = rw * rh;
@@ -417,7 +417,7 @@ function copyDirtyRectPixels(src, width, height, strideBytes, format, rx, ry, rw
       return out;
     }
 
-    if (format === FexDispPixelFormat.XRGB8888) {
+    if (format === WasmDispPixelFormat.XRGB8888) {
       if (contiguous) {
         const sBase = ry * srcStrideU32;
         const count = rw * rh;
@@ -448,7 +448,7 @@ function copyDirtyRectPixels(src, width, height, strideBytes, format, rx, ry, rw
       return out;
     }
 
-    // FexDispPixelFormat.RGBA8888: bytes [a, b, g, r] -> [r, g, b, a]
+    // WasmDispPixelFormat.RGBA8888: bytes [a, b, g, r] -> [r, g, b, a]
     if (contiguous) {
       const sBase = ry * srcStrideU32;
       const count = rw * rh;
@@ -480,8 +480,8 @@ function copyDirtyRectPixels(src, width, height, strideBytes, format, rx, ry, rw
   }
 
   // Unaligned byte-by-byte fallback for ARGB8888, XRGB8888, RGBA8888
-  if (format === FexDispPixelFormat.ARGB8888 || format === FexDispPixelFormat.XRGB8888) {
-    const forceOpaque = format === FexDispPixelFormat.XRGB8888;
+  if (format === WasmDispPixelFormat.ARGB8888 || format === WasmDispPixelFormat.XRGB8888) {
+    const forceOpaque = format === WasmDispPixelFormat.XRGB8888;
     for (let row = 0; row < rh; row++) {
       let s = (ry + row) * strideBytes + rx * 4;
       let d = row * dstRowBytes;
@@ -608,8 +608,8 @@ export function createDisplayImports({
       h === 0 ||
       w > maxWidth ||
       h > maxHeight ||
-      fmt < FexDispPixelFormat.ARGB8888 ||
-      fmt > FexDispPixelFormat.XRGB8888 ||
+      fmt < WasmDispPixelFormat.ARGB8888 ||
+      fmt > WasmDispPixelFormat.XRGB8888 ||
       stride < w * 4 ||
       typeof shmGuestPtr !== "bigint" ||
       shmGuestPtr < 0n
@@ -733,7 +733,7 @@ export function createDisplayImports({
     let ry = y | 0;
     let rw = w >>> 0;
     let rh = h >>> 0;
-    if ((uFlags & FexDispPresentFlags.FULL) !== 0 || (rw === 0 && rh === 0)) {
+    if ((uFlags & WasmDispPresentFlags.FULL) !== 0 || (rw === 0 && rh === 0)) {
       rx = 0;
       ry = 0;
       rw = surface.width;
@@ -1083,7 +1083,7 @@ export function createDisplayImports({
       rgbaPixels.BYTES_PER_ELEMENT > 1
         ? new Uint8Array(rgbaPixels.buffer, rgbaPixels.byteOffset, expectedBytes)
         : rgbaPixels;
-    if (surface.format === FexDispPixelFormat.ABGR8888) {
+    if (surface.format === WasmDispPixelFormat.ABGR8888) {
       if (rx === 0 && rw === surface.width && surface.strideBytes === srcRowBytes) {
         const copyBytes = srcRowBytes * rh;
         dst.set(
@@ -1119,7 +1119,7 @@ export function createDisplayImports({
       }
       const dstU32 = surface.shmU32;
       const dstStrideU32 = surface.strideBytes >>> 2;
-      const isArgb = surface.format === FexDispPixelFormat.ARGB8888 || surface.format === FexDispPixelFormat.XRGB8888;
+      const isArgb = surface.format === WasmDispPixelFormat.ARGB8888 || surface.format === WasmDispPixelFormat.XRGB8888;
       for (let row = 0; row < rh; row++) {
         const sBase = row * rw;
         const dBase = (ry + row) * dstStrideU32 + rx;
@@ -1150,13 +1150,13 @@ export function createDisplayImports({
         const g = srcBytes[s + 1];
         const b = srcBytes[s + 2];
         const a = srcBytes[s + 3];
-        if (surface.format === FexDispPixelFormat.ARGB8888 || surface.format === FexDispPixelFormat.XRGB8888) {
+        if (surface.format === WasmDispPixelFormat.ARGB8888 || surface.format === WasmDispPixelFormat.XRGB8888) {
           dst[d] = b;
           dst[d + 1] = g;
           dst[d + 2] = r;
-          dst[d + 3] = surface.format === FexDispPixelFormat.XRGB8888 ? 0xff : a;
+          dst[d + 3] = surface.format === WasmDispPixelFormat.XRGB8888 ? 0xff : a;
         } else {
-          // FexDispPixelFormat.RGBA8888: bytes [a, b, g, r]
+          // WasmDispPixelFormat.RGBA8888: bytes [a, b, g, r]
           dst[d] = a;
           dst[d + 1] = b;
           dst[d + 2] = g;

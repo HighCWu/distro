@@ -6,13 +6,13 @@ export const WASM_GPU_RING_HEADER_BYTES: number;
 export const WASM_GPU_CMD_HEADER_BYTES: number;
 export const WASM_GPU_CMD_ALIGN: number;
 
-export const FexGpuSubmitFlags: Readonly<{
+export const WasmGpuSubmitFlags: Readonly<{
   NONE: 0;
   PRESENT: 1;
   SYNC: 2;
 }>;
 
-export const FexGpuOpcode: Readonly<Record<string, number>>;
+export const WasmGpuOpcode: Readonly<Record<string, number>>;
 
 export interface GpuBatchEvent {
   ctxHandle: number;
