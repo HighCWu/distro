@@ -1,0 +1,74 @@
+Guard __TEST_F_IMPL's grandchild fork() path with KSELFTEST_HARNESS_NO_FORK.
+
+Upstream kselftest_harness.h already guards __run_test() and
+__test_results allocation with #ifdef KSELFTEST_HARNESS_NO_FORK, but
+__TEST_F_IMPL still unconditionally calls fork(), waitpid(), and
+MAP_SHARED mmap(). When building TEST_F() suites such as unix_connreset
+with -DKSELFTEST_HARNESS_NO_FORK on wasm (where fork() is not declared),
+run fixture setup, the test body, and teardown in-process just like
+__run_test() does.
+
+--- a/tools/testing/selftests/kselftest_harness.h	2026-12-17 06:29:17.231873153 +0800
++++ b/tools/testing/selftests/kselftest_harness.h	2026-12-17 06:29:17.255236721 +0800
+@@ -403,17 +403,29 @@
+ #define TEST_F_TIMEOUT(fixture_name, test_name, timeout) \
+ 	__TEST_F_IMPL(fixture_name, test_name, -1, timeout)
+ 
+-#define __TEST_F_IMPL(fixture_name, test_name, signal, tmout) \
+-	static void fixture_name##_##test_name( \
+-		struct __test_metadata *_metadata, \
+-		FIXTURE_DATA(fixture_name) *self, \
+-		const FIXTURE_VARIANT(fixture_name) *variant); \
+-	static void wrapper_##fixture_name##_##test_name( \
+-		struct __test_metadata *_metadata, \
+-		struct __fixture_variant_metadata *variant) \
++#ifdef KSELFTEST_HARNESS_NO_FORK
++#define __TEST_F_RUN_BODY(fixture_name, test_name) \
++	{ \
++		bool no_teardown_local = true; \
++		_metadata->no_teardown = &no_teardown_local; \
++		if (sizeof(*self) > 0) { \
++			__kselftest_memset_safe(&self_private, 0, sizeof(self_private)); \
++			self = &self_private; \
++		} \
++		_metadata->variant = variant->data; \
++		_metadata->self = self; \
++		fixture_name##_setup(_metadata, self, variant->data); \
++		if (!_metadata->exit_code) { \
++			*_metadata->no_teardown = false; \
++			fixture_name##_##test_name(_metadata, self, variant->data); \
++			_metadata->teardown_fn(false, _metadata, self, variant->data); \
++		} \
++		_metadata->teardown_fn(true, _metadata, self, variant->data); \
++		_metadata->no_teardown = NULL; \
++	}
++#else
++#define __TEST_F_RUN_BODY(fixture_name, test_name) \
+ 	{ \
+-		/* fixture data is alloced, setup, and torn down per call. */ \
+-		FIXTURE_DATA(fixture_name) self_private, *self = NULL; \
+ 		pid_t child = 1; \
+ 		int status = 0; \
+ 		/* Makes sure there is only one teardown, even when child forks again. */ \
+@@ -458,6 +470,21 @@
+ 			/* Forward signal to __wait_for_test(). */ \
+ 			kill(getpid(), WTERMSIG(status)); \
+ 		} \
++	}
++#endif
++
++#define __TEST_F_IMPL(fixture_name, test_name, signal, tmout) \
++	static void fixture_name##_##test_name( \
++		struct __test_metadata *_metadata, \
++		FIXTURE_DATA(fixture_name) *self, \
++		const FIXTURE_VARIANT(fixture_name) *variant); \
++	static void wrapper_##fixture_name##_##test_name( \
++		struct __test_metadata *_metadata, \
++		struct __fixture_variant_metadata *variant) \
++	{ \
++		/* fixture data is alloced, setup, and torn down per call. */ \
++		FIXTURE_DATA(fixture_name) self_private, *self = NULL; \
++		__TEST_F_RUN_BODY(fixture_name, test_name) \
+ 	} \
+ 	static void wrapper_##fixture_name##_##test_name##_teardown( \
+ 		bool in_parent, struct __test_metadata *_metadata, \
