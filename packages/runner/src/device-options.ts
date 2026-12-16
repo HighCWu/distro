@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   framebufferPlugin,
   gpuDevice,
@@ -11,6 +14,39 @@ import {
 
 export const POSIX_EXEC_WORKER_SPECIFIER = "@wasys-dev/code-arena/posix-exec-worker";
 
+const WORKSPACE_PROVIDER_FALLBACKS: Readonly<Record<string, URL>> = {
+  "@wasys-dev/code-arena/posix-exec-worker": new URL(
+    "../../code-arena/src/posix-exec-worker-provider.js",
+    import.meta.url,
+  ),
+  "@wasys-dev/code-arena/worker": new URL(
+    "../../code-arena/src/worker-imports.js",
+    import.meta.url,
+  ),
+  "@wasys-dev/web-devices/worker": new URL(
+    "../../web-devices/src/worker-imports.js",
+    import.meta.url,
+  ),
+};
+
+export function resolveWorkerImportModuleUrl(specifier: string): string {
+  if (/^(?:file|https?|data):/i.test(specifier)) {
+    return specifier;
+  }
+  if (specifier.startsWith("/") || specifier.startsWith("./") || specifier.startsWith("../")) {
+    return pathToFileURL(resolve(specifier)).href;
+  }
+  try {
+    return import.meta.resolve(specifier);
+  } catch {
+    const fallback = WORKSPACE_PROVIDER_FALLBACKS[specifier];
+    if (fallback && existsSync(fileURLToPath(fallback))) {
+      return fallback.href;
+    }
+    return specifier;
+  }
+}
+
 export function resolveWorkerImportProviders(options: {
   posixExec?: boolean;
   workerImports?: readonly string[];
@@ -21,7 +57,7 @@ export function resolveWorkerImportProviders(options: {
     const trimmed = raw.trim();
     if (!trimmed || seen.has(trimmed)) return;
     seen.add(trimmed);
-    descriptors.push({ id: trimmed, module: trimmed });
+    descriptors.push({ id: trimmed, module: resolveWorkerImportModuleUrl(trimmed) });
   };
 
   if (options.posixExec) {
