@@ -16,7 +16,7 @@
 #define WAIT_ENTERED 0x5770
 #define PROCEED 0x5771
 
-extern long __wasm_mmap_init_v1(size_t, size_t);
+extern long __wasm_mmap_init(size_t, size_t);
 static _Thread_local volatile sig_atomic_t handled;
 
 struct request {
@@ -50,7 +50,7 @@ static void *reader(void *arg)
 	request->result = read_mapping(request->fd, request->page);
 	request->error = errno;
 	request->signals = handled;
-	if (__wasm_mmap_init_v1(request->page, 0) != -EPERM)
+	if (__wasm_mmap_init(request->page, 0) != -EPERM)
 		test_fail("copy authorization survived interrupted syscall return");
 	return NULL;
 }

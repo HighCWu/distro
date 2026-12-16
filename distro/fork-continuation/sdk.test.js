@@ -82,7 +82,7 @@ test("finalizer applies whole-link Asyncify with the explicit checkpoint import"
   assert.ok(args.includes("--asyncify"));
   assert.ok(
     args.includes(
-      "--pass-arg=asyncify-imports@linux_fork.checkpoint,linux.syscall,linux.syscall_v2,linux_user_poll.checkpoint,linux_user_poll.checkpoint",
+      "--pass-arg=asyncify-imports@linux_fork.checkpoint,linux.syscall,linux.syscall_flags,linux_user_poll.checkpoint,linux_user_poll.checkpoint",
     ),
   );
   assert.ok(args.includes("--pass-arg=asyncify-asserts"));
@@ -226,7 +226,7 @@ test("routed brk profile enables musl brk and retains its layout ABI references"
   assert.ok(recipe.slice(forkMuslStart, forkBaseStart).includes("enableBrkSyscall = routedBrk;"));
   assert.match(
     recipe,
-    /lib\.optionals routedBrk \[\s*"--undefined=__wasm_brk_layout_v1"\s*"--undefined=__wasm_brk_update_v1"\s*\]/,
+    /lib\.optionals routedBrk \[\s*"--undefined=__wasm_brk_layout"\s*"--undefined=__wasm_brk_update"\s*\]/,
   );
   assert.match(recipe, /syscallBrk = routedBrk/);
   const muslProfileStart = recipe.indexOf("  muslProfile =");

@@ -10,14 +10,14 @@ assert.ok(
 );
 const module = new WebAssembly.Module(readFileSync(binary));
 const exports = WebAssembly.Module.exports(module).filter(
-  (item) => item.name === "__wasm_mmap_init_v1",
+  (item) => item.name === "__wasm_mmap_init",
 );
 const imports = WebAssembly.Module.imports(module).filter(
-  (item) => item.module === "linux_mmap_init_v1" && item.name === "copy",
+  (item) => item.module === "linux_mmap_init" && item.name === "copy",
 );
 if (expected === "present") {
-  assert.deepEqual(exports, [{ name: "__wasm_mmap_init_v1", kind: "function" }]);
-  assert.deepEqual(imports, [{ module: "linux_mmap_init_v1", name: "copy", kind: "function" }]);
+  assert.deepEqual(exports, [{ name: "__wasm_mmap_init", kind: "function" }]);
+  assert.deepEqual(imports, [{ module: "linux_mmap_init", name: "copy", kind: "function" }]);
 } else {
   assert.deepEqual(exports, [], "old-module control must not expose the initialized allocator");
   assert.deepEqual(imports, [], "old-module control must not require the new copy import");
@@ -27,12 +27,12 @@ if (profile) {
   const metadata = JSON.parse(readFileSync(profile, "utf8"));
   assert.deepEqual(metadata.execution.initializedPrivateCopy, {
     version: 1,
-    exportName: "__wasm_mmap_init_v1",
-    importModule: "linux_mmap_init_v1",
+    exportName: "__wasm_mmap_init",
+    importModule: "linux_mmap_init",
     importName: "copy",
     requiresKernelExport: "abort_file_mmap",
     admission: "kernel",
   });
-  assert.ok(metadata.linkerFlags.includes("--export=__wasm_mmap_init_v1"));
+  assert.ok(metadata.linkerFlags.includes("--export=__wasm_mmap_init"));
 }
 console.log(`Verified initialized private-copy execution capability ${expected}`);

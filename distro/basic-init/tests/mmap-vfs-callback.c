@@ -14,7 +14,7 @@
 
 /* Test-only initializer replacing the optional archive member, not libc API. */
 extern long __wasm_mmap_initialized(size_t, int (*)(void *, size_t, void *), void *);
-__attribute__((import_module("linux_mmap_init_v1"), import_name("copy")))
+__attribute__((import_module("linux_mmap_init"), import_name("copy")))
 extern int copy_staging(void *, size_t);
 static _Atomic int action, entered, returned;
 static sigjmp_buf recovery;
@@ -25,7 +25,7 @@ static int initialize(void *destination, size_t rounded, void *argument)
 	(void)rounded;
 	return copy_staging(destination, *(size_t *)argument);
 }
-long __wasm_mmap_init_v1(size_t rounded, size_t length)
+long __wasm_mmap_init(size_t rounded, size_t length)
 {
 	int mode = atomic_load(&action);
 	if (mode) atomic_store(&entered, 1);

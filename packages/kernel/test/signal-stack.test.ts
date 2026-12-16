@@ -18,7 +18,7 @@ test("plain signal trampoline preserves pointer width, exceptions and old module
   for (const fn of [123, 0x100000000n]) {
     let calls = 0;
     const exports = {
-      __wasm_signal_handler_v2: (entry: number | bigint, sig: number) => {
+      __wasm_signal_handler: (entry: number | bigint, sig: number) => {
         assert.equal(entry, fn);
         assert.equal(sig, 10);
         calls++;
@@ -40,7 +40,7 @@ test("plain signal trampoline preserves pointer width, exceptions and old module
     () =>
       call_plain_signal_handler(
         {
-          __wasm_signal_handler_v2: (_fn: number, _sig: number) => {
+          __wasm_signal_handler: (_fn: number, _sig: number) => {
             throw jump;
           },
         },
@@ -51,7 +51,7 @@ test("plain signal trampoline preserves pointer width, exceptions and old module
     (e) => e === jump,
   );
   assert.throws(
-    () => call_plain_signal_handler({ __wasm_signal_handler_v2: () => {} }, 1, 10, () => {}),
+    () => call_plain_signal_handler({ __wasm_signal_handler: () => {} }, 1, 10, () => {}),
     /Invalid plain/,
   );
 });

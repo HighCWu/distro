@@ -647,9 +647,9 @@ export function bind_direct_syscall64(options: DirectSyscall64Options): Syscall 
   return bridge.exports.call as Syscall;
 }
 
-export function module_imports_syscall_v2(module: WebAssembly.Module): boolean {
+export function module_imports_syscall_flags(module: WebAssembly.Module): boolean {
   return WebAssembly.Module.imports(module).some(
-    (entry) => entry.module === "linux" && entry.name === "syscall_v2",
+    (entry) => entry.module === "linux" && entry.name === "syscall_flags",
   );
 }
 
@@ -802,7 +802,7 @@ export function bind_syscall_hook_filter(
   return instance.exports.call as Syscall;
 }
 
-export function should_use_direct_syscall_v2(
+export function should_use_direct_syscall_flags(
   layout: "callback-v1" | "flags-v2",
   importsSyscallV2: boolean,
   hasDirectV2: boolean,

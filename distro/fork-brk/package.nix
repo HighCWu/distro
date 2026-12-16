@@ -69,7 +69,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
       "asyncify_start_rewind",
       "asyncify_stop_rewind",
     ];
-    const brkExports = ["__wasm_brk_layout_v1", "__wasm_brk_update_v1"];
+    const brkExports = ["__wasm_brk_layout", "__wasm_brk_update"];
     for (const file of ["fork-limits.wasm", "brk-existing.wasm", "fork-existing.wasm"]) {
       const module = new WebAssembly.Module(readFileSync(file));
       const names = new Set(WebAssembly.Module.exports(module).map(({ name }) => name));

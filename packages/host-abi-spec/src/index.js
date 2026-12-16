@@ -2,12 +2,12 @@
 
 export const HOST_ABI_NAMESPACES = Object.freeze({
   userPoll: "linux_user_poll",
-  signalV1: "linux_signal_v1",
+  signal: "linux_signal",
   signalSyscall: "linux_signal_syscall",
-  signalCancelV1: "linux_signal_cancel_v1",
+  signalCancel: "linux_signal_cancel",
   fork: "linux_fork",
   dlopen: "linux_dlopen",
-  mmapInitV1: "linux_mmap_init_v1",
+  mmapInit: "linux_mmap_init",
   vfsSeq: "linux_vfs_seq",
   codeArena: "wasm_code_arena",
   display: "wasm_display",
@@ -20,9 +20,9 @@ export const HOST_ABI_NAMESPACES = Object.freeze({
 export const HOST_ABI_VERSIONS = Object.freeze({
   userPoll: 1,
   userPollNeeded: 1,
-  signalV1: 1,
+  signal: 1,
   signalSyscall: 1,
-  signalCancelV1: 1,
+  signalCancel: 1,
   vfsSeq: 1,
   vfsInoDirty: 1,
   codeArena: 1,
@@ -48,7 +48,7 @@ export function createHostAbiFallbacks() {
       checkpoint: () => HOST_ABI_FALLBACKS.eopnotsupp,
       poll_needed: () => HOST_ABI_FALLBACKS.userPollNeededAlways,
     },
-    linux_signal_v1: {
+    linux_signal: {
       frame: () => HOST_ABI_FALLBACKS.eopnotsupp,
       finish: () => HOST_ABI_FALLBACKS.eopnotsupp,
     },

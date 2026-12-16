@@ -10,7 +10,7 @@
  * Not a Linux UAPI number for applications or a supported SDK interface. */
 #define STAGING_TEST_NR 253
 
-extern long __wasm_mmap_init_v1(size_t, size_t);
+extern long __wasm_mmap_init(size_t, size_t);
 
 int main(void)
 {
@@ -35,7 +35,7 @@ int main(void)
 			bytes[0] = 0xa5;
 			if (munmap(bytes + page, page) || munmap(bytes, page))
 				test_perror("staging mapping cleanup");
-			if (__wasm_mmap_init_v1(page, 0) != -EPERM)
+			if (__wasm_mmap_init(page, 0) != -EPERM)
 				test_fail("staging copy authorization survived syscall return");
 		}
 	}

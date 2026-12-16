@@ -23,7 +23,7 @@ for (const address of ["i32", "i64"] as const) {
     let published = false,
       calls = 0;
     const exports = {
-      __wasm_mmap_init_v1(size: WasmAddress, length: WasmAddress) {
+      __wasm_mmap_init(size: WasmAddress, length: WasmAddress) {
         assert.equal(size, p(2 * 65536));
         assert.equal(length, size);
         user.grow(p(2) as number);
@@ -65,7 +65,7 @@ for (const address of ["i32", "i64"] as const) {
       return 0;
     };
     const absent = {
-      __wasm_mmap_init_v1() {
+      __wasm_mmap_init() {
         assert.fail("old kernel entered initializer");
       },
     };
@@ -73,7 +73,7 @@ for (const address of ["i32", "i64"] as const) {
     ke.populate_file_mmap = () => 0;
     for (const destination of [p(0), p(4 * 65536)]) {
       const exports = {
-        __wasm_mmap_init_v1(_size: WasmAddress, length: WasmAddress) {
+        __wasm_mmap_init(_size: WasmAddress, length: WasmAddress) {
           return p(bridge.copy(user, destination, length));
         },
       };
@@ -82,7 +82,7 @@ for (const address of ["i32", "i64"] as const) {
     assert.equal(copies, 0);
     const reason = new Error("producer exception");
     const exports = {
-      __wasm_mmap_init_v1(_size: WasmAddress, length: WasmAddress) {
+      __wasm_mmap_init(_size: WasmAddress, length: WasmAddress) {
         const result = bridge.copy(user, p(65536), length);
         return result ? p(result) : p(65536);
       },
@@ -106,7 +106,7 @@ for (const address of ["i32", "i64"] as const) {
     );
     assert.equal(cleaned, true);
     assert.throws(
-      () => bridge.map_stream({ __wasm_mmap_init_v1: () => p(65536) }, p(65536), producer),
+      () => bridge.map_stream({ __wasm_mmap_init: () => p(65536) }, p(65536), producer),
       /before successful population/,
     );
     assert.equal(bridge.map_stream(exports, p(65536), producer), p(65536));

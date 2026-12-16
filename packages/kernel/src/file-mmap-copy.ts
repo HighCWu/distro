@@ -57,7 +57,7 @@ export class FileMmapCopy {
    * Querying does not call user/cleanup code, allocate or authorize file mmap.
    * Old modules and pre-cleanup experimental kernels report no capability. */
   capabilities(exports: WebAssembly.Exports): number {
-    return this.kernel_supported() && typeof exports.__wasm_mmap_init_v1 === "function" ? 1 : 0;
+    return this.kernel_supported() && typeof exports.__wasm_mmap_init === "function" ? 1 : 0;
   }
 
   stream_capabilities(exports: WebAssembly.Exports): number {
@@ -84,7 +84,7 @@ export class FileMmapCopy {
     const active = { length: size, used: false, populate, result: null as number | null };
     this.active = active;
     try {
-      const result = (exports.__wasm_mmap_init_v1 as CallableFunction)(
+      const result = (exports.__wasm_mmap_init as CallableFunction)(
         rounded,
         rounded,
       ) as WasmAddress;
@@ -120,7 +120,7 @@ export class FileMmapCopy {
     const count = this.scalar(length);
     if (size === null || !size || size % 4096 || start === null || count === null || count > size)
       return this.error(22);
-    const callback = exports.__wasm_mmap_init_v1;
+    const callback = exports.__wasm_mmap_init;
     if (typeof callback !== "function") return this.error(38);
     refresh_memory(this.kernel_memory, this.address);
     if (!memory_bytes(this.kernel_memory, start, count)) return this.error(14);

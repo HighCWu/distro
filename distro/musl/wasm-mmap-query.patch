@@ -7,7 +7,7 @@
  static pthread_mutex_t mappings_lock = PTHREAD_MUTEX_INITIALIZER;
  static struct wasm_mapping *mappings;
 +
-+extern uintptr_t __wasm_brk_layout_v1(void);
++extern uintptr_t __wasm_brk_layout(void);
 +extern char __stack_low __attribute__((__weak__, __visibility__("hidden")));
 +extern char __stack_high __attribute__((__weak__, __visibility__("hidden")));
 +
@@ -40,8 +40,8 @@
 +
 +/* Union the published mmap records with the main module's linked ranges,
 + * returning only the contiguous covered prefix. */
-+__attribute__((export_name("__wasm_mmap_query_v1")))
-+long __wasm_mmap_query_v1(uintptr_t address, size_t pages)
++__attribute__((export_name("__wasm_mmap_query")))
++long __wasm_mmap_query(uintptr_t address, size_t pages)
 +{
 +	uintptr_t end, cursor, static_begin, static_end, stack_begin, stack_end;
 +	uintptr_t layout_address;
@@ -58,7 +58,7 @@
 +	if (bytes > UINTPTR_MAX - address)
 +		return -EINVAL;
 +	end = address + bytes;
-+	layout_address = __wasm_brk_layout_v1();
++	layout_address = __wasm_brk_layout();
 +	if (!layout_address)
 +		return -EINVAL;
 +	layout = (const uintptr_t *)layout_address;
@@ -108,5 +108,5 @@
 +	return (long)((cursor - address) / PAGESIZE);
 +}
  
- const uintptr_t __wasm_fork_memory_advice_v1[8] = {
+ const uintptr_t __wasm_fork_memory_advice[8] = {
  	1,

@@ -16,11 +16,11 @@ alongside the standard Linux syscall interface:
 - `linux_user_poll` / `linux_user_poll`: `checkpoint()` and
   `poll_needed()`. On unsupported kernels `checkpoint()` returns `-95`
   (`-EOPNOTSUPP`) and `poll_needed()` defaults conservatively to `1`.
-- `linux_signal_v1`: `frame(stack, mask)` and `finish(stack, mask)` for
+- `linux_signal`: `frame(stack, mask)` and `finish(stack, mask)` for
   synchronous signal frame delivery (`-95` fallback).
 - `linux_signal_syscall`: `abi()` (returns `1` when available, `0`
   fallback), `frame(info)`, and `finish(info)`.
-- `linux_signal_cancel_v1`: `abi()` cooperative cancellation negotiation.
+- `linux_signal_cancel`: `abi()` cooperative cancellation negotiation.
 - `linux_vfs_seq`: `read()`, `ino_seq(ino)`, and `ino_dirty(ino, since_seq)`.
   `0` means unavailable (`read`) or unchanged (`ino_dirty`); `-1` means
   unavailable (`ino_seq`) or full refresh required (`ino_dirty`).

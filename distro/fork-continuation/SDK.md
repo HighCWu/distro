@@ -20,7 +20,7 @@ a matching-width kernel/runtime with the brk execution callbacks. The direct
 heap arena is monotonic. Target acceptance of fork inheritance, denied growth
 and recovery is recorded separately in the project.
 
-This profile imports `linux.syscall_v2`, whose clone arguments use the Linux
+This profile imports `linux.syscall_flags`, whose clone arguments use the Linux
 default order: flags, stack, parent TID, child TID, TLS. Only the single-thread
 fork shape with `SIGCHLD` and the default child stack is supported, with the
 namespace, PIDFD and TID options described below gated by matching support.

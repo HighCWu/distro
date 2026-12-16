@@ -16,7 +16,7 @@
 #define WAIT_ENTERED 0x5770
 #define PROCEED 0x5771
 
-extern long __wasm_mmap_init_v1(size_t, size_t);
+extern long __wasm_mmap_init(size_t, size_t);
 
 struct mapping {
 	unsigned char *bytes;
@@ -53,7 +53,7 @@ static int private_child(void *opaque)
 {
 	struct mapping *mapping = opaque;
 	if (!content(mapping->bytes, mapping->page)) return 1;
-	if (__wasm_mmap_init_v1(mapping->page, 0) != -EPERM) return 2;
+	if (__wasm_mmap_init(mapping->page, 0) != -EPERM) return 2;
 	mapping->bytes[0] ^= 0xff;
 	mapping->bytes[mapping->page - 1] ^= 0xff;
 	if (munmap(mapping->bytes, mapping->page)) return 3;
@@ -103,7 +103,7 @@ int main(void)
 		if (waitpid(pid, &status, 0) != pid) test_perror("wait private clone");
 		if (!WIFEXITED(status) || WEXITSTATUS(status)) test_fail("private-copy child failed");
 		if (!content(mapping.bytes, page)) test_fail("child damaged parent initialized copy");
-		if (__wasm_mmap_init_v1(page, 0) != -EPERM) test_fail("parent inherited copy authorization");
+		if (__wasm_mmap_init(page, 0) != -EPERM) test_fail("parent inherited copy authorization");
 		mapping.bytes[0] = 0x5a;
 		if (munmap(mapping.bytes, page)) test_perror("parent initialized unmap after clone");
 	}

@@ -259,7 +259,7 @@ export function refresh_memory_range(
 const supported_user_module_imports = new Set([
   "env\0memory\0memory",
   "linux\0syscall\0function",
-  "linux\0syscall_v2\0function",
+  "linux\0syscall_flags\0function",
   "linux_user_poll\0checkpoint\0function",
   "linux_user_poll\0poll_needed\0function",
   "linux_user_poll\0thread_pointer\0global",
@@ -268,13 +268,13 @@ const supported_user_module_imports = new Set([
   "linux_vfs_seq\0ino_dirty\0function",
   "linux\0get_thread_area\0function",
   "linux\0copy_siginfo\0function",
-  "linux_signal_v1\0frame\0function",
-  "linux_signal_v1\0finish\0function",
+  "linux_signal\0frame\0function",
+  "linux_signal\0finish\0function",
   "linux_signal_syscall\0abi\0function",
   "linux_signal_syscall\0frame\0function",
   "linux_signal_syscall\0finish\0function",
-  "linux_signal_cancel_v1\0abi\0function",
-  "linux_mmap_init_v1\0copy\0function",
+  "linux_signal_cancel\0abi\0function",
+  "linux_mmap_init\0copy\0function",
   "linux_fork\0checkpoint\0function",
   "linux_dlopen\0abi\0function",
   "linux_dlopen\0link_map_abi\0function",
@@ -343,9 +343,9 @@ export function user_module_imports_supported(
       return false;
   }
   if (
-    imports.some((entry) => entry.module === "linux_signal_cancel_v1") &&
+    imports.some((entry) => entry.module === "linux_signal_cancel") &&
     !WebAssembly.Module.exports(module).some(
-      (entry) => entry.name === "__wasm_signal_handler_v2" && entry.kind === "function",
+      (entry) => entry.name === "__wasm_signal_handler" && entry.kind === "function",
     )
   )
     return false;

@@ -7,7 +7,7 @@
 #include <sys/syscall.h>
 
 #ifdef __wasm__
-__attribute__((import_module("linux"), import_name("syscall_v2")))
+__attribute__((import_module("linux"), import_name("syscall_flags")))
 #endif
 extern long raw_linux_syscall(long, long, long, long, long, long, long);
 

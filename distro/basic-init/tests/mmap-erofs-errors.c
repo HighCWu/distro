@@ -9,7 +9,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-extern long __wasm_mmap_init_v1(size_t, size_t);
+extern long __wasm_mmap_init(size_t, size_t);
 
 static long mapping(int fd, size_t length)
 {
@@ -23,7 +23,7 @@ static void failed_mapping(int fd, size_t length, size_t page,
 	if (mapping(fd, length) != -1 || errno != EIO)
 		test_fail("real EROFS read error did not propagate as EIO");
 	mmap_stats_expect(0, 0, 0);
-	if (__wasm_mmap_init_v1(page, 0) != -EPERM)
+	if (__wasm_mmap_init(page, 0) != -EPERM)
 		test_fail("failed real read retained copy authorization");
 	if (lseek(fd, 0, SEEK_CUR) != 23) test_fail("failed read changed file position");
 	for (size_t i = 0; i < page; i++)

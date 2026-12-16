@@ -101,7 +101,7 @@ for (const width of [32, 64]) {
     const pollInstance = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(combined)), {
       linux: {
         syscall: () => (width === 64 ? -11n : -11),
-        syscall_v2: () => (width === 64 ? -95n : -95),
+        syscall_flags: () => (width === 64 ? -95n : -95),
       },
     });
     assert.equal(pollInstance.exports.__wasm_fork_user_poll_abi(), 1);
@@ -109,7 +109,7 @@ for (const width of [32, 64]) {
       WebAssembly.Module.imports(module)
         .map(({ module, name, kind }) => `${module}.${name}:${kind}`)
         .sort(),
-      ["linux.syscall:function", "linux.syscall_v2:function"],
+      ["linux.syscall:function", "linux.syscall_flags:function"],
     );
     await t.test("library polling ABI 2 preserves its imported global contract", (pollTest) => {
       const version = spawnSync(compiler, ["--version"], { encoding: "utf8" });
@@ -164,7 +164,7 @@ for (const width of [32, 64]) {
           .sort(),
         [
           "linux.syscall:function",
-          "linux.syscall_v2:function",
+          "linux.syscall_flags:function",
           "linux_user_poll.checkpoint:function",
           "linux_user_poll.thread_pointer:global",
         ],
@@ -173,7 +173,7 @@ for (const width of [32, 64]) {
       const pollV2Instance = new WebAssembly.Instance(pollV2Module, {
         linux: {
           syscall: () => (width === 64 ? -11n : -11),
-          syscall_v2: () => (width === 64 ? -95n : -95),
+          syscall_flags: () => (width === 64 ? -95n : -95),
         },
         linux_user_poll: {
           checkpoint: () => 0,
@@ -193,7 +193,7 @@ for (const width of [32, 64]) {
           calls.push(args);
           return width === 64 ? -11n : -11;
         },
-        syscall_v2: () => {
+        syscall_flags: () => {
           throw Error("unexpected kernel call");
         },
       },

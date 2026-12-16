@@ -312,8 +312,8 @@ test(
         "__stack_pointer",
         "__indirect_function_table",
         "__wasm_dlopen_io",
-        "__wasm_mmap_v2",
-        "__wasm_signal_handler_v2",
+        "__wasm_mmap",
+        "__wasm_signal_handler",
       ])
         assert.ok(main.has(name), `main execution export ${name}`);
       const side = new WebAssembly.Module(readFileSync(join(directory, "ordinary library.so")));
@@ -324,8 +324,8 @@ test(
         "main",
         "__indirect_function_table",
         "__wasm_dlopen_io",
-        "__wasm_mmap_v2",
-        "__wasm_signal_handler_v2",
+        "__wasm_mmap",
+        "__wasm_signal_handler",
       ])
         assert.equal(sideExports.has(name), false, `side library contains main export ${name}`);
       assert.ok(WebAssembly.Module.customSections(side, "dylink.0").length === 1);

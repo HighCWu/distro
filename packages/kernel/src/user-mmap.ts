@@ -9,7 +9,7 @@ export function user_mmap_query(
   address: WasmAddress,
   pages: WasmAddress,
 ): WasmAddress {
-  const callback = exports.__wasm_mmap_query_v1;
+  const callback = exports.__wasm_mmap_query;
   if (typeof callback !== "function") return addressType === "i64" ? -95n : -95;
   return callback(address, pages) as WasmAddress;
 }
@@ -48,10 +48,6 @@ export function user_madvise(
   len: WasmAddress,
   advice: number,
 ): WasmAddress {
-  const versioned = exports.__wasm_madvise_v2;
-  const descriptor = (exports as Record<string, unknown>).__wasm_fork_memory_advice_v1;
-  if (typeof versioned === "function" && descriptor instanceof WebAssembly.Global)
-    return versioned(addr, len, advice) as WasmAddress;
   const callback = exports.__wasm_madvise;
   if (typeof callback !== "function") return addressType === "i64" ? -38n : -38;
   return callback(addr, len, advice) as WasmAddress;
@@ -95,7 +91,7 @@ export function user_mremap_dontunmap(
   flags: WasmAddress,
   newAddr: WasmAddress,
 ): WasmAddress {
-  const callback = exports.__wasm_mremap_dontunmap_v1;
+  const callback = exports.__wasm_mremap_dontunmap;
   if (typeof callback !== "function") return addressType === "i64" ? -95n : -95;
   return callback(addr, oldLen, newLen, flags, newAddr) as WasmAddress;
 }
@@ -111,26 +107,9 @@ export function user_mmap(
   fd: number,
   pgoff: WasmAddress,
 ): WasmAddress {
-  const callback = exports.__wasm_mmap_v2;
+  const callback = exports.__wasm_mmap;
   if (typeof callback === "function") {
     return callback(addr, len, prot, flags, fd, pgoff) as WasmAddress;
   }
-
-  const error = (errno: number) => (address_type === "i64" ? BigInt(-errno) : -errno);
-  // MAP_FIXED and MAP_FIXED_NOREPLACE cannot be implemented by ignoring addr.
-  // Reject before invoking the allocator, so failure cannot allocate or replace memory.
-  if (flags & (0x10 | 0x100000)) return error(12); // ENOMEM
-  // NOMMU data mappings accept READ or READ|WRITE, with no write protection.
-  // Non-fixed hints may legally be ignored.
-  if (
-    flags !== (0x02 | 0x20) ||
-    (prot !== 1 && prot !== 3) ||
-    fd !== -1 ||
-    (pgoff !== 0 && pgoff !== 0n)
-  )
-    return error(22); // EINVAL
-
-  const legacy_callback = exports.__wasm_mmap;
-  if (typeof legacy_callback !== "function") return error(38); // ENOSYS
-  return legacy_callback(len) as WasmAddress;
+  return address_type === "i64" ? -38n : -38;
 }

@@ -17,8 +17,8 @@ for (const address of ["i32", "i64"] as const) {
     );
     const word = (value: number) => (address === "i64" ? BigInt(value) : value);
     const exports = {
-      __wasm_brk_layout_v1: () => word(128),
-      __wasm_brk_update_v1: (requested: number | bigint) => requested,
+      __wasm_brk_layout: () => word(128),
+      __wasm_brk_update: (requested: number | bigint) => requested,
     } as WebAssembly.Exports;
     assert.equal(user_brk_layout(exports, user, address, kernel, 256), 0);
     const output = new DataView(kernel.buffer);
@@ -32,7 +32,7 @@ for (const address of ["i32", "i64"] as const) {
     const before = new Uint8Array(kernel.buffer).slice();
     assert.equal(
       user_brk_layout(
-        { ...exports, __wasm_brk_layout_v1: () => word(65535) },
+        { ...exports, __wasm_brk_layout: () => word(65535) },
         user,
         address,
         kernel,
@@ -51,7 +51,7 @@ for (const address of ["i32", "i64"] as const) {
         user_brk_layout(
           {
             ...exports,
-            __wasm_brk_layout_v1: () => {
+            __wasm_brk_layout: () => {
               throw control;
             },
           },

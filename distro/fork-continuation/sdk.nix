@@ -83,8 +83,8 @@ let
     ++ lib.optional cooperativePoll "${execution}/user-poll.o"
     ++ platform.linkerFlags
     ++ lib.optionals routedBrk [
-      "--undefined=__wasm_brk_layout_v1"
-      "--undefined=__wasm_brk_update_v1"
+      "--undefined=__wasm_brk_layout"
+      "--undefined=__wasm_brk_update"
     ]
     ++ [
       "--export=__stack_pointer"
@@ -179,7 +179,7 @@ let
           null;
       requiresFinalization = !automaticFinalize;
       syscallContinuationAbi = if cxxExceptions then 3 else 2;
-      syscallImport = "linux.syscall_v2";
+      syscallImport = "linux.syscall_flags";
       callbackCloneImport = "linux.syscall";
       clone3ForkSubset = true;
       clone3NamespaceTransport = true;

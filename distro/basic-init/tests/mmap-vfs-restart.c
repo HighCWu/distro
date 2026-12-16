@@ -14,7 +14,7 @@
 #define WAIT_ENTERED 0x5770
 #define PROCEED 0x5771
 
-extern long __wasm_mmap_init_v1(size_t, size_t);
+extern long __wasm_mmap_init(size_t, size_t);
 static _Thread_local volatile sig_atomic_t handled;
 static _Thread_local volatile sig_atomic_t notification_error;
 /* Set before pthread_create and kept valid until pthread_join completes. */
@@ -62,7 +62,7 @@ static void *reader(void *arg)
 	request->error = errno;
 	request->signals = handled;
 	request->notification_failed = notification_error;
-	if (__wasm_mmap_init_v1(request->page, 0) != -EPERM)
+	if (__wasm_mmap_init(request->page, 0) != -EPERM)
 		test_fail("copy authorization survived restarted syscall return");
 	return NULL;
 }

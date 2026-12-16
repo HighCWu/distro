@@ -6,7 +6,7 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
-extern long __wasm_mmap_init_v1(size_t, size_t);
+extern long __wasm_mmap_init(size_t, size_t);
 
 int main(void)
 {
@@ -20,9 +20,9 @@ int main(void)
 	errno = 0;
 	if (syscall(257, (unsigned long)0) != -1 || errno != ENOSYS)
 		test_fail("resource stats syscall enabled in default kernel");
-	if (__wasm_mmap_init_v1(0, 0) != -EINVAL ||
-	    __wasm_mmap_init_v1(page - 1, 0) != -EINVAL ||
-	    __wasm_mmap_init_v1(page, page + 1) != -EINVAL)
+	if (__wasm_mmap_init(0, 0) != -EINVAL ||
+	    __wasm_mmap_init(page - 1, 0) != -EINVAL ||
+	    __wasm_mmap_init(page, page + 1) != -EINVAL)
 		test_fail("invalid copy extent accepted");
 	live = mmap(0, page, PROT_READ | PROT_WRITE,
 		MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
@@ -33,8 +33,8 @@ int main(void)
 	 * must deny it, and the actual musl allocator must roll back its candidate.
 	 * This is not a successful file mapping or a proof of all allocator leaks. */
 	for (int i = 0; i < 32; i++) {
-		if (__wasm_mmap_init_v1(2 * page, page + 7) != -EPERM ||
-		    __wasm_mmap_init_v1(page, 0) != -EPERM)
+		if (__wasm_mmap_init(2 * page, page + 7) != -EPERM ||
+		    __wasm_mmap_init(page, 0) != -EPERM)
 			test_fail("copy without kernel lease accepted");
 		unsigned char *next = mmap(0, page, PROT_READ | PROT_WRITE,
 			MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);

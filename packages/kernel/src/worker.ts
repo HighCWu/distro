@@ -91,10 +91,10 @@ import {
   bind_direct_syscall64,
   bind_syscall64,
   bind_syscall_hook_filter,
-  module_imports_syscall_v2,
+  module_imports_syscall_flags,
   normalize_syscall_hook_arg,
   normalize_syscall_hook_result,
-  should_use_direct_syscall_v2,
+  should_use_direct_syscall_flags,
 } from "./syscall-entry.ts";
 import { WorkerCheckpoint } from "./worker-checkpoint.ts";
 import {
@@ -597,14 +597,14 @@ function user_imports({
       "linux_vfs_seq",
       "linux_dlopen",
       "linux_fork",
-      "linux_mmap_init_v1",
+      "linux_mmap_init",
       "linux_mmap_stream_v1",
       "linux_brk_v1",
       "linux_mmap_query_v1",
       "linux",
-      "linux_signal_v1",
+      "linux_signal",
       "linux_signal_syscall",
-      "linux_signal_cancel_v1",
+      "linux_signal_cancel",
     ]);
     const mergeProviderImports = (adapter: WorkerImportInstance) => {
       for (const [namespace, values] of Object.entries(adapter.imports ?? {})) {
@@ -1267,7 +1267,7 @@ function user_imports({
         finish_syscall(original_instance, nr);
         return ret;
       };
-    const imports_syscall_v2 = module_imports_syscall_v2(context.module);
+    const imports_syscall_flags = module_imports_syscall_flags(context.module);
     const syscall = (layout: CloneSyscallLayout) => {
       const clone = clone_syscall(layout);
       const slow = (
@@ -1300,7 +1300,7 @@ function user_imports({
             const setRefresh = kernel_instance.exports.direct_syscall_set_refresh_gettid;
             if (
               typeof directV2 === "function" &&
-              should_use_direct_syscall_v2(layout, imports_syscall_v2, true)
+              should_use_direct_syscall_flags(layout, imports_syscall_flags, true)
             ) {
               current_direct_slow = slow;
               if (typeof setRefresh === "function") setRefresh(poll_thread !== undefined ? 1 : 0);
@@ -1536,13 +1536,13 @@ function user_imports({
             );
           },
         },
-        linux_mmap_init_v1: {
+        linux_mmap_init: {
           copy: (to: WasmAddress, length: WasmAddress) =>
             mmap_copy.copy(context.memory, to, length),
         },
         linux: {
           syscall: syscall("callback-v1"),
-          syscall_v2: syscall("flags-v2"),
+          syscall_flags: syscall("flags-v2"),
           get_thread_area: !uses_fork_continuation(context.module)
             ? poll_thread
               ? poll_thread.bindGetThreadArea(kernel_instance.exports.get_thread_area)
@@ -1560,7 +1560,7 @@ function user_imports({
             return result;
           },
         },
-        linux_signal_v1: {
+        linux_signal: {
           finish(stack: WasmAddress, mask: WasmAddress) {
             const invoke = () =>
               kernel_leaf(() => kernel_instance.exports.finish_signal_frame?.(stack, mask) ?? -95);
@@ -1597,7 +1597,7 @@ function user_imports({
             return fork ? fork.kernelCall(invoke) : invoke();
           },
         },
-        linux_signal_cancel_v1: { abi: () => 1 },
+        linux_signal_cancel: { abi: () => 1 },
         ...workerImportImports,
       });
     } catch (error) {

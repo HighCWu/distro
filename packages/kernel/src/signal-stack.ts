@@ -91,7 +91,7 @@ export function call_plain_signal_handler(
   sig: number,
   legacy: () => unknown,
 ): unknown {
-  const trampoline = exports.__wasm_signal_handler_v2;
+  const trampoline = exports.__wasm_signal_handler;
   if (trampoline === undefined) return legacy();
   if (typeof trampoline !== "function" || trampoline.length !== 2)
     throw new Error("Invalid plain signal trampoline");

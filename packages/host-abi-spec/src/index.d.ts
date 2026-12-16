@@ -36,12 +36,12 @@ export interface WasmCodeArenaImports {
 
 export declare const HOST_ABI_NAMESPACES: {
   readonly userPoll: "linux_user_poll";
-  readonly signalV1: "linux_signal_v1";
+  readonly signal: "linux_signal";
   readonly signalSyscall: "linux_signal_syscall";
-  readonly signalCancelV1: "linux_signal_cancel_v1";
+  readonly signalCancel: "linux_signal_cancel";
   readonly fork: "linux_fork";
   readonly dlopen: "linux_dlopen";
-  readonly mmapInitV1: "linux_mmap_init_v1";
+  readonly mmapInit: "linux_mmap_init";
   readonly vfsSeq: "linux_vfs_seq";
   readonly codeArena: "wasm_code_arena";
   readonly display: "wasm_display";
@@ -54,9 +54,9 @@ export declare const HOST_ABI_NAMESPACES: {
 export declare const HOST_ABI_VERSIONS: {
   readonly userPoll: 1;
   readonly userPollNeeded: 1;
-  readonly signalV1: 1;
+  readonly signal: 1;
   readonly signalSyscall: 1;
-  readonly signalCancelV1: 1;
+  readonly signalCancel: 1;
   readonly vfsSeq: 1;
   readonly vfsInoDirty: 1;
   readonly codeArena: 1;
@@ -78,7 +78,7 @@ export declare const HOST_ABI_FALLBACKS: {
 
 export declare function createHostAbiFallbacks(): {
   linux_user_poll: LinuxUserPollV1Imports;
-  linux_signal_v1: LinuxSignalV1Imports;
+  linux_signal: LinuxSignalV1Imports;
   linux_signal_syscall: LinuxSignalSyscallV1Imports;
   linux_vfs_seq: LinuxVfsSeqV1Imports;
 };

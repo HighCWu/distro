@@ -18,9 +18,9 @@ const HEADER_PATH = join(PKG_DIR, "include", "wasm_host_abi.h");
 
 test("HOST_ABI_NAMESPACES, versions, and fallbacks are consistent", () => {
   assert.equal(HOST_ABI_NAMESPACES.userPoll, "linux_user_poll");
-  assert.equal(HOST_ABI_NAMESPACES.signalV1, "linux_signal_v1");
+  assert.equal(HOST_ABI_NAMESPACES.signal, "linux_signal");
   assert.equal(HOST_ABI_NAMESPACES.signalSyscall, "linux_signal_syscall");
-  assert.equal(HOST_ABI_NAMESPACES.signalCancelV1, "linux_signal_cancel_v1");
+  assert.equal(HOST_ABI_NAMESPACES.signalCancel, "linux_signal_cancel");
   assert.equal(HOST_ABI_NAMESPACES.vfsSeq, "linux_vfs_seq");
   assert.equal(HOST_ABI_NAMESPACES.codeArena, "wasm_code_arena");
   assert.equal(HOST_ABI_NAMESPACES.display, "wasm_display");
@@ -43,7 +43,7 @@ test("HOST_ABI_NAMESPACES, versions, and fallbacks are consistent", () => {
   const fallbacks = createHostAbiFallbacks();
   assert.equal(fallbacks.linux_user_poll.checkpoint(), HOST_ABI_FALLBACKS.eopnotsupp);
   assert.equal(fallbacks.linux_user_poll.poll_needed(), HOST_ABI_FALLBACKS.userPollNeededAlways);
-  assert.equal(fallbacks.linux_signal_v1.frame(0, 0), HOST_ABI_FALLBACKS.eopnotsupp);
+  assert.equal(fallbacks.linux_signal.frame(0, 0), HOST_ABI_FALLBACKS.eopnotsupp);
   assert.equal(fallbacks.linux_signal_syscall.abi(), HOST_ABI_FALLBACKS.signalSyscallAbiUnavailable);
   assert.equal(fallbacks.linux_vfs_seq.read(), HOST_ABI_FALLBACKS.vfsSeqUnavailable);
   assert.equal(fallbacks.linux_vfs_seq.ino_seq(1n), HOST_ABI_FALLBACKS.vfsInoSeqUnavailable);

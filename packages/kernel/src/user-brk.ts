@@ -8,8 +8,8 @@ import {
 } from "./wasm.ts";
 
 function callbacks(exports: WebAssembly.Exports) {
-  const layout = exports.__wasm_brk_layout_v1;
-  const update = exports.__wasm_brk_update_v1;
+  const layout = exports.__wasm_brk_layout;
+  const update = exports.__wasm_brk_update;
   return typeof layout === "function" &&
     layout.length === 0 &&
     typeof update === "function" &&

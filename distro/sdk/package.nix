@@ -163,8 +163,8 @@ let
         executableFormat = if elfContainer then "experimental-elf-container-v1" else "raw-wasm";
         initializedPrivateCopy = {
           version = 1;
-          exportName = "__wasm_mmap_init_v1";
-          importModule = "linux_mmap_init_v1";
+          exportName = "__wasm_mmap_init";
+          importModule = "linux_mmap_init";
           importName = "copy";
           requiresKernelExport = "abort_file_mmap";
           admission = "kernel";
@@ -381,11 +381,11 @@ let
             builtins.toJSON (if elfContainer then "experimental-elf-container-v1" else "raw-wasm")
           });
           assert.deepEqual(p.execution.initializedPrivateCopy, {
-            version: 1, exportName: "__wasm_mmap_init_v1",
-            importModule: "linux_mmap_init_v1", importName: "copy", admission: "kernel",
+            version: 1, exportName: "__wasm_mmap_init",
+            importModule: "linux_mmap_init", importName: "copy", admission: "kernel",
             requiresKernelExport: "abort_file_mmap"
           });
-          assert.ok(p.linkerFlags.includes("--export=__wasm_mmap_init_v1"));
+          assert.ok(p.linkerFlags.includes("--export=__wasm_mmap_init"));
           assert.equal(p.cxxConfiguration, fs.readFileSync(p.paths.toolchain + "/bin/clang++.cfg", "utf8"));
           assert.ok(fs.statSync(p.paths.sysroot).isDirectory());
           assert.ok(fs.statSync(p.paths.meson + "/bin/meson").isFile());

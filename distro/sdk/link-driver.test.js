@@ -196,7 +196,7 @@ const assertMainProfile = async (bytes, moduleName, bits, maximumBytes, api) => 
   assertMemoryProfile(api.read_wasm_memories(moduleBytes), moduleName, bits, maximumBytes);
   const exports = WebAssembly.Module.exports(module);
   const exportNames = new Set(exports.map((entry) => entry.name));
-  for (const name of ["_start", "__stack_pointer", "__wasm_mmap_v2", "__wasm_mmap_init_v1"])
+  for (const name of ["_start", "__stack_pointer", "__wasm_mmap", "__wasm_mmap_init"])
     assert.ok(exportNames.has(name), `${moduleName}: missing runtime export ${name}`);
   return { module, exports };
 };
@@ -369,7 +369,7 @@ test(
         api,
       );
       assert.ok(
-        exports.some((entry) => entry.name === "__wasm_signal_handler_v2"),
+        exports.some((entry) => entry.name === "__wasm_signal_handler"),
         "ordinary C main using sigaction exports the signal restore handler",
       );
     } finally {
@@ -543,7 +543,7 @@ test(
         api,
       );
       assert.ok(
-        exports.some((entry) => entry.name === "__wasm_signal_handler_v2"),
+        exports.some((entry) => entry.name === "__wasm_signal_handler"),
         "ordinary C++ main using sigaction exports the signal restore handler",
       );
       assert.ok(

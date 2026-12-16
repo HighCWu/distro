@@ -8,7 +8,7 @@ import {
 } from "./wasm.ts";
 import type { WasmAddressType } from "./wasm.ts";
 
-const descriptorName = "__wasm_fork_memory_advice_v1";
+const descriptorName = "__wasm_fork_memory_advice";
 const descriptorWords = 8;
 const pageSize = 65536;
 

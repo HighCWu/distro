@@ -38,7 +38,7 @@ let
     ]
     ++ platform.compilerFlags
     ++ map (flag: "-Wl,${flag}") (
-      lib.filter (flag: flag != "--export=__wasm_mmap_init_v1") platform.linkerFlags
+      lib.filter (flag: flag != "--export=__wasm_mmap_init") platform.linkerFlags
     )
   );
   executables =
@@ -58,28 +58,28 @@ let
         clang ${compileFlags} ${../basic-init/tests/time-abi.c} -o $out/time-abi.wasm
         clang ${compileFlags} -pthread ${../basic-init/tests/thread-time-abi.c} -o $out/thread-time-abi.wasm
         clang ${compileFlags} ${../basic-init/tests/mmap-initialized.c} -o $out/initialized.wasm
-        clang ${compileFlags} -Wl,--export=__wasm_mmap_init_v1 ${../basic-init/tests/mmap-copy.c} -o $out/copy.wasm
-        clang ${compileFlags} -Wl,--export=__wasm_mmap_init_v1 ${../basic-init/tests/mmap-staging.c} -o $out/staging.wasm
+        clang ${compileFlags} -Wl,--export=__wasm_mmap_init ${../basic-init/tests/mmap-copy.c} -o $out/copy.wasm
+        clang ${compileFlags} -Wl,--export=__wasm_mmap_init ${../basic-init/tests/mmap-staging.c} -o $out/staging.wasm
         clang ${legacyCompileFlags} ${../basic-init/tests/mmap-staging-legacy.c} -o $out/staging-legacy.wasm
         # Compile the actual standard consumer with the installed ordinary
         # SDK. No caller-supplied private export or candidate compiler flag.
         wasm-linux-cc -O2 -I${../basic-init/tests} -Wl,--fatal-warnings ${../basic-init/tests/mmap-file.c} -o $out/file.wasm
-        clang ${compileFlags} -pthread -Wl,--export=__wasm_mmap_init_v1 ${../basic-init/tests/mmap-file-lifetime.c} -o $out/file-lifetime.wasm
-        clang ${compileFlags} -Wl,--export=__wasm_mmap_init_v1 ${../basic-init/tests/mmap-file-benchmark.c} -o $out/file-benchmark.wasm
-        clang ${compileFlags} -Wl,--export=__wasm_mmap_init_v1 ${../basic-init/tests/mmap-file-components.c} -o $out/file-components.wasm
+        clang ${compileFlags} -pthread -Wl,--export=__wasm_mmap_init ${../basic-init/tests/mmap-file-lifetime.c} -o $out/file-lifetime.wasm
+        clang ${compileFlags} -Wl,--export=__wasm_mmap_init ${../basic-init/tests/mmap-file-benchmark.c} -o $out/file-benchmark.wasm
+        clang ${compileFlags} -Wl,--export=__wasm_mmap_init ${../basic-init/tests/mmap-file-components.c} -o $out/file-components.wasm
         clang ${legacyCompileFlags} -DFILE_MMAP_MODE=2 ${../basic-init/tests/mmap-file.c} -o $out/file-legacy.wasm
-        clang ${compileFlags} -DFILE_MMAP_MODE=0 -Wl,--export=__wasm_mmap_init_v1 ${../basic-init/tests/mmap-file.c} -o $out/file-default.wasm
-        clang ${compileFlags} -Wl,--export=__wasm_mmap_init_v1 ${../basic-init/tests/mmap-vfs.c} -o $out/vfs.wasm
-        clang ${compileFlags} -Wl,--export=__wasm_mmap_init_v1 ${../basic-init/tests/mmap-vfs-lifetime.c} -o $out/vfs-lifetime.wasm
-        clang ${compileFlags} -Wl,--export=__wasm_mmap_init_v1 ${../basic-init/tests/mmap-vfs-signal.c} -o $out/vfs-signal.wasm
-        clang ${compileFlags} -Wl,--export=__wasm_mmap_init_v1 ${../basic-init/tests/mmap-vfs-restart.c} -o $out/vfs-restart.wasm
-        clang ${compileFlags} -Wl,--export=__wasm_mmap_init_v1 ${../basic-init/tests/mmap-vfs-clone.c} -o $out/vfs-clone.wasm
-        clang ${compileFlags} -Wl,--export=__wasm_mmap_init_v1 ${../basic-init/tests/mmap-vfs-exit.c} -o $out/vfs-exit.wasm
-        clang ${compileFlags} -Wl,--export=__wasm_mmap_init_v1 ${../basic-init/tests/mmap-vfs-callback.c} -o $out/vfs-callback.wasm
-        clang ${compileFlags} -Wl,--export=__wasm_mmap_init_v1 ${../basic-init/tests/mmap-vfs-last-fd.c} -o $out/vfs-last-fd.wasm
+        clang ${compileFlags} -DFILE_MMAP_MODE=0 -Wl,--export=__wasm_mmap_init ${../basic-init/tests/mmap-file.c} -o $out/file-default.wasm
+        clang ${compileFlags} -Wl,--export=__wasm_mmap_init ${../basic-init/tests/mmap-vfs.c} -o $out/vfs.wasm
+        clang ${compileFlags} -Wl,--export=__wasm_mmap_init ${../basic-init/tests/mmap-vfs-lifetime.c} -o $out/vfs-lifetime.wasm
+        clang ${compileFlags} -Wl,--export=__wasm_mmap_init ${../basic-init/tests/mmap-vfs-signal.c} -o $out/vfs-signal.wasm
+        clang ${compileFlags} -Wl,--export=__wasm_mmap_init ${../basic-init/tests/mmap-vfs-restart.c} -o $out/vfs-restart.wasm
+        clang ${compileFlags} -Wl,--export=__wasm_mmap_init ${../basic-init/tests/mmap-vfs-clone.c} -o $out/vfs-clone.wasm
+        clang ${compileFlags} -Wl,--export=__wasm_mmap_init ${../basic-init/tests/mmap-vfs-exit.c} -o $out/vfs-exit.wasm
+        clang ${compileFlags} -Wl,--export=__wasm_mmap_init ${../basic-init/tests/mmap-vfs-callback.c} -o $out/vfs-callback.wasm
+        clang ${compileFlags} -Wl,--export=__wasm_mmap_init ${../basic-init/tests/mmap-vfs-last-fd.c} -o $out/vfs-last-fd.wasm
         clang ${compileFlags} ${../basic-init/tests/mmap-provenance.c} -o $out/provenance.wasm
-        clang ${compileFlags} -Wl,--export=__wasm_mmap_init_v1 ${../basic-init/tests/mmap-erofs.c} -o $out/erofs.wasm
-        clang ${compileFlags} -Wl,--export=__wasm_mmap_init_v1 ${../basic-init/tests/mmap-erofs-errors.c} -o $out/erofs-errors.wasm
+        clang ${compileFlags} -Wl,--export=__wasm_mmap_init ${../basic-init/tests/mmap-erofs.c} -o $out/erofs.wasm
+        clang ${compileFlags} -Wl,--export=__wasm_mmap_init ${../basic-init/tests/mmap-erofs-errors.c} -o $out/erofs-errors.wasm
         clang ${compileFlags} ${../basic-init/tests/mmap-benchmark.c} -o $out/benchmark.wasm
         chmod 0755 $out/*.wasm
         wasm-linux-sdk-info > sdk-profile.json

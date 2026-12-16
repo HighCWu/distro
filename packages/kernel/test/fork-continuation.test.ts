@@ -1052,7 +1052,7 @@ for (const address of ["i32", "i64"] as const)
 
 test("syscall import versions are explicit; an unknown version is not admitted", () => {
   const string = (value: string) => [value.length, ...new TextEncoder().encode(value)];
-  for (const name of ["syscall", "syscall_v2", "syscall_v3"]) {
+  for (const name of ["syscall", "syscall_flags", "syscall_v3"]) {
     const imports = [1, ...string("linux"), ...string(name), 0, 0];
     const module = new WebAssembly.Module(
       new Uint8Array([

@@ -13,8 +13,8 @@
   src ? pkgs.fetchFromGitHub {
     owner = "wasys-dev";
     repo = "musl";
-    rev = "6f329948933286e81304af36e1a563f6980152be";
-    hash = "sha256-oxnU88X9/32Pl25f1WIsrmfjOeDbJrU0cw2+C9w3xLQ=";
+    rev = "6595ece5cf9faf2a918fa0644e8b1ce6ba0bdbf5";
+    hash = "sha256-HBgOIb8muicxwEkGiLX8JVZh6IbSvpyIKD2vdWJeZRo=";
   },
 }:
 

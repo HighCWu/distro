@@ -69,7 +69,7 @@ function fixture(
   return {
     memory,
     rows,
-    exports: { __wasm_fork_memory_advice_v1: descriptorGlobal },
+    exports: { __wasm_fork_memory_advice: descriptorGlobal },
   };
 }
 
@@ -103,7 +103,7 @@ test("fork memory advice accepts old modules without a descriptor", () => {
 
 test("fork memory advice rejects malformed versions, cycles, flags and exports", () => {
   const memory = new WebAssembly.Memory({ initial: 1 });
-  const wrongExport = { __wasm_fork_memory_advice_v1: 64 };
+  const wrongExport = { __wasm_fork_memory_advice: 64 };
   assert.throws(() =>
     apply_fork_memory_advice(wrongExport as unknown as WebAssembly.Exports, memory, "i32"),
   );

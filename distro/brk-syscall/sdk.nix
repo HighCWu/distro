@@ -16,8 +16,8 @@ sdk.override {
   sysroot = routedRoot;
   platform = platform // {
     linkerFlags = platform.linkerFlags ++ [
-      "--undefined=__wasm_brk_layout_v1"
-      "--undefined=__wasm_brk_update_v1"
+      "--undefined=__wasm_brk_layout"
+      "--undefined=__wasm_brk_update"
     ];
   };
 }

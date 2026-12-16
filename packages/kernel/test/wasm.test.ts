@@ -59,13 +59,13 @@ test("cancellation execution import requires the corresponding plain-handler tra
         ...section(5, [1, 0, 0]),
         ...(kind === undefined
           ? []
-          : section(7, [1, ...string("__wasm_signal_handler_v2"), kind, kind === 0 ? 1 : 0])),
+          : section(7, [1, ...string("__wasm_signal_handler"), kind, kind === 0 ? 1 : 0])),
         ...section(10, [1, 2, 0, 0x0b]),
       ]),
     );
-  assert.equal(user_module_imports_supported(module("linux_signal_cancel_v1")), false);
-  assert.equal(user_module_imports_supported(module("linux_signal_cancel_v1", 2)), false);
-  assert.equal(user_module_imports_supported(module("linux_signal_cancel_v1", 0)), true);
+  assert.equal(user_module_imports_supported(module("linux_signal_cancel")), false);
+  assert.equal(user_module_imports_supported(module("linux_signal_cancel", 2)), false);
+  assert.equal(user_module_imports_supported(module("linux_signal_cancel", 0)), true);
   assert.equal(user_module_imports_supported(module("linux_signal_cancel_v2", 0)), false);
 });
 
@@ -321,7 +321,6 @@ test("signal syscall imports are limited to the private ABI, frame, and finish f
     );
 
   assert.equal(user_module_imports_supported(module("linux_signal_syscall", "finish")), true);
-  assert.equal(user_module_imports_supported(module("linux_signal_syscall_v2", "finish")), false);
   assert.equal(user_module_imports_supported(module("linux_signal_syscall", "copy")), false);
 });
 
