@@ -18,7 +18,7 @@ test("wasm64 syscall frames share nesting with callbacks and unwind to the live 
   let failure: unknown;
   const kernel = {
     __stack_pointer: stack,
-    user_context_v1(mode: number) {
+    user_context(mode: number) {
       const prior = phase;
       if (mode !== 2) {
         phase = mode;
@@ -29,11 +29,11 @@ test("wasm64 syscall frames share nesting with callbacks and unwind to the live 
       }
       return prior;
     },
-    callback_irq_save_v1() {
+    callback_irq_save() {
       irq.push(1);
       return 1;
     },
-    callback_irq_restore_v1(flags: number) {
+    callback_irq_restore(flags: number) {
       assert.equal(irq.pop(), flags);
     },
   };
@@ -80,7 +80,7 @@ test("invalid phases and a throwing restore do not replay the syscall or poison 
   let restores = 0;
   const kernel = {
     __stack_pointer: stack,
-    user_context_v1(op: number) {
+    user_context(op: number) {
       if (op === 2) return mode === "invalid query" ? -1 : 0;
       assert.equal(op, 0);
       assert.equal(kernel_entry_active(kernel), false);

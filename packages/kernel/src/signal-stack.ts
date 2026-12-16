@@ -49,7 +49,7 @@ export function kernel_entry_active(exports: WebAssembly.Exports): boolean {
 }
 
 function context_bridge(exports: WebAssembly.Exports) {
-  const bridge = exports.user_context_v1;
+  const bridge = exports.user_context;
   if (bridge === undefined) return null; // Old kernels retain their old contract.
   if (typeof bridge !== "function" || bridge.length !== 1)
     throw new Error("invalid user context execution ABI");
@@ -237,7 +237,7 @@ export function bind_kernel_syscall64(
   const enter = bind_kernel_entry(exports, "i64");
   const slow = () => enter(invoke);
   const stack = stack_global(exports, "i64");
-  const context = exports.user_context_v1;
+  const context = exports.user_context;
   if (!stack || typeof context !== "function") return slow;
 
   const state = kernel_entries.get(exports)!;
@@ -278,16 +278,16 @@ export function bind_kernel_entry(exports: WebAssembly.Exports, address: WasmAdd
   let existing = kernel_entries.get(exports);
   if (!existing) {
     const setFlagBit =
-      typeof exports.direct_syscall_set_flag_bit_v1 === "function"
-        ? (exports.direct_syscall_set_flag_bit_v1 as (mask: number, set: number) => void)
+      typeof exports.direct_syscall_set_flag_bit === "function"
+        ? (exports.direct_syscall_set_flag_bit as (mask: number, set: number) => void)
         : undefined;
     const getFlags =
-      typeof exports.direct_syscall_get_flags_v1 === "function"
-        ? (exports.direct_syscall_get_flags_v1 as () => number)
+      typeof exports.direct_syscall_get_flags === "function"
+        ? (exports.direct_syscall_get_flags as () => number)
         : undefined;
     const recover =
-      typeof exports.direct_syscall_recover_v1 === "function"
-        ? (exports.direct_syscall_recover_v1 as () => number)
+      typeof exports.direct_syscall_recover === "function"
+        ? (exports.direct_syscall_recover as () => number)
         : undefined;
     existing = {
       depthNum: 0,
@@ -312,8 +312,8 @@ export function bind_kernel_entry(exports: WebAssembly.Exports, address: WasmAdd
     // exports do not. Both need exception restoration to the live caller.
     const phase = bridge?.(2);
     const nested = entry_active(state);
-    const save_irq = nested ? exports.callback_irq_save_v1 : undefined;
-    const restore_irq = nested ? exports.callback_irq_restore_v1 : undefined;
+    const save_irq = nested ? exports.callback_irq_save : undefined;
+    const restore_irq = nested ? exports.callback_irq_restore : undefined;
     let irq: number | undefined;
     if (nested && typeof save_irq === "function" && typeof restore_irq === "function") {
       const flags: unknown = save_irq();

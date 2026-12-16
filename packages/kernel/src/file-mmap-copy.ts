@@ -50,7 +50,7 @@ export class FileMmapCopy {
   }
 
   kernel_supported(): boolean {
-    return typeof this.kernel_exports().abort_file_mmap_v1 === "function";
+    return typeof this.kernel_exports().abort_file_mmap === "function";
   }
 
   /** Version 1 bit 0: user allocator and kernel cleanup contract are present.
@@ -62,7 +62,7 @@ export class FileMmapCopy {
 
   stream_capabilities(exports: WebAssembly.Exports): number {
     return this.capabilities(exports) &&
-      typeof this.kernel_exports().populate_file_mmap_v1 === "function"
+      typeof this.kernel_exports().populate_file_mmap === "function"
       ? 1
       : 0;
   }

@@ -154,14 +154,14 @@ for (const address of ["i32", "i64"] as const) {
     const irqCallers: number[] = [];
     const exports = {
       __stack_pointer: stack,
-      callback_irq_save_v1() {
+      callback_irq_save() {
         irqCallers.push(phase);
         return 1;
       },
-      callback_irq_restore_v1(_flags: number) {
+      callback_irq_restore(_flags: number) {
         assert.equal(phase, irqCallers.pop(), "restore phase before a live caller's IRQ state");
       },
-      user_context_v1(mode: number) {
+      user_context(mode: number) {
         const previous = phase;
         if (mode !== 2) {
           phase = mode;
@@ -226,7 +226,7 @@ for (const address of ["i32", "i64"] as const) {
       (_mode: number) => 2,
     ]) {
       assert.throws(
-        () => call_user_callback({ user_context_v1: bad }, address, () => assert.fail()),
+        () => call_user_callback({ user_context: bad }, address, () => assert.fail()),
         /invalid user context/,
       );
     }
@@ -368,11 +368,11 @@ for (const address of ["i32", "i64"] as const) {
       restores = 0;
     const exports = {
       __stack_pointer: stack,
-      callback_irq_save_v1() {
+      callback_irq_save() {
         saves++;
         return irq;
       },
-      callback_irq_restore_v1(flags: number) {
+      callback_irq_restore(flags: number) {
         assert.equal(stack.value, p(60000));
         restores++;
         irq = flags;
@@ -408,8 +408,8 @@ for (const address of ["i32", "i64"] as const) {
   });
   test(`${address}: incomplete and invalid callback IRQ ABI does not partially invoke`, () => {
     const legacy: WebAssembly.Exports[] = [
-      { callback_irq_save_v1: () => assert.fail("must not invoke half an IRQ ABI") },
-      { callback_irq_restore_v1: () => assert.fail() },
+      { callback_irq_save: () => assert.fail("must not invoke half an IRQ ABI") },
+      { callback_irq_restore: () => assert.fail() },
     ];
     for (const exports of legacy) {
       assert.equal(
@@ -418,7 +418,7 @@ for (const address of ["i32", "i64"] as const) {
       );
     }
     let called = 0;
-    const exports = { callback_irq_save_v1: () => 2, callback_irq_restore_v1: () => assert.fail() };
+    const exports = { callback_irq_save: () => 2, callback_irq_restore: () => assert.fail() };
     call_kernel_entry(exports, address, () => {
       assert.throws(
         () => call_kernel_entry(exports, address, () => called++),
@@ -436,8 +436,8 @@ for (const address of ["i32", "i64"] as const) {
     const failure = new Error("kernel IRQ restoration failed");
     const exports = {
       __stack_pointer: stack,
-      callback_irq_save_v1: () => 1,
-      callback_irq_restore_v1() {
+      callback_irq_save: () => 1,
+      callback_irq_restore() {
         stack.value = p(58000);
         throw failure;
       },

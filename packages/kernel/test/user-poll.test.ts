@@ -23,12 +23,12 @@ for (const address of ["i32", "i64"] as const) {
     const transfer = Symbol("child signal control transfer");
     let fail = false;
     const kernel = {
-      user_context_v1(mode: number) {
+      user_context(mode: number) {
         const old = phase;
         if (mode !== 2) phase = mode;
         return old;
       },
-      user_poll_v1() {
+      user_poll() {
         polls++;
         assert.equal(call_fork_child_return(kernel, user, memory, address), -16);
         if (fail) throw transfer;
@@ -39,8 +39,8 @@ for (const address of ["i32", "i64"] as const) {
       },
     } as unknown as Instance["exports"];
     assert.equal(fork_child_return_supported(kernel), true);
-    assert.equal(fork_child_return_supported({ user_context_v1: kernel.user_context_v1! }), false);
-    assert.equal(fork_child_return_supported({ ...kernel, user_context_v1: () => 1 }), false);
+    assert.equal(fork_child_return_supported({ user_context: kernel.user_context! }), false);
+    assert.equal(fork_child_return_supported({ ...kernel, user_context: () => 1 }), false);
     assert.equal(call_fork_child_return(kernel, user, memory, address), 0);
     assert.equal(polls, 1);
     call_kernel_entry(kernel, address, () =>
@@ -115,12 +115,12 @@ for (const address of ["i32", "i64"] as const) {
     const jump = Symbol("nonlocal handler jump");
     const kernel = {
       __stack_pointer: stack(),
-      user_context_v1(mode: number) {
+      user_context(mode: number) {
         const old = phase;
         if (mode !== 2) phase = mode;
         return old;
       },
-      user_poll_v1() {
+      user_poll() {
         calls++;
         assert.equal(call_user_poll(kernel, user, memory, address, false), 0);
         if (fail) {
@@ -156,11 +156,11 @@ for (const address of ["i32", "i64"] as const) {
     assert.equal(call_user_poll(kernel, user, memory, address, false), -11);
     phase = 1;
     assert.equal(
-      call_user_poll({ ...kernel, user_poll_v1: undefined }, user, memory, address, false),
+      call_user_poll({ ...kernel, user_poll: undefined }, user, memory, address, false),
       -95,
     );
     assert.throws(
-      () => call_user_poll({ ...kernel, user_poll_v1: () => NaN }, user, memory, address, false),
+      () => call_user_poll({ ...kernel, user_poll: () => NaN }, user, memory, address, false),
       /invalid user poll/,
     );
   });
@@ -175,16 +175,16 @@ for (const address of ["i32", "i64"] as const) {
       maintenanceCalls = 0,
       pollCalls = 0;
     const kernel = {
-      user_context_v1(mode: number) {
+      user_context(mode: number) {
         const old = phase;
         if (mode !== 2) phase = mode;
         return old;
       },
-      user_maintenance_v1() {
+      user_maintenance(_flags: number) {
         maintenanceCalls++;
         return -11;
       },
-      user_poll_v1() {
+      user_poll() {
         pollCalls++;
         return 0;
       },
@@ -210,56 +210,40 @@ for (const address of ["i32", "i64"] as const) {
 
     const oldKernel = {
       ...kernel,
-      user_maintenance_v1: undefined,
+      user_maintenance: undefined,
     } as unknown as Instance["exports"];
     phase = 1;
     assert.equal(call_user_poll(oldKernel, user, memory, address, true), 0);
     assert.equal(maintenanceCalls, 1, "older kernels preserve the defer behavior");
   });
-  test(`${address}: maintenance v2 selects timer-only work without v1 fallback`, () => {
+  test(`${address}: maintenance selects timer-only work or scheduling cleanly`, () => {
     let phase = 1;
-    let v1Calls = 0;
-    const v2Calls: number[] = [];
+    const calls: number[] = [];
     const kernel = {
-      user_context_v1(mode: number) {
+      user_context(mode: number) {
         const old = phase;
         if (mode !== 2) phase = mode;
         return old;
       },
-      user_maintenance_v1() {
-        v1Calls++;
-        return 7;
-      },
-      user_maintenance_v2(flags: number) {
-        v2Calls.push(flags);
+      user_maintenance(flags: number) {
+        calls.push(flags);
         return flags === 0 ? -11 : 0;
       },
     } as unknown as Instance["exports"];
 
     assert.equal(call_user_maintenance(kernel, address, false), -11);
     assert.equal(call_user_maintenance(kernel, address), 0);
-    assert.deepEqual(v2Calls, [0, 1]);
-    assert.equal(v1Calls, 0, "v2 is preferred when both entries are present");
+    assert.deepEqual(calls, [0, 1]);
     assert.equal(phase, 1, "maintenance restores the incoming execution context");
-
-    const legacy = {
-      user_context_v1: kernel.user_context_v1,
-      user_maintenance_v1: kernel.user_maintenance_v1,
-      user_maintenance_v2: undefined,
-    } as unknown as Instance["exports"];
-    assert.equal(call_user_maintenance(legacy, address, false), 0);
-    assert.equal(v1Calls, 0, "legacy kernels must not schedule during timer-only waits");
-    assert.equal(call_user_maintenance(legacy, address), 7);
-    assert.equal(v1Calls, 1, "legacy kernels retain full maintenance when allowed");
 
     assert.throws(
       () =>
         call_user_maintenance(
-          { ...kernel, user_maintenance_v2: () => 0 } as unknown as Instance["exports"],
+          { ...kernel, user_maintenance: () => 0 } as unknown as Instance["exports"],
           address,
           false,
         ),
-      /maintenance v2 execution ABI/,
+      /maintenance execution ABI/,
     );
   });
   test(`${address}: handler nesting requires capability and never crosses an allocator callback`, () => {
@@ -273,12 +257,12 @@ for (const address of ["i32", "i64"] as const) {
     let calls = 0,
       phase = 1;
     const kernel = {
-      user_context_v1(mode: number) {
+      user_context(mode: number) {
         const old = phase;
         if (mode !== 2) phase = mode;
         return old;
       },
-      user_poll_v1() {
+      user_poll() {
         calls++;
         return 0;
       },
@@ -288,11 +272,11 @@ for (const address of ["i32", "i64"] as const) {
         call_user_poll(kernel, user, memory, address, false, true),
       );
     for (const capability of [undefined, () => 0, () => 2, (_unused: number) => 1]) {
-      kernel.user_poll_nested_v1 = capability as (() => number) | undefined;
+      kernel.user_poll_nested = capability as (() => number) | undefined;
       assert.equal(enter(), 0);
       assert.equal(calls, 0);
     }
-    kernel.user_poll_nested_v1 = () => 1;
+    kernel.user_poll_nested = () => 1;
     assert.equal(enter(), 0);
     assert.equal(calls, 1);
     const jump = Symbol("allocator left nonlocally");

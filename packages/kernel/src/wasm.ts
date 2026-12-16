@@ -14,44 +14,42 @@ export interface Instance extends WebAssembly.Instance {
   exports: {
     /** New kernels expose their C stack for non-local callback unwinding. */
     __stack_pointer?: WebAssembly.Global;
-    callback_irq_save_v1?(): number;
-    callback_irq_restore_v1?(flags: number): void;
+    callback_irq_save?(): number;
+    callback_irq_restore?(flags: number): void;
     /** Strict policy requires kernel entry before host-side syscall adapters. */
-    seccomp_strict_v1?(): number;
+    seccomp_strict?(): number;
     /** Private execution phase: 0 kernel, 1 user, 2 query; returns old phase. */
-    user_context_v1?(mode: number): number;
+    user_context?(mode: number): number;
     /** Private interrupt-return checkpoint; fixed i32 result for both widths. */
-    user_poll_v1?(): number;
-    /** Optional leaf fast-check returning non-zero only when user_poll_v1 has pending work. */
-    user_poll_needed_v1?(): number;
+    user_poll?(): number;
+    /** Optional leaf fast-check returning non-zero only when user_poll has pending work. */
+    user_poll_needed?(): number;
     /** Optional monotonic VFS write-generation sequence for shared/regular file mutations. */
-    vfs_write_seq_v1?(): bigint;
+    vfs_write_seq?(): bigint;
     /** Optional per-inode VFS write-generation sequence bucket lookup. */
-    vfs_ino_write_seq_v1?(ino: bigint): bigint;
+    vfs_ino_write_seq?(ino: bigint): bigint;
     /** Optional wait-free per-inode dirty 4 KiB page-span summary since a prior VFS seq. */
-    vfs_ino_dirty_span_v1?(ino: bigint, since_seq: bigint): bigint;
-    /** Private kernel maintenance; the legacy entry permits scheduling. */
-    user_maintenance_v1?(): number;
-    /** Private maintenance selector: bit 0 permits scheduling. */
-    user_maintenance_v2?(flags: number): number;
+    vfs_ino_dirty_span?(ino: bigint, since_seq: bigint): bigint;
+    /** Private maintenance selector: bit 0 permits schedule(). */
+    user_maintenance?(flags: number): number;
     /** Reviewed pending-return work from a handler without live allocator callbacks. */
-    user_poll_nested_v1?(): number;
+    user_poll_nested?(): number;
     __indirect_function_table: WebAssembly.Table;
     boot(): void;
     trigger_irq(irq: number): void;
     /** Wake idle Workers so their execution checkpoints can observe shared work. */
-    worker_execution_notify_v1?(): void;
+    worker_execution_notify?(): void;
     /** Optional hint tracking active dynamic Worker checkpoint membership. */
-    worker_checkpoint_hint_v1?(delta: number): void;
-    syscall_fast0_v1?(nr: WasmAddress): WasmAddress;
-    syscall_try_leaf0_v1?(nr: WasmAddress): WasmAddress;
-    syscall_fast3_v1?(
+    worker_checkpoint_hint?(delta: number): void;
+    syscall_fast0?(nr: WasmAddress): WasmAddress;
+    syscall_try_leaf0?(nr: WasmAddress): WasmAddress;
+    syscall_fast3?(
       nr: WasmAddress,
       arg0: WasmAddress,
       arg1: WasmAddress,
       arg2: WasmAddress,
     ): WasmAddress;
-    syscall_direct_v2?(
+    syscall_direct?(
       nr: WasmAddress,
       arg0: WasmAddress,
       arg1: WasmAddress,
@@ -60,11 +58,11 @@ export interface Instance extends WebAssembly.Instance {
       arg4: WasmAddress,
       arg5: WasmAddress,
     ): WasmAddress;
-    direct_syscall_set_flag_bit_v1?(mask: number, set: number): void;
-    direct_syscall_get_flags_v1?(): number;
-    direct_syscall_set_refresh_gettid_v1?(val: number): void;
-    direct_syscall_recover_v1?(): number;
-    vdso_clock_mono_ns_v1?(): bigint;
+    direct_syscall_set_flag_bit?(mask: number, set: number): void;
+    direct_syscall_get_flags?(): number;
+    direct_syscall_set_refresh_gettid?(val: number): void;
+    direct_syscall_recover?(): number;
+    vdso_clock_mono_ns?(): bigint;
     syscall(
       nr: WasmAddress,
       arg0: WasmAddress,
@@ -79,8 +77,8 @@ export interface Instance extends WebAssembly.Instance {
     clear_siginfo(): void;
     copy_signal_frame?(stack: WasmAddress, mask: WasmAddress): number;
     finish_signal_frame?(stack: WasmAddress, mask: WasmAddress): number;
-    copy_signal_syscall_v1?(frame: WasmAddress): number;
-    finish_signal_syscall_v1?(frame: WasmAddress): number;
+    copy_signal_syscall?(frame: WasmAddress): number;
+    finish_signal_syscall?(frame: WasmAddress): number;
     /** Private kernel scheduling point during copy_thread; absent on older kernels. */
     copy_worker_wait?(): void;
     /** Capability 1 joins unpublished Workers after a post-copy fork failure. */
@@ -88,13 +86,13 @@ export interface Instance extends WebAssembly.Instance {
     native_clone3_fork_abi?(): number;
     current_remote_memory_id?(): number;
     remote_memory_ready?(id: number): number;
-    dynamic_file_pin_abi_v1?(): number;
-    dynamic_file_copy_abi_v1?(): number;
-    dynamic_file_pin_v1?(fd: number, device: bigint, inode: bigint): number;
-    dynamic_file_unpin_v1?(id: number): number;
+    dynamic_file_pin_abi?(): number;
+    dynamic_file_copy_abi?(): number;
+    dynamic_file_pin?(fd: number, device: bigint, inode: bigint): number;
+    dynamic_file_unpin?(id: number): number;
     /** Release the quiescent file copy before rethrowing a user callback exception. */
-    abort_file_mmap_v1?(): void;
-    populate_file_mmap_v1?(destination: WasmAddress, length: WasmAddress): number;
+    abort_file_mmap?(): void;
+    populate_file_mmap?(destination: WasmAddress, length: WasmAddress): number;
   };
 }
 
@@ -520,7 +518,7 @@ export type WorkerCheckpointV2Status = 0 | 1 | 2;
 
 export interface Imports {
   env: { memory: WebAssembly.Memory };
-  remote_memory_v1: {
+  remote_memory: {
     copy(id: number, user: WasmAddress, kernel: WasmAddress, length: number, write: number): number;
     release(id: number): void;
   };
@@ -538,10 +536,8 @@ export interface Imports {
     return_address(_level: number): WasmAddress;
     /** Unix time in nanoseconds, monotonically advancing during this session. */
     get_now_nsec(): bigint;
-    /** Kernel-only idle boundary. One requests a bounded recheck interval. */
-    worker_checkpoint_v1(): number;
     /** Kernel-only receiver step: no runtime, recheck/resume, or blocked barrier. */
-    worker_checkpoint_v2(): number;
+    worker_checkpoint(): number;
     /** Writes a bounded C string, including a terminator when size is nonzero. */
     get_stacktrace(buf: WasmAddress, size: WasmAddress): void;
     spawn_worker(
@@ -573,46 +569,7 @@ export interface Imports {
       expected: number,
       replacement: number,
     ): number;
-    mmap(len: WasmAddress): WasmAddress;
     munmap(addr: WasmAddress, len: WasmAddress): WasmAddress;
-  };
-  user_context_v1: {
-    abi(): number;
-  };
-  user_fork_v1: {
-    entry(): WasmAddress;
-  };
-  user_syscall_v1?: {
-    slow(
-      nr: WasmAddress,
-      arg0: WasmAddress,
-      arg1: WasmAddress,
-      arg2: WasmAddress,
-      arg3: WasmAddress,
-      arg4: WasmAddress,
-      arg5: WasmAddress,
-    ): WasmAddress;
-  };
-  user_brk_v1: {
-    layout(destination: WasmAddress): number;
-    update(requested: WasmAddress): WasmAddress;
-  };
-  user_mmap_query_v1: {
-    span(address: WasmAddress, pages: WasmAddress): WasmAddress;
-  };
-  user_signal_v1: {
-    stack_pointer(to: WasmAddress): number;
-    call_handler(
-      trampoline: WasmAddress,
-      fn: WasmAddress,
-      sig: number,
-      sp: WasmAddress,
-      base: WasmAddress,
-      size: WasmAddress,
-      flags: number,
-    ): number;
-  };
-  user_v2: {
     mremap_fixed(
       addr: WasmAddress,
       oldLen: WasmAddress,
@@ -644,12 +601,48 @@ export interface Imports {
       pgoff: WasmAddress,
     ): WasmAddress;
   };
+  user_context: {
+    abi(): number;
+  };
+  user_fork: {
+    entry(): WasmAddress;
+  };
+  user_syscall?: {
+    slow(
+      nr: WasmAddress,
+      arg0: WasmAddress,
+      arg1: WasmAddress,
+      arg2: WasmAddress,
+      arg3: WasmAddress,
+      arg4: WasmAddress,
+      arg5: WasmAddress,
+    ): WasmAddress;
+  };
+  user_brk: {
+    layout(destination: WasmAddress): number;
+    update(requested: WasmAddress): WasmAddress;
+  };
+  user_mmap_query: {
+    span(address: WasmAddress, pages: WasmAddress): WasmAddress;
+  };
+  user_signal: {
+    stack_pointer(to: WasmAddress): number;
+    call_handler(
+      trampoline: WasmAddress,
+      fn: WasmAddress,
+      sig: number,
+      sp: WasmAddress,
+      base: WasmAddress,
+      size: WasmAddress,
+      flags: number,
+    ): number;
+  };
   /** Experimental initialized-copy primitive, not file syscall admission. */
-  user_mmap_init_v1: {
+  user_mmap_init: {
     capabilities(): number;
     map(rounded: WasmAddress, source: WasmAddress, length: WasmAddress): WasmAddress;
   };
-  user_mmap_stream_v1: {
+  user_mmap_stream: {
     capabilities(): number;
     map(rounded: WasmAddress): WasmAddress;
   };
@@ -680,7 +673,7 @@ export interface Imports {
 export { HALT_KERNEL };
 
 /** Kernel/host-only version. Applications do not import this namespace. */
-export function user_context_imports(): Imports["user_context_v1"] {
+export function user_context_imports(): Imports["user_context"] {
   return { abi: () => 1 };
 }
 
@@ -696,7 +689,6 @@ export function kernel_imports({
   get_user_context,
   worker_exit,
   worker_checkpoint,
-  worker_checkpoint_v2,
 }: {
   address: WasmAddressType;
   is_worker: boolean;
@@ -716,10 +708,8 @@ export function kernel_imports({
   get_user_context: () => UserContext | null;
   /** Reports that this worker's kernel thread halted and the worker is closing. */
   worker_exit: () => void;
-  /** Runs only at the kernel's unlocked idle boundary. */
-  worker_checkpoint?: () => number;
   /** Runs one receiver step at a kernel-safe boundary without pausing. */
-  worker_checkpoint_v2?: () => WorkerCheckpointV2Status;
+  worker_checkpoint?: () => WorkerCheckpointV2Status;
 }): Imports["kernel"] {
   // These are trusted kernel pointers, not application virtual addresses.
   // A malformed range remains a kernel/host failure, never a fake errno.
@@ -732,11 +722,10 @@ export function kernel_imports({
     return bytes;
   };
   return {
-    worker_checkpoint_v1: () => (worker_checkpoint?.() === 1 ? 1 : 0),
-    worker_checkpoint_v2: () => {
-      const status = worker_checkpoint_v2?.() ?? 0;
+    worker_checkpoint: () => {
+      const status = worker_checkpoint?.() ?? 0;
       if (status !== 0 && status !== 1 && status !== 2)
-        throw new Error("invalid Worker checkpoint v2 execution ABI result");
+        throw new Error("invalid Worker checkpoint execution ABI result");
       return status;
     },
     breakpoint: () => {

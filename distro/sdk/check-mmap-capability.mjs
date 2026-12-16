@@ -30,7 +30,7 @@ if (profile) {
     exportName: "__wasm_mmap_init_v1",
     importModule: "linux_mmap_init_v1",
     importName: "copy",
-    requiresKernelExport: "abort_file_mmap_v1",
+    requiresKernelExport: "abort_file_mmap",
     admission: "kernel",
   });
   assert.ok(metadata.linkerFlags.includes("--export=__wasm_mmap_init_v1"));

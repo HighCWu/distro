@@ -17,8 +17,8 @@ for (const address of ["i32", "i64"] as const) {
     const user = memory(2);
     const kernel = memory(1);
     const bridge = new FileMmapCopy(kernel, address, () => ({
-      abort_file_mmap_v1() {},
-      populate_file_mmap_v1() {},
+      abort_file_mmap() {},
+      populate_file_mmap() {},
     }));
     let published = false,
       calls = 0;
@@ -57,7 +57,7 @@ for (const address of ["i32", "i64"] as const) {
   test(`${address}: refusals never enter a producer and exceptions revoke ownership`, () => {
     const user = memory(4),
       kernel = memory(1);
-    const ke: WebAssembly.Exports = { abort_file_mmap_v1() {} };
+    const ke: WebAssembly.Exports = { abort_file_mmap() {} };
     const bridge = new FileMmapCopy(kernel, address, () => ke);
     let copies = 0;
     const producer = () => {
@@ -70,7 +70,7 @@ for (const address of ["i32", "i64"] as const) {
       },
     };
     assert.equal(bridge.map_stream(absent, p(65536), producer), p(-95));
-    ke.populate_file_mmap_v1 = () => 0;
+    ke.populate_file_mmap = () => 0;
     for (const destination of [p(0), p(4 * 65536)]) {
       const exports = {
         __wasm_mmap_init_v1(_size: WasmAddress, length: WasmAddress) {

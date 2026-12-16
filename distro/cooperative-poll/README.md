@@ -22,7 +22,7 @@ timer/signal delivery, parallel Worker scheduling, or an overhead bound.
 The Worker calls the kernel's private interrupt-return entry, preserving the
 syscall tracing/policy boundary. It defers live allocator/startup callbacks and
 rejects mixing this profile with dynamic loading or continuation fork. Handler
-checkpoints require the private `user_poll_nested_v1` kernel capability; older
+checkpoints require the private `user_poll_nested` kernel capability; older
 kernels keep deferring them. Signal handlers inside allocator callbacks still
 defer pending work. Kernels without the original entry reject exec.
 

@@ -192,10 +192,10 @@ export function call_fork_child_return(
 
 export function fork_child_return_supported(kernel: WebAssembly.Exports): boolean {
   return (
-    typeof kernel.user_poll_v1 === "function" &&
-    kernel.user_poll_v1.length === 0 &&
-    typeof kernel.user_context_v1 === "function" &&
-    kernel.user_context_v1.length === 1
+    typeof kernel.user_poll === "function" &&
+    kernel.user_poll.length === 0 &&
+    typeof kernel.user_context === "function" &&
+    kernel.user_context.length === 1
   );
 }
 
@@ -211,14 +211,14 @@ export function call_user_poll(
   if (blocked) return call_user_maintenance(kernel, address);
   if (user_callback_active(kernel)) return 0;
   if (kernel_entry_active(kernel)) {
-    const nested = kernel.user_poll_nested_v1;
+    const nested = kernel.user_poll_nested;
     if (!inside_signal || typeof nested !== "function" || nested.length !== 0 || nested() !== 1)
       return 0;
   }
-  if (typeof kernel.user_poll_v1 !== "function" || kernel.user_poll_v1.length !== 0) return -95;
-  if (typeof kernel.user_context_v1 !== "function" || kernel.user_context_v1(2) !== 1) return -11;
+  if (typeof kernel.user_poll !== "function" || kernel.user_poll.length !== 0) return -95;
+  if (typeof kernel.user_context !== "function" || kernel.user_context(2) !== 1) return -11;
   if (read_signal_stack_pointer(user, memory, address) === null) return -14;
-  const result: unknown = call_kernel_entry(kernel, address, () => kernel.user_poll_v1!());
+  const result: unknown = call_kernel_entry(kernel, address, () => kernel.user_poll!());
   if (typeof result !== "number" || !Number.isInteger(result) || result !== (result | 0))
     throw new Error("invalid user poll execution ABI result");
   return result;
@@ -232,32 +232,19 @@ export function call_user_maintenance(
   allowScheduling = true,
 ): number {
   if (user_callback_active(kernel) || kernel_entry_active(kernel)) return 0;
-  if (typeof kernel.user_context_v1 !== "function") return 0;
-  const in_user_context: unknown = kernel.user_context_v1(2);
+  if (typeof kernel.user_context !== "function") return 0;
+  const in_user_context: unknown = kernel.user_context(2);
   if (in_user_context !== 0 && in_user_context !== 1)
     throw new Error("invalid user context execution ABI");
   if (in_user_context !== 1) return 0;
 
-  const maintenanceV2 = kernel.user_maintenance_v2;
-  if (maintenanceV2 !== undefined) {
-    if (typeof maintenanceV2 !== "function" || maintenanceV2.length !== 1)
-      throw new Error("invalid user maintenance v2 execution ABI");
-    const result: unknown = call_kernel_entry(kernel, address, () =>
-      maintenanceV2(allowScheduling ? 1 : 0),
-    );
-    if (typeof result !== "number" || !Number.isInteger(result) || result !== (result | 0))
-      throw new Error("invalid user maintenance execution ABI result");
-    return result;
-  }
-
-  // Older kernels have only the scheduling-capable maintenance entry. It does
-  // not enter user code, so it is also safe while a writer waits for receivers.
-  if (!allowScheduling) return 0;
-  const maintenance = kernel.user_maintenance_v1;
-  if (maintenance === undefined) return 0; // Older kernels keep deferring maintenance.
-  if (typeof maintenance !== "function" || maintenance.length !== 0)
-    throw new Error("invalid user maintenance v1 execution ABI");
-  const result: unknown = call_kernel_entry(kernel, address, () => maintenance());
+  const maintenance = kernel.user_maintenance;
+  if (maintenance === undefined) return 0;
+  if (typeof maintenance !== "function" || maintenance.length !== 1)
+    throw new Error("invalid user maintenance execution ABI");
+  const result: unknown = call_kernel_entry(kernel, address, () =>
+    maintenance(allowScheduling ? 1 : 0),
+  );
   if (typeof result !== "number" || !Number.isInteger(result) || result !== (result | 0))
     throw new Error("invalid user maintenance execution ABI result");
   return result;

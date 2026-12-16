@@ -19,7 +19,7 @@ for (const width of ["i32", "i64"] as const) {
     };
     const kernel = new WebAssembly.Memory(descriptor as WebAssembly.MemoryDescriptor);
     const user = new WebAssembly.Memory(descriptor as WebAssembly.MemoryDescriptor);
-    const kernelExports: WebAssembly.Exports = { abort_file_mmap_v1: () => {} };
+    const kernelExports: WebAssembly.Exports = { abort_file_mmap: () => {} };
     return {
       kernel,
       user,
@@ -93,14 +93,14 @@ for (const width of ["i32", "i64"] as const) {
     const exports = {
       __wasm_mmap_init_v1: () => assert.fail("old kernel must not enter allocator"),
     };
-    delete kernelExports.abort_file_mmap_v1;
+    delete kernelExports.abort_file_mmap;
     assert.equal(bridge.capabilities(exports), 0);
     assert.equal(bridge.map(exports, scalar(4096), scalar(0), scalar(0)), scalar(-95));
     assert.equal(bridge.copy(user, scalar(0), scalar(0)), -1);
-    kernelExports.abort_file_mmap_v1 = new WebAssembly.Global({ value: "i32" }, 1);
+    kernelExports.abort_file_mmap = new WebAssembly.Global({ value: "i32" }, 1);
     assert.equal(bridge.capabilities(exports), 0);
     assert.equal(bridge.map(exports, scalar(4096), scalar(0), scalar(0)), scalar(-95));
-    kernelExports.abort_file_mmap_v1 = () => assert.fail("query must not call cleanup");
+    kernelExports.abort_file_mmap = () => assert.fail("query must not call cleanup");
     assert.equal(bridge.capabilities(exports), 1);
     assert.equal(
       bridge.map({ __wasm_mmap_init_v1: () => scalar(7) }, scalar(4096), scalar(0), scalar(0)),
@@ -309,5 +309,5 @@ test("new user copy import is allowlisted without opening arbitrary kernel impor
   };
   assert.equal(user_module_imports_supported(module_for("linux_mmap_init_v1", "copy")), true);
   assert.equal(user_module_imports_supported(module_for("linux_mmap_init_v1", "map")), false);
-  assert.equal(user_module_imports_supported(module_for("user_mmap_init_v1", "map")), false);
+  assert.equal(user_module_imports_supported(module_for("user_mmap_init", "map")), false);
 });

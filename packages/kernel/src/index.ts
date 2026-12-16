@@ -711,7 +711,7 @@ export async function bootMachine(options: BootMachineOptions): Promise<Machine>
         get_user_context: unavailable,
         worker_exit: unavailable,
       }),
-      remote_memory_v1: {
+      remote_memory: {
         copy(id, user, kernel, length, write) {
           return memory_registry.request({
             kind: write ? "write" : "read",
@@ -740,19 +740,7 @@ export async function bootMachine(options: BootMachineOptions): Promise<Machine>
         write_zeroes: unavailable,
         futex_atomic_op: unavailable,
         futex_atomic_cmpxchg: unavailable,
-        mmap: unavailable,
         munmap: unavailable,
-      },
-      user_signal_v1: {
-        stack_pointer: unavailable,
-        call_handler: unavailable,
-      },
-      user_context_v1: user_context_imports(),
-      user_fork_v1: { entry: () => (memory_type.address === "i64" ? 0n : 0) },
-      user_syscall_v1: { slow: unavailable },
-      user_brk_v1: { layout: unavailable, update: unavailable },
-      user_mmap_query_v1: { span: unavailable },
-      user_v2: {
         mremap_fixed: unavailable,
         mmap_fixed: unavailable,
         madvise: unavailable,
@@ -761,11 +749,20 @@ export async function bootMachine(options: BootMachineOptions): Promise<Machine>
         mremap: unavailable,
         mremap_dontunmap: unavailable,
       },
-      user_mmap_init_v1: {
+      user_signal: {
+        stack_pointer: unavailable,
+        call_handler: unavailable,
+      },
+      user_context: user_context_imports(),
+      user_fork: { entry: () => (memory_type.address === "i64" ? 0n : 0) },
+      user_syscall: { slow: unavailable },
+      user_brk: { layout: unavailable, update: unavailable },
+      user_mmap_query: { span: unavailable },
+      user_mmap_init: {
         capabilities: unavailable,
         map: unavailable,
       },
-      user_mmap_stream_v1: { capabilities: unavailable, map: unavailable },
+      user_mmap_stream: { capabilities: unavailable, map: unavailable },
       virtio: virtio_imports({
         memory: wasm_memory,
         memory_address: memory_type.address,

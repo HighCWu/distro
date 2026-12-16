@@ -264,7 +264,7 @@ let membership_retirement_wait: Int32Array<SharedArrayBuffer> | null = null;
 // Worker is leaving. It must only run protocol work and must never call guest code.
 let service_worker_membership: (() => void) | undefined;
 let service_worker_checkpoint: (() => number) | undefined;
-let service_worker_kernel_checkpoint_v2: (() => WorkerCheckpointV2Status) | undefined;
+let service_worker_kernel_checkpoint: (() => WorkerCheckpointV2Status) | undefined;
 
 function retry_busy_channel_operation<T>(
   operation: () => DylinkWorkerChannelResult<T>,
@@ -351,7 +351,7 @@ function cleanup_active_worker_membership(): number {
   if (!membership) {
     service_worker_membership = undefined;
     service_worker_checkpoint = undefined;
-    service_worker_kernel_checkpoint_v2 = undefined;
+    service_worker_kernel_checkpoint = undefined;
     return 0;
   }
   const error = retire_worker_membership(membership);
@@ -364,7 +364,7 @@ function cleanup_active_worker_membership(): number {
   if (worker_checkpoint.membership === membership) worker_checkpoint.membership = null;
   service_worker_membership = undefined;
   service_worker_checkpoint = undefined;
-  service_worker_kernel_checkpoint_v2 = undefined;
+  service_worker_kernel_checkpoint = undefined;
   return 0;
 }
 
@@ -381,7 +381,7 @@ function terminate_for_membership_retirement(error: number): void {
     worker_checkpoint.membership = null;
     service_worker_membership = undefined;
     service_worker_checkpoint = undefined;
-    service_worker_kernel_checkpoint_v2 = undefined;
+    service_worker_kernel_checkpoint = undefined;
   }
 }
 
@@ -456,19 +456,17 @@ function user_imports({
   workerImportProviders: readonly LoadedWorkerImportProvider[];
 }): {
   context: UserContext | null;
-  workerCheckpoint(): number;
-  workerCheckpointV2(): WorkerCheckpointV2Status;
+  workerCheckpoint(): WorkerCheckpointV2Status;
   prepare(): void;
   applyForkAdvice(alreadyWipedRanges?: readonly ForkWipeRange[]): void;
   imports: Imports["user"];
-  imports_v2: Imports["user_v2"];
-  imports_signal_v1: Imports["user_signal_v1"];
-  imports_mmap_init_v1: Imports["user_mmap_init_v1"];
-  imports_mmap_stream_v1: Imports["user_mmap_stream_v1"];
-  imports_fork_v1: Imports["user_fork_v1"];
-  imports_syscall_v1: NonNullable<Imports["user_syscall_v1"]>;
-  imports_brk_v1: Imports["user_brk_v1"];
-  imports_mmap_query_v1: Imports["user_mmap_query_v1"];
+  imports_signal: Imports["user_signal"];
+  imports_mmap_init: Imports["user_mmap_init"];
+  imports_mmap_stream: Imports["user_mmap_stream"];
+  imports_fork: Imports["user_fork"];
+  imports_syscall: NonNullable<Imports["user_syscall"]>;
+  imports_brk: Imports["user_brk"];
+  imports_mmap_query: Imports["user_mmap_query"];
 } {
   const HALT_USER = create_wasm_halt();
   let current_direct_slow: Instance["exports"]["syscall"] | undefined;
@@ -593,7 +591,7 @@ function user_imports({
     const workerImportAdapters: WorkerImportInstance[] = [];
     const reservedImportNamespaces = new Set([
       "env",
-      "remote_memory_v1",
+      "remote_memory",
       "linux_user_poll_v1",
       "linux_user_poll_v2",
       "linux_vfs_seq_v1",
@@ -747,7 +745,7 @@ function user_imports({
     ): DylinkWorkerRuntime | null => {
       const dynamicContext = context.dynamic;
       const membership = dynamicContext?.worker_membership;
-      const notify = kernel_instance.exports.worker_execution_notify_v1;
+      const notify = kernel_instance.exports.worker_execution_notify;
       if (
         !process ||
         process !== dynamic ||
@@ -800,7 +798,7 @@ function user_imports({
       return 1;
     };
 
-    const service_worker_kernel_checkpoint_v2_at_boundary = (): WorkerCheckpointV2Status => {
+    const service_worker_kernel_checkpoint_at_boundary = (): WorkerCheckpointV2Status => {
       const runtime = current_worker_runtime();
       if (!runtime) return 0;
       if (signal_depth !== 0 || dynamicOperationDepth !== 0 || dynamic_vfork.blocked(context))
@@ -809,9 +807,9 @@ function user_imports({
     };
 
     service_worker_checkpoint = service_worker_checkpoint_at_boundary;
-    service_worker_kernel_checkpoint_v2 = service_worker_kernel_checkpoint_v2_at_boundary;
+    service_worker_kernel_checkpoint = service_worker_kernel_checkpoint_at_boundary;
     service_worker_membership = () => {
-      service_worker_kernel_checkpoint_v2?.();
+      service_worker_kernel_checkpoint?.();
     };
 
     const dynamic_operation = <T>(invoke: () => T): T => {
@@ -921,8 +919,8 @@ function user_imports({
         },
         isControlFlow: control,
         pinFile: (fd, device, inode) =>
-          file_kernel(() => kernel_instance.exports.dynamic_file_pin_v1!(fd, device, inode)),
-        unpinFile: (id) => file_kernel(() => kernel_instance.exports.dynamic_file_unpin_v1!(id)),
+          file_kernel(() => kernel_instance.exports.dynamic_file_pin!(fd, device, inode)),
+        unpinFile: (id) => file_kernel(() => kernel_instance.exports.dynamic_file_unpin!(id)),
         fatal,
       });
       return process;
@@ -971,7 +969,7 @@ function user_imports({
       if (!context?.dynamic || state === null) return 95;
 
       let ownsInitialLoaderClaim = false;
-      if (state === 0 && typeof kernel_instance.exports.worker_execution_notify_v1 === "function") {
+      if (state === 0 && typeof kernel_instance.exports.worker_execution_notify === "function") {
         if (claim_dynamic_loader(context.dynamic.process_state)) {
           ownsInitialLoaderClaim = true;
           if (!dynamic) {
@@ -1131,7 +1129,7 @@ function user_imports({
     const clone_syscall =
       (layout: CloneSyscallLayout) =>
       (nr: WasmAddress, args: WasmAddress[], kernelInvoke: () => WasmAddress) => {
-        const strict = kernel_instance.exports.seccomp_strict_v1?.() === 1;
+        const strict = kernel_instance.exports.seccomp_strict?.() === 1;
         const clone = nr === 220 || nr === 220n;
         const dynamicVfork =
           Boolean(context.dynamic) &&
@@ -1216,7 +1214,7 @@ function user_imports({
               // mm. Older kernels reset that reference table on private clone.
               if (
                 snapshot.files.length !== 0 &&
-                kernel_instance.exports.dynamic_file_copy_abi_v1?.() !== 1
+                kernel_instance.exports.dynamic_file_copy_abi?.() !== 1
               )
                 return kernel_address === "i64" ? -95n : -95;
             } else if (dynamic_process_value(context.dynamic?.process_state) !== 0) {
@@ -1298,8 +1296,8 @@ function user_imports({
         if (!uses_fork_continuation(context.module)) {
           const directFrame = direct_kernel_frame64(kernel_instance.exports);
           if (directFrame) {
-            const directV2 = kernel_instance.exports.syscall_direct_v2;
-            const setRefresh = kernel_instance.exports.direct_syscall_set_refresh_gettid_v1;
+            const directV2 = kernel_instance.exports.syscall_direct;
+            const setRefresh = kernel_instance.exports.direct_syscall_set_refresh_gettid;
             if (
               typeof directV2 === "function" &&
               should_use_direct_syscall_v2(layout, imports_syscall_v2, true)
@@ -1309,16 +1307,16 @@ function user_imports({
               return directV2;
             }
             const kernelFast0 =
-              typeof kernel_instance.exports.syscall_fast0_v1 === "function"
-                ? (kernel_instance.exports.syscall_fast0_v1 as (nr: bigint) => bigint)
+              typeof kernel_instance.exports.syscall_fast0 === "function"
+                ? (kernel_instance.exports.syscall_fast0 as (nr: bigint) => bigint)
                 : undefined;
             const kernelTryLeaf0 =
-              typeof kernel_instance.exports.syscall_try_leaf0_v1 === "function"
-                ? (kernel_instance.exports.syscall_try_leaf0_v1 as (nr: bigint) => bigint)
+              typeof kernel_instance.exports.syscall_try_leaf0 === "function"
+                ? (kernel_instance.exports.syscall_try_leaf0 as (nr: bigint) => bigint)
                 : undefined;
             const kernelFast3 =
-              typeof kernel_instance.exports.syscall_fast3_v1 === "function"
-                ? (kernel_instance.exports.syscall_fast3_v1 as (
+              typeof kernel_instance.exports.syscall_fast3 === "function"
+                ? (kernel_instance.exports.syscall_fast3 as (
                     nr: bigint,
                     arg0: bigint,
                     arg1: bigint,
@@ -1326,8 +1324,8 @@ function user_imports({
                   ) => bigint)
                 : undefined;
             const vdsoClockMonoNs =
-              typeof kernel_instance.exports.vdso_clock_mono_ns_v1 === "function"
-                ? (kernel_instance.exports.vdso_clock_mono_ns_v1 as () => bigint)
+              typeof kernel_instance.exports.vdso_clock_mono_ns === "function"
+                ? (kernel_instance.exports.vdso_clock_mono_ns as () => bigint)
                 : undefined;
             const direct = bind_direct_syscall64({
               kernel: kernel_instance.exports.syscall,
@@ -1456,24 +1454,24 @@ function user_imports({
       return result;
     };
     const poll_needed =
-      typeof kernel_instance.exports.user_poll_needed_v1 === "function" &&
-      kernel_instance.exports.user_poll_needed_v1.length === 0
-        ? kernel_instance.exports.user_poll_needed_v1
+      typeof kernel_instance.exports.user_poll_needed === "function" &&
+      kernel_instance.exports.user_poll_needed.length === 0
+        ? kernel_instance.exports.user_poll_needed
         : () => 1;
     const vfs_write_seq_read =
-      typeof kernel_instance.exports.vfs_write_seq_v1 === "function" &&
-      kernel_instance.exports.vfs_write_seq_v1.length === 0
-        ? kernel_instance.exports.vfs_write_seq_v1
+      typeof kernel_instance.exports.vfs_write_seq === "function" &&
+      kernel_instance.exports.vfs_write_seq.length === 0
+        ? kernel_instance.exports.vfs_write_seq
         : () => 0n;
     const vfs_ino_seq_read =
-      typeof kernel_instance.exports.vfs_ino_write_seq_v1 === "function" &&
-      kernel_instance.exports.vfs_ino_write_seq_v1.length === 1
-        ? kernel_instance.exports.vfs_ino_write_seq_v1
+      typeof kernel_instance.exports.vfs_ino_write_seq === "function" &&
+      kernel_instance.exports.vfs_ino_write_seq.length === 1
+        ? kernel_instance.exports.vfs_ino_write_seq
         : () => -1n;
     const vfs_ino_dirty_read =
-      typeof kernel_instance.exports.vfs_ino_dirty_span_v1 === "function" &&
-      kernel_instance.exports.vfs_ino_dirty_span_v1.length === 2
-        ? kernel_instance.exports.vfs_ino_dirty_span_v1
+      typeof kernel_instance.exports.vfs_ino_dirty_span === "function" &&
+      kernel_instance.exports.vfs_ino_dirty_span.length === 2
+        ? kernel_instance.exports.vfs_ino_dirty_span
         : () => -1n;
     try {
       created = new WebAssembly.Instance(context.module, {
@@ -1535,7 +1533,7 @@ function user_imports({
                     word(0),
                   ),
                 ),
-              kernel_instance.exports.seccomp_strict_v1?.() === 1,
+              kernel_instance.exports.seccomp_strict?.() === 1,
             );
           },
         },
@@ -1585,18 +1583,18 @@ function user_imports({
         },
         linux_signal_syscall_v1: {
           abi: () =>
-            typeof kernel_instance.exports.copy_signal_syscall_v1 === "function" &&
-            typeof kernel_instance.exports.finish_signal_syscall_v1 === "function"
+            typeof kernel_instance.exports.copy_signal_syscall === "function" &&
+            typeof kernel_instance.exports.finish_signal_syscall === "function"
               ? 1
               : 0,
           frame(address: WasmAddress) {
             const invoke = () =>
-              kernel_leaf(() => kernel_instance.exports.copy_signal_syscall_v1?.(address) ?? -95);
+              kernel_leaf(() => kernel_instance.exports.copy_signal_syscall?.(address) ?? -95);
             return fork ? fork.kernelCall(invoke) : invoke();
           },
           finish(address: WasmAddress) {
             const invoke = () =>
-              kernel_leaf(() => kernel_instance.exports.finish_signal_syscall_v1?.(address) ?? -95);
+              kernel_leaf(() => kernel_instance.exports.finish_signal_syscall?.(address) ?? -95);
             return fork ? fork.kernelCall(invoke) : invoke();
           },
         },
@@ -1661,7 +1659,7 @@ function user_imports({
       worker_checkpoint.membership = context.dynamic?.worker_membership ?? null;
       service_worker_membership = undefined;
       service_worker_checkpoint = undefined;
-      service_worker_kernel_checkpoint_v2 = undefined;
+      service_worker_kernel_checkpoint = undefined;
       call_entry = call_start;
       thread_entry = undefined;
     }
@@ -1705,7 +1703,7 @@ function user_imports({
   }
 
   const result: ReturnType<typeof user_imports> = {
-    imports_brk_v1: {
+    imports_brk: {
       layout(destination) {
         if (!instance || !context) return -38;
         if (context.address !== kernel_address) return -95;
@@ -1725,7 +1723,7 @@ function user_imports({
         return user_callback(() => user_brk_update(instance!.exports, context!.address, requested));
       },
     },
-    imports_fork_v1: {
+    imports_fork: {
       entry() {
         const entry =
           signal_depth === 0 && fork?.nativeClone3EntryAllowed()
@@ -1738,7 +1736,7 @@ function user_imports({
           : wasm_address_from_number(wasm_pointer_to_number(entry), kernel_address);
       },
     },
-    imports_syscall_v1: {
+    imports_syscall: {
       slow(nr, arg0, arg1, arg2, arg3, arg4, arg5) {
         if (!current_direct_slow) return kernel_address === "i64" ? -38n : -38;
         return current_direct_slow(nr, arg0, arg1, arg2, arg3, arg4, arg5);
@@ -1759,10 +1757,7 @@ function user_imports({
       return base;
     },
     workerCheckpoint() {
-      return service_worker_checkpoint?.() ?? 0;
-    },
-    workerCheckpointV2() {
-      return service_worker_kernel_checkpoint_v2?.() ?? 0;
+      return service_worker_kernel_checkpoint?.() ?? 0;
     },
     prepare() {
       if (parent) instantiate(false);
@@ -1810,7 +1805,7 @@ function user_imports({
           );
           if (dynamic_profile) {
             if (uses_fork_continuation(module)) return -8;
-            if (get_kernel_instance().exports.dynamic_file_pin_abi_v1?.() !== 1) return -8;
+            if (get_kernel_instance().exports.dynamic_file_pin_abi?.() !== 1) return -8;
           }
           if (
             !user_module_imports_supported(module, workerFunctionImportKeys) ||
@@ -1832,9 +1827,9 @@ function user_imports({
           ) {
             const exports = get_kernel_instance().exports;
             if (
-              typeof exports.user_poll_v1 !== "function" ||
-              exports.user_poll_v1.length !== 0 ||
-              typeof exports.user_context_v1 !== "function"
+              typeof exports.user_poll !== "function" ||
+              exports.user_poll.length !== 0 ||
+              typeof exports.user_context !== "function"
             )
               return -8;
           }
@@ -2108,40 +2103,12 @@ function user_imports({
         const old = Atomics.compareExchange(word, 0, expected, replacement);
         return write_kernel_u32(oldval, old) ? 0 : -14; // bad address
       },
-      mmap(len) {
-        assert(instance);
-        const callback = instance.exports.__wasm_mmap;
-        if (typeof callback !== "function") return kernel_address === "i64" ? -38n : -38;
-        return user_callback(() => callback(len) as WasmAddress);
-      },
       munmap(addr, len) {
         assert(instance);
         const callback = instance.exports.__wasm_munmap;
         if (typeof callback !== "function") return kernel_address === "i64" ? -38n : -38;
         return user_callback(() => callback(addr, len) as WasmAddress);
       },
-    },
-    imports_signal_v1: {
-      stack_pointer: access.imports.stack_pointer,
-      call_handler(trampoline, fn, sig, sp, base, size, flags) {
-        if (!instance || !context) return -95;
-        return call_on_signal_stack(
-          instance.exports,
-          context.memory,
-          context.address,
-          sp,
-          base,
-          size,
-          flags,
-          () => {
-            if (flags & 1) return result.imports.call_siginfo_handler(trampoline, fn, sig);
-            result.imports.call_signal_handler(fn, sig);
-            return 0;
-          },
-        );
-      },
-    },
-    imports_v2: {
       mremap_fixed(addr, oldLen, newLen, newAddr) {
         assert(instance);
         return user_callback(() =>
@@ -2189,7 +2156,27 @@ function user_imports({
         );
       },
     },
-    imports_mmap_query_v1: {
+    imports_signal: {
+      stack_pointer: access.imports.stack_pointer,
+      call_handler(trampoline, fn, sig, sp, base, size, flags) {
+        if (!instance || !context) return -95;
+        return call_on_signal_stack(
+          instance.exports,
+          context.memory,
+          context.address,
+          sp,
+          base,
+          size,
+          flags,
+          () => {
+            if (flags & 1) return result.imports.call_siginfo_handler(trampoline, fn, sig);
+            result.imports.call_signal_handler(fn, sig);
+            return 0;
+          },
+        );
+      },
+    },
+    imports_mmap_query: {
       span(address, pages) {
         assert(instance);
         return user_callback(() =>
@@ -2197,7 +2184,7 @@ function user_imports({
         );
       },
     },
-    imports_mmap_stream_v1: {
+    imports_mmap_stream: {
       capabilities() {
         assert(instance);
         return mmap_copy.stream_capabilities(instance.exports);
@@ -2211,7 +2198,7 @@ function user_imports({
             (destination, length) => {
               try {
                 return kernel_leaf(() =>
-                  get_kernel_instance().exports.populate_file_mmap_v1!(destination, length),
+                  get_kernel_instance().exports.populate_file_mmap!(destination, length),
                 );
               } catch (error) {
                 // This private export executes only kernel/VFS code. A trap
@@ -2224,13 +2211,13 @@ function user_imports({
             },
             (error) => {
               if (error !== HALT_KERNEL)
-                kernel_leaf(() => get_kernel_instance().exports.abort_file_mmap_v1?.());
+                kernel_leaf(() => get_kernel_instance().exports.abort_file_mmap?.());
             },
           ),
         );
       },
     },
-    imports_mmap_init_v1: {
+    imports_mmap_init: {
       capabilities() {
         assert(instance);
         return mmap_copy.capabilities(instance.exports);
@@ -2245,7 +2232,7 @@ function user_imports({
             // exit_thread already released callback resources before handing
             // its CPU away. Never re-enter a dead task's kernel instance.
             if (error !== HALT_KERNEL)
-              kernel_leaf(() => get_kernel_instance().exports.abort_file_mmap_v1?.());
+              kernel_leaf(() => get_kernel_instance().exports.abort_file_mmap?.());
           }),
         );
       },
@@ -2381,7 +2368,7 @@ function start(
 
   const imports = {
     env: { memory },
-    remote_memory_v1: {
+    remote_memory: {
       copy(id, user, kernel, length, write): number {
         return request_remote_memory(
           postMessage,
@@ -2408,21 +2395,19 @@ function start(
       get_initramfs: unavailable,
     },
     user: user.imports,
-    user_context_v1: user_context_imports(),
-    user_fork_v1: user.imports_fork_v1,
-    user_syscall_v1: user.imports_syscall_v1,
-    user_brk_v1: user.imports_brk_v1,
-    user_mmap_query_v1: user.imports_mmap_query_v1,
-    user_v2: user.imports_v2,
-    user_signal_v1: user.imports_signal_v1,
-    user_mmap_init_v1: user.imports_mmap_init_v1,
-    user_mmap_stream_v1: user.imports_mmap_stream_v1,
+    user_context: user_context_imports(),
+    user_fork: user.imports_fork,
+    user_syscall: user.imports_syscall,
+    user_brk: user.imports_brk,
+    user_mmap_query: user.imports_mmap_query,
+    user_signal: user.imports_signal,
+    user_mmap_init: user.imports_mmap_init,
+    user_mmap_stream: user.imports_mmap_stream,
     kernel: kernel_imports({
       address: kernel_address,
       is_worker: true,
       memory,
       worker_checkpoint: user.workerCheckpoint,
-      worker_checkpoint_v2: user.workerCheckpointV2,
       spawn_worker(fn, arg, name, user, copy_user_memory, shared_user_prepare): number {
         let channel: MessageChannel | undefined;
         let user_copy_status: UserCopyStatus | null;
@@ -2661,7 +2646,7 @@ function start(
         terminate_for_membership_retirement(cleanup_active_worker_membership());
         service_worker_membership = undefined;
         service_worker_checkpoint = undefined;
-        service_worker_kernel_checkpoint_v2 = undefined;
+        service_worker_kernel_checkpoint = undefined;
         close_worker_import_providers();
         postMessage({ type: "worker_exit" });
       },
@@ -2682,17 +2667,17 @@ function start(
   } satisfies Imports;
 
   // Gate the checked import, keeping its status validation and exceptions.
-  imports.kernel.worker_checkpoint_v2 = worker_checkpoint.bind(imports.kernel.worker_checkpoint_v2);
+  imports.kernel.worker_checkpoint = worker_checkpoint.bind(imports.kernel.worker_checkpoint);
   const instantiate_kernel = () => new WebAssembly.Instance(vmlinux, imports) as Instance;
   const instance = profile
     ? profile.measure("kernel_instance_ns", instantiate_kernel)
     : instantiate_kernel();
-  const checkpointHint = instance.exports.worker_checkpoint_hint_v1;
+  const checkpointHint = instance.exports.worker_checkpoint_hint;
   if (typeof checkpointHint === "function") {
     checkpointHint(0);
     worker_checkpoint.setHint(checkpointHint);
   }
-  const directSetFlagBit = instance.exports.direct_syscall_set_flag_bit_v1;
+  const directSetFlagBit = instance.exports.direct_syscall_set_flag_bit;
   if (typeof directSetFlagBit === "function") {
     worker_checkpoint.setDirectFlagHook((joined) => directSetFlagBit(2, joined ? 1 : 0));
   }

@@ -166,7 +166,7 @@ let
           exportName = "__wasm_mmap_init_v1";
           importModule = "linux_mmap_init_v1";
           importName = "copy";
-          requiresKernelExport = "abort_file_mmap_v1";
+          requiresKernelExport = "abort_file_mmap";
           admission = "kernel";
         };
       };
@@ -383,7 +383,7 @@ let
           assert.deepEqual(p.execution.initializedPrivateCopy, {
             version: 1, exportName: "__wasm_mmap_init_v1",
             importModule: "linux_mmap_init_v1", importName: "copy", admission: "kernel",
-            requiresKernelExport: "abort_file_mmap_v1"
+            requiresKernelExport: "abort_file_mmap"
           });
           assert.ok(p.linkerFlags.includes("--export=__wasm_mmap_init_v1"));
           assert.equal(p.cxxConfiguration, fs.readFileSync(p.paths.toolchain + "/bin/clang++.cfg", "utf8"));

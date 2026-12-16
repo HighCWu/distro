@@ -26,7 +26,7 @@ function makeKernelExports(initialPhase = 1, initialStack = (1n << 52n) + 7n) {
   const contextCalls: number[] = [];
   const exports = {
     __stack_pointer: stack,
-    user_context_v1(mode: number) {
+    user_context(mode: number) {
       contextCalls.push(mode);
       const prior = phase;
       if (mode !== 2) phase = mode;
@@ -44,7 +44,7 @@ function makeKernelExports(initialPhase = 1, initialStack = (1n << 52n) + 7n) {
   };
 }
 
-test("direct wasm64 syscall runs with zero user_context_v1 calls on the normal path", () => {
+test("direct wasm64 syscall runs with zero user_context calls on the normal path", () => {
   const k = makeKernelExports(1);
   const frame = direct_kernel_frame64(k.exports);
   assert.ok(frame);
@@ -206,12 +206,12 @@ test("direct wasm64 unwinds JS/Wasm exceptions via try_table and genuine Wasm tr
   assert.equal(kernel_entry_active(k2.exports), false);
 });
 
-test("direct_kernel_frame64 rejects invalid user_context_v1 at bind time", () => {
+test("direct_kernel_frame64 rejects invalid user_context at bind time", () => {
   const stack = new WebAssembly.Global({ value: "i64", mutable: true }, 77n);
   for (const phaseQuery of [-1, 2]) {
     const exports = {
       __stack_pointer: stack,
-      user_context_v1: () => phaseQuery,
+      user_context: () => phaseQuery,
     };
     assert.throws(() => direct_kernel_frame64(exports), /invalid user context/);
   }

@@ -2,7 +2,7 @@
 import type { Imports, WasmAddressType } from "./wasm.ts";
 
 type Access = Pick<Imports["user"], "read" | "write" | "write_zeroes"> &
-  Pick<Imports["user_signal_v1"], "stack_pointer">;
+  Pick<Imports["user_signal"], "stack_pointer">;
 
 // The kernel imports these four functions before the first user image exists.
 // A private, fixed-size table keeps the imports stable across exec. Only the
