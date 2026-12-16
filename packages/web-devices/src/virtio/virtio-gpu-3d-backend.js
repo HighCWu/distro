@@ -57,6 +57,7 @@ function refreshMemory(memory, endBytes) {
 }
 
 function readBackingSpan(memory, backing, offset, dst) {
+  if (!Number.isSafeInteger(offset) || offset < 0) return false;
   let cursor = 0;
   let dstOff = 0;
   for (let i = 0; i < backing.length; i++) {
@@ -68,14 +69,19 @@ function readBackingSpan(memory, backing, offset, dst) {
       const take = Math.min(entry.length - within, dst.byteLength - dstOff);
       const addr = entry.addr + within;
       const raw = refreshMemory(memory, addr + take);
+      if (!Number.isSafeInteger(addr) || addr < 0 || take < 0 || addr + take > raw.byteLength) {
+        return false;
+      }
       dst.set(new Uint8Array(raw, addr, take), dstOff);
       dstOff += take;
     }
     cursor = entryEnd;
   }
+  return true;
 }
 
 function writeBackingSpan(memory, backing, offset, src) {
+  if (!Number.isSafeInteger(offset) || offset < 0) return false;
   let cursor = 0;
   let srcOff = 0;
   for (let i = 0; i < backing.length; i++) {
@@ -87,11 +93,15 @@ function writeBackingSpan(memory, backing, offset, src) {
       const take = Math.min(entry.length - within, src.byteLength - srcOff);
       const addr = entry.addr + within;
       const raw = refreshMemory(memory, addr + take);
+      if (!Number.isSafeInteger(addr) || addr < 0 || take < 0 || addr + take > raw.byteLength) {
+        return false;
+      }
       new Uint8Array(raw, addr, take).set(src.subarray(srcOff, srcOff + take));
       srcOff += take;
     }
     cursor = entryEnd;
   }
+  return true;
 }
 
 function makeHeaderResponse(type, reqFlags, fenceId, ctxId, totalBytes = CTRL_HDR_BYTES) {
@@ -321,6 +331,9 @@ export function createVirtioGpu3dBackend(options = {}) {
       const boxH = view.getUint32(40, true);
       const boxD = view.getUint32(44, true);
       const offset = Number(view.getBigUint64(48, true));
+      if (!Number.isSafeInteger(offset) || offset < 0) {
+        return makeHeaderResponse(GPU_RESP.ERR_INVALID_PARAMETER, flags, fenceId, ctxId);
+      }
       const resourceId = view.getUint32(56, true);
       const stride = view.getUint32(64, true);
 
@@ -353,13 +366,17 @@ export function createVirtioGpu3dBackend(options = {}) {
       if (memory && res.backing.length > 0 && byteLen > 0) {
         const span = res.data.subarray(dstOff, dstOff + byteLen);
         if (type === GPU_CMD.TRANSFER_TO_HOST_3D) {
-          readBackingSpan(memory, res.backing, offset, span);
+          if (!readBackingSpan(memory, res.backing, offset, span)) {
+            return makeHeaderResponse(GPU_RESP.ERR_INVALID_PARAMETER, flags, fenceId, ctxId);
+          }
           const ctx = ctxId !== 0 ? contexts.get(ctxId) : null;
           if (ctx && (res.target === 0 || ctx.staging.byteLength === 0)) {
             ctx.staging = res.data;
           }
         } else {
-          writeBackingSpan(memory, res.backing, offset, span);
+          if (!writeBackingSpan(memory, res.backing, offset, span)) {
+            return makeHeaderResponse(GPU_RESP.ERR_INVALID_PARAMETER, flags, fenceId, ctxId);
+          }
         }
       }
       return makeHeaderResponse(GPU_RESP.OK_NODATA, flags, fenceId, ctxId);

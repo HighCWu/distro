@@ -762,6 +762,17 @@ test("createVirtioGpu3dBackend executes full packed-virtqueue 3D lifecycle with 
   assert.equal(new DataView((await submitVq(txFromHost)).buffer).getUint32(0, true), GPU_RESP.OK_NODATA);
   assert.deepEqual(Array.from(new Uint8Array(memory.buffer, backingAddr, 4)), [0xde, 0xad, 0xbe, 0xef]);
 
+  // 8b. Out-of-bounds backing address returns ERR_INVALID_PARAMETER cleanly
+  const oobAttachReq = new Uint8Array(48);
+  const oav = new DataView(oobAttachReq.buffer);
+  oav.setUint32(0, GPU_CMD.RESOURCE_ATTACH_BACKING, true);
+  oav.setUint32(24, 5, true);
+  oav.setUint32(28, 1, true);
+  oav.setBigUint64(32, BigInt(memory.buffer.byteLength + 4096), true);
+  oav.setUint32(40, 64, true);
+  assert.equal(new DataView((await submitVq(oobAttachReq)).buffer).getUint32(0, true), GPU_RESP.OK_NODATA);
+  assert.equal(new DataView((await submitVq(txToHost)).buffer).getUint32(0, true), GPU_RESP.ERR_INVALID_PARAMETER);
+
   // 9. RESOURCE_DETACH_BACKING + RESOURCE_UNREF + CTX_DESTROY
   const detachReq = new Uint8Array(32);
   new DataView(detachReq.buffer).setUint32(0, GPU_CMD.RESOURCE_DETACH_BACKING, true);
