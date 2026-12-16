@@ -1,0 +1,40 @@
+{
+  "name": "@wasys-dev/web-devices",
+  "version": "0.1.0",
+  "description": "MIT browser and Node host device bridges for Linux-Wasm (display, audio, WebGPU/Vulkan command ring, Wayland compositor, and OPFS/HTTP block devices).",
+  "license": "MIT",
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "default": "./src/index.mjs"
+    },
+    "./display": {
+      "types": "./src/display/DisplayImports.d.ts",
+      "default": "./src/display/DisplayImports.js"
+    },
+    "./audio": {
+      "types": "./src/audio/AudioImports.d.ts",
+      "default": "./src/audio/AudioImports.js"
+    },
+    "./gpu": {
+      "types": "./src/gpu/GpuImports.d.ts",
+      "default": "./src/gpu/GpuImports.js"
+    },
+    "./wayland": {
+      "types": "./src/wayland/WaylandCompositor.d.ts",
+      "default": "./src/wayland/WaylandCompositor.js"
+    },
+    "./display/*": "./src/display/*",
+    "./audio/*": "./src/audio/*",
+    "./gpu/*": "./src/gpu/*",
+    "./wayland/*": "./src/wayland/*"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  }
+}

@@ -5,6 +5,7 @@ import {
   GeneratedCodeArena,
   createGeneratedCodeImports,
   createPersistentCodeCache,
+  handleCodeCacheHostMessage,
   inspectGeneratedCode,
 } from "../src/index.mjs";
 
@@ -98,4 +99,9 @@ test("createGeneratedCodeImports serves fex_jit_v1 Host ABI lifecycle", () => {
   assert.equal(release(id, 1), 1);
   assert.equal(destroy(id), 1);
   adapter.close();
+});
+
+test("handleCodeCacheHostMessage is exported and ignores non-cache messages", () => {
+  assert.equal(typeof handleCodeCacheHostMessage, "function");
+  assert.equal(handleCodeCacheHostMessage(null, { host: {} }), false);
 });

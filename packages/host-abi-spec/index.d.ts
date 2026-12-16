@@ -45,9 +45,15 @@ export declare const HOST_ABI_NAMESPACES: {
   readonly mmapInitV1: "linux_mmap_init_v1";
   readonly vfsSeqV1: "linux_vfs_seq_v1";
   readonly codeArenaV1: "wasm_code_arena_v1";
-  readonly displayV1: "fex_disp_v1";
-  readonly audioV1: "fex_audio_v1";
-  readonly gpuV1: "fex_gpu_v1";
+  readonly displayV1: "wasm_display_v1";
+  readonly audioV1: "wasm_audio_v1";
+  readonly gpuV1: "wasm_gpu_v1";
+  readonly waylandV1: "wasm_wayland_v1";
+  readonly legacyCodeArenaV1: "fex_jit_v1";
+  readonly legacyDisplayV1: "fex_disp_v1";
+  readonly legacyAudioV1: "fex_audio_v1";
+  readonly legacyGpuV1: "fex_gpu_v1";
+  readonly legacyWaylandV1: "fex_wl_v1";
 };
 
 export declare const HOST_ABI_VERSIONS: {
@@ -60,6 +66,10 @@ export declare const HOST_ABI_VERSIONS: {
   readonly vfsSeqV1: 1;
   readonly vfsInoDirtyV1: 1;
   readonly codeArenaV1: 1;
+  readonly displayV1: 1;
+  readonly audioV1: 1;
+  readonly gpuV1: 1;
+  readonly waylandV1: 1;
 };
 
 export declare const HOST_ABI_FALLBACKS: {

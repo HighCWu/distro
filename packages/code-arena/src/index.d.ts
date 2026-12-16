@@ -14,4 +14,5 @@ export type {
   CodeArenaWorkerImportProvider,
   WorkerImportFunctionSignature,
 } from "./WorkerImports.js";
+export { handleCodeCacheHostMessage } from "./CodeCacheHost.js";
 export * from "./PersistentCodeCache.js";

@@ -3,6 +3,7 @@ packages:
   - packages/bridge-site
   - packages/code-arena
   - packages/host-abi-spec
+  - packages/web-devices
   - packages/kernel
   - packages/browser-tests
   - packages/linux-guest
