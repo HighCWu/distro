@@ -39,6 +39,10 @@ export interface WorkerImportInstance {
   onInstantiated?(instance: WebAssembly.Instance): void;
   /** Optional resolver for raw memory addresses or dynamic slots in host callbacks. */
   resolveTableFunction?(fn: bigint | number): CallableFunction | null;
+  /** Optional allowlist of Linux syscall numbers hooked by this provider.
+   * When every hooking provider declares `syscallNumbers`, the kernel installs
+   * a cached Wasm->Wasm pre-filter so all other syscalls bypass JS completely. */
+  syscallNumbers?: readonly number[];
   /** Optional pre-syscall hook; may rewrite arguments or short-circuit with returnValue. */
   beforeSyscall?(
     nr: number,

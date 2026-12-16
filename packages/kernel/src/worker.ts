@@ -92,6 +92,8 @@ import {
   bind_syscall64,
   bind_syscall_hook_filter,
   module_imports_syscall_v2,
+  normalize_syscall_hook_arg,
+  normalize_syscall_hook_result,
   should_use_direct_syscall_v2,
 } from "./syscall-entry.ts";
 import { WorkerCheckpoint } from "./worker-checkpoint.ts";
@@ -682,6 +684,27 @@ function user_imports({
     const workerImportSyscallHooks = workerImportAdapters.flatMap((adapter) =>
       typeof adapter.onSyscall === "function" ? [adapter.onSyscall.bind(adapter)] : [],
     );
+    const hookingAdapters = workerImportAdapters.filter(
+      (adapter) =>
+        typeof adapter.beforeSyscall === "function" || typeof adapter.onSyscall === "function",
+    );
+    let workerImportSyscallFilterNumbers: readonly number[] | null = null;
+    if (
+      hookingAdapters.length > 0 &&
+      hookingAdapters.every(
+        (adapter) =>
+          Array.isArray(adapter.syscallNumbers) &&
+          adapter.syscallNumbers.every(
+            (nr) => Number.isSafeInteger(nr) && nr >= 0 && nr <= 0x7fffffff,
+          ),
+      )
+    ) {
+      const mergedNumbers = new Set<number>();
+      for (const adapter of hookingAdapters) {
+        for (const nr of adapter.syscallNumbers!) mergedNumbers.add(nr);
+      }
+      workerImportSyscallFilterNumbers = [...mergedNumbers].sort((a, b) => a - b);
+    }
     let maintenanceReady = false;
     let dynamic: ProcessDylink | undefined;
     let dynamicOperationDepth = 0;
@@ -1344,12 +1367,18 @@ function user_imports({
         a5: WasmAddress,
       ): WasmAddress => {
         const n = Number(nr);
-        const origA0 = typeof a0 === "bigint" ? a0 : BigInt(a0);
-        const origA1 = typeof a1 === "bigint" ? a1 : BigInt(a1);
-        const origA2 = typeof a2 === "bigint" ? a2 : BigInt(a2);
-        const origA3 = typeof a3 === "bigint" ? a3 : BigInt(a3);
-        const origA4 = typeof a4 === "bigint" ? a4 : BigInt(a4);
-        const origA5 = typeof a5 === "bigint" ? a5 : BigInt(a5);
+        const origA0 = normalize_syscall_hook_arg(a0);
+        const origA1 = normalize_syscall_hook_arg(a1);
+        const origA2 = normalize_syscall_hook_arg(a2);
+        const origA3 = normalize_syscall_hook_arg(a3);
+        const origA4 = normalize_syscall_hook_arg(a4);
+        const origA5 = normalize_syscall_hook_arg(a5);
+        let curA0 = origA0;
+        let curA1 = origA1;
+        let curA2 = origA2;
+        let curA3 = origA3;
+        let curA4 = origA4;
+        let curA5 = origA5;
         let callA0 = a0;
         let callA1 = a1;
         let callA2 = a2;
@@ -1357,18 +1386,24 @@ function user_imports({
         let callA4 = a4;
         let callA5 = a5;
         for (const beforeHook of workerImportBeforeSyscallHooks) {
-          const before = beforeHook(n, origA0, origA1, origA2, origA3, origA4, origA5);
+          const before = beforeHook(n, curA0, curA1, curA2, curA3, curA4, curA5);
           if (before && before.returnValue !== undefined) {
             return kernel_address === "i64" ? before.returnValue : Number(before.returnValue);
           }
           if (before && before.args) {
+            curA0 = before.args[0];
+            curA1 = before.args[1];
+            curA2 = before.args[2];
+            curA3 = before.args[3];
+            curA4 = before.args[4];
+            curA5 = before.args[5];
             const toWord = (v: bigint) => (kernel_address === "i64" ? v : Number(v));
-            callA0 = toWord(before.args[0]);
-            callA1 = toWord(before.args[1]);
-            callA2 = toWord(before.args[2]);
-            callA3 = toWord(before.args[3]);
-            callA4 = toWord(before.args[4]);
-            callA5 = toWord(before.args[5]);
+            callA0 = toWord(curA0);
+            callA1 = toWord(curA1);
+            callA2 = toWord(curA2);
+            callA3 = toWord(curA3);
+            callA4 = toWord(curA4);
+            callA5 = toWord(curA5);
           }
         }
         let res = (rawSyscall as (...args: WasmAddress[]) => WasmAddress)(
@@ -1380,7 +1415,7 @@ function user_imports({
           callA4,
           callA5,
         );
-        let r = typeof res === "bigint" ? res : BigInt(res);
+        let r = normalize_syscall_hook_result(res);
         for (const hook of workerImportSyscallHooks) {
           const override = hook(n, origA0, origA1, origA2, r, origA3, origA4, origA5);
           if (typeof override === "bigint") {
@@ -1390,7 +1425,14 @@ function user_imports({
         }
         return res;
       };
-      return bind_syscall_hook_filter(kernel_address, rawSyscall, hookedSyscall as typeof rawSyscall);
+      return workerImportSyscallFilterNumbers !== null
+        ? bind_syscall_hook_filter(
+            kernel_address,
+            rawSyscall,
+            hookedSyscall as typeof rawSyscall,
+            workerImportSyscallFilterNumbers,
+          )
+        : (hookedSyscall as typeof rawSyscall);
     };
     const checkpoint = () => {
       if (!created) return -95;

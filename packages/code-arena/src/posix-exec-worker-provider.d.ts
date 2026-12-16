@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 export declare const POSIX_EXEC_IMPORT_NAMESPACE: string;
+export declare const POSIX_EXEC_SYSCALL_NUMBERS: readonly number[];
 export declare const workerImportFunctions: readonly never[];
 
 export interface PosixExecWorkerProviderOptions {
@@ -34,6 +35,7 @@ export interface PosixExecWorkerProvider {
     transformMeta?: PosixExecWorkerTransformMeta;
     sharedExecSab?: SharedArrayBuffer | null;
   }): {
+    syscallNumbers: readonly number[];
     imports: WebAssembly.Imports;
     onInstantiated(mainInstance: WebAssembly.Instance): void;
     resolveTableFunction(fnPtr: bigint | number): CallableFunction | null;

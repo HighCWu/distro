@@ -3,7 +3,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { loadWorkerImportProviders } from "../src/worker-imports.ts";
 import { prepare_wasm_dynamic_tail_calls } from "../src/wasm-binary.ts";
-import { bind_syscall_hook_filter, HOOKED_MEMORY_SYSCALLS } from "../src/syscall-entry.ts";
+import {
+  bind_syscall_hook_filter,
+  HOOKED_MEMORY_SYSCALLS,
+  normalize_syscall_hook_arg,
+  normalize_syscall_hook_result,
+} from "../src/syscall-entry.ts";
 
 test("kernel loadWorkerImportProviders loads @wasys-dev/code-arena/posix-exec-worker and transforms dylink modules cleanly", async () => {
   const providerUrl = new URL("../../code-arena/src/posix-exec-worker-provider.js", import.meta.url).href;
@@ -88,6 +93,7 @@ test("kernel loadWorkerImportProviders loads @wasys-dev/code-arena/posix-exec-wo
   // Never touches reserved "env" namespace — imports lookup memory via "wasm_exec_mem"
   assert.equal("env" in (adapter.imports ?? {}), false);
   assert.equal("wasm_exec_mem" in (adapter.imports ?? {}), true);
+  assert.deepEqual(adapter.syscallNumbers, [...HOOKED_MEMORY_SYSCALLS]);
 
   inst = new WebAssembly.Instance(new WebAssembly.Module(wasmBytes.slice()), {
     env: { memory: mem, __indirect_function_table: table },
@@ -129,7 +135,11 @@ test("bind_syscall_hook_filter routes only memory syscalls to hook for both i64 
   assert.equal(fast64Calls.length, 0);
   assert.deepEqual(hook64Calls[0], [167n, 1n, 2n, 3n, 4n, 5n, 6n]);
 
-  const unhooked64 = [0n, 29n, 63n, 64n, 98n, 113n, 166n, 168n, 172n, 173n, 178n, 214n, 220n, 221n, 290n, 435n, -1n];
+  const unhooked64 = [
+    0n, 29n, 63n, 64n, 98n, 113n, 166n, 168n, 172n, 173n, 178n,
+    214n, 217n, 220n, 221n, 223n, 225n, 227n, 232n, 234n, 282n, 284n, 287n, 290n,
+    435n, -1n, 0x80000000n,
+  ];
   for (const nr of unhooked64) {
     assert.equal(filtered64(nr, 10n, 0n, 0n, 0n, 0n, 5n), nr + 15n);
   }
@@ -156,9 +166,67 @@ test("bind_syscall_hook_filter routes only memory syscalls to hook for both i64 
   assert.equal(hook32Calls.length, HOOKED_MEMORY_SYSCALLS.length);
   assert.equal(fast32Calls.length, 0);
 
-  for (const nr of [0, 63, 113, 172, 173, 214, 220, 290, -1]) {
+  const unhooked32 = [
+    0, 63, 113, 166, 168, 172, 173, 214, 217, 220, 221, 223, 225, 227,
+    232, 234, 282, 284, 287, 290, -1, -2147483648,
+  ];
+  for (const nr of unhooked32) {
     assert.equal(filtered32(nr, 7, 0, 0, 0, 0, 0), (nr + 7) | 0);
   }
-  assert.equal(fast32Calls.length, 9);
+  assert.equal(fast32Calls.length, unhooked32.length);
   assert.equal(hook32Calls.length, HOOKED_MEMORY_SYSCALLS.length);
+});
+
+test("bind_syscall_hook_filter supports custom syscall sets (single, sparse, wide, empty)", () => {
+  const fast64 = ((nr: bigint) => nr + 100n) as never;
+  const hook64 = ((nr: bigint) => nr + 9000n) as never;
+
+  const empty = bind_syscall_hook_filter("i64", fast64, hook64, []);
+  assert.equal(empty, fast64);
+
+  const single = bind_syscall_hook_filter("i64", fast64, hook64, [29]) as (
+    nr: bigint, a0: bigint, a1: bigint, a2: bigint, a3: bigint, a4: bigint, a5: bigint,
+  ) => bigint;
+  assert.equal(single(29n, 0n, 0n, 0n, 0n, 0n, 0n), 9029n);
+  assert.equal(single(28n, 0n, 0n, 0n, 0n, 0n, 0n), 128n);
+  assert.equal(single(30n, 0n, 0n, 0n, 0n, 0n, 0n), 130n);
+
+  const sparse = bind_syscall_hook_filter("i64", fast64, hook64, [435, 64, 0, 63, 64]) as (
+    nr: bigint, a0: bigint, a1: bigint, a2: bigint, a3: bigint, a4: bigint, a5: bigint,
+  ) => bigint;
+  for (const nr of [0n, 63n, 64n, 435n]) {
+    assert.equal(sparse(nr, 0n, 0n, 0n, 0n, 0n, 0n), 9000n + nr);
+  }
+  for (const nr of [1n, 62n, 65n, 434n, 436n, -1n]) {
+    assert.equal(sparse(nr, 0n, 0n, 0n, 0n, 0n, 0n), 100n + nr);
+  }
+
+  const fast32 = ((nr: number) => (nr + 100) | 0) as never;
+  const hook32 = ((nr: number) => (nr + 9000) | 0) as never;
+  const wide32 = bind_syscall_hook_filter("i32", fast32, hook32, [10, 25, 45, 50]) as unknown as (
+    nr: number, a0: number, a1: number, a2: number, a3: number, a4: number, a5: number,
+  ) => number;
+  for (const nr of [10, 25, 45, 50]) {
+    assert.equal(wide32(nr, 0, 0, 0, 0, 0, 0), 9000 + nr);
+  }
+  for (const nr of [9, 11, 24, 26, 44, 46, 49, 51]) {
+    assert.equal(wide32(nr, 0, 0, 0, 0, 0, 0), 100 + nr);
+  }
+});
+
+test("normalize_syscall_hook_arg and normalize_syscall_hook_result handle wasm32 > 2 GiB pointers", () => {
+  assert.equal(normalize_syscall_hook_arg(-2147483648), 0x80000000n);
+  assert.equal(normalize_syscall_hook_arg(-4096), 0xfffff000n);
+  assert.equal(normalize_syscall_hook_arg(-1), 0xffffffffn);
+  assert.equal(normalize_syscall_hook_arg(4096), 4096n);
+  assert.equal(normalize_syscall_hook_arg(0x123456789abcdef0n), 0x123456789abcdef0n);
+
+  assert.equal(normalize_syscall_hook_result(-2147483648), 0x80000000n);
+  assert.equal(normalize_syscall_hook_result(-4096), 0xfffff000n);
+  assert.equal(normalize_syscall_hook_result(-4095), -4095n);
+  assert.equal(normalize_syscall_hook_result(-13), -13n);
+  assert.equal(normalize_syscall_hook_result(-1), -1n);
+  assert.equal(normalize_syscall_hook_result(0), 0n);
+  assert.equal(normalize_syscall_hook_result(4096), 4096n);
+  assert.equal(normalize_syscall_hook_result(-13n), -13n);
 });

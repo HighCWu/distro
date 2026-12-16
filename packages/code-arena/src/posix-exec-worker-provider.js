@@ -33,6 +33,18 @@ const SYS_MEMBARRIER = 283;
 const SYS_PKEY_MPROTECT = 288;
 const SYS_PKEY_ALLOC = 289;
 
+export const POSIX_EXEC_SYSCALL_NUMBERS = Object.freeze([
+  SYS_PRCTL,
+  SYS_MUNMAP,
+  SYS_MREMAP,
+  SYS_MMAP,
+  SYS_MPROTECT,
+  SYS_MADVISE,
+  SYS_MEMBARRIER,
+  SYS_PKEY_MPROTECT,
+  SYS_PKEY_ALLOC,
+]);
+
 const PR_SET_MDWE = 65n;
 const PR_GET_MDWE = 66n;
 const PR_SET_VMA = 0x53564d41n;
@@ -167,6 +179,7 @@ export function createPosixExecWorkerProvider(options = {}) {
       };
 
       return {
+        syscallNumbers: POSIX_EXEC_SYSCALL_NUMBERS,
         imports: {
           [POSIX_EXEC_IMPORT_NAMESPACE]: {
             [LOOKUP_MEMORY_IMPORT_NAME]: lookupMem,

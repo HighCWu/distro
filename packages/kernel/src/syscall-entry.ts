@@ -655,7 +655,15 @@ export function module_imports_syscall_v2(module: WebAssembly.Module): boolean {
 
 export const HOOKED_MEMORY_SYSCALLS = [167, 215, 216, 222, 226, 233, 283, 288, 289] as const;
 
-const hookFilterModules: { i32?: WebAssembly.Module; i64?: WebAssembly.Module } = {};
+export function normalize_syscall_hook_arg(value: number | bigint): bigint {
+  return typeof value === "bigint" ? value : BigInt(value >>> 0);
+}
+
+export function normalize_syscall_hook_result(value: number | bigint): bigint {
+  return typeof value === "bigint" ? value : value < -4095 ? BigInt(value >>> 0) : BigInt(value);
+}
+
+const hookFilterModules = new Map<string, WebAssembly.Module>();
 
 const i32Const = (n: number): number[] => {
   const bytes: number[] = [];
@@ -669,8 +677,21 @@ const i32Const = (n: number): number[] => {
   }
 };
 
-function compile_syscall_hook_filter(address: "i32" | "i64"): WebAssembly.Module {
-  const cached = hookFilterModules[address];
+function normalizeSyscallFilterNumbers(syscallNumbers: readonly number[]): number[] | null {
+  const unique = new Set<number>();
+  for (const nr of syscallNumbers) {
+    if (!Number.isSafeInteger(nr) || nr < 0 || nr > 0x7fffffff) return null;
+    unique.add(nr);
+  }
+  return [...unique].sort((a, b) => a - b);
+}
+
+function compile_syscall_hook_filter(
+  address: "i32" | "i64",
+  sortedNumbers: readonly number[],
+): WebAssembly.Module {
+  const cacheKey = `${address}:${sortedNumbers.join(",")}`;
+  const cached = hookFilterModules.get(cacheKey);
   if (cached) return cached;
 
   const is64 = address === "i64";
@@ -679,6 +700,8 @@ function compile_syscall_hook_filter(address: "i32" | "i64"): WebAssembly.Module
   const subOp = is64 ? 0x7d : 0x6b;
   const leUOp = is64 ? 0x58 : 0x4d;
   const eqOp = is64 ? 0x51 : 0x46;
+  const shrUOp = is64 ? 0x88 : 0x76;
+  const andOp = is64 ? 0x83 : 0x71;
   const imm = (n: number) => [constOp, ...(is64 ? i64Const(n) : i32Const(n))];
 
   const name = (s: string) => [s.length, ...new TextEncoder().encode(s)];
@@ -689,31 +712,57 @@ function compile_syscall_hook_filter(address: "i32" | "i64"): WebAssembly.Module
   const imports = [2, ...name("e"), ...name("fast"), 0, 0, ...name("e"), ...name("hook"), 0, 0];
   const exports = [1, ...name("call"), 0, 2];
 
-  const nrEq = (n: number) => [0x20, 0, ...imm(n), eqOp];
   const callHookReturn = [...registers.flatMap((i) => [0x20, i]), 0x10, 1, 0x0f];
-  const rangeCheck = [
-    0x20, 0, ...imm(215), subOp, ...imm(74), leUOp,
-    0x04, 0x40,
-    ...nrEq(215),
-    ...nrEq(216), 0x72,
-    ...nrEq(222), 0x72,
-    ...nrEq(226), 0x72,
-    ...nrEq(233), 0x72,
-    ...nrEq(283), 0x72,
-    ...nrEq(288), 0x72,
-    ...nrEq(289), 0x72,
-    0x04, 0x40,
-    ...callHookReturn,
-    0x0b,
-    0x0b,
-  ];
+
+  // Partition sorted syscall numbers into clusters with span <= 30 so each
+  // cluster's bitmask fits in a positive 31-bit integer (bits 0..30).
+  const clusters: number[][] = [];
+  for (const nr of sortedNumbers) {
+    const last = clusters[clusters.length - 1];
+    if (!last || nr - last[0]! > 30) {
+      clusters.push([nr]);
+    } else {
+      last.push(nr);
+    }
+  }
+
+  const clusterChecks: number[] = [];
+  for (const cluster of clusters) {
+    if (cluster.length === 1) {
+      clusterChecks.push(0x20, 0, ...imm(cluster[0]!), eqOp, 0x04, 0x40, ...callHookReturn, 0x0b);
+      continue;
+    }
+    const cMin = cluster[0]!;
+    const cSpan = cluster[cluster.length - 1]! - cMin;
+    let mask = 0;
+    for (const nr of cluster) {
+      mask |= 1 << (nr - cMin);
+    }
+    clusterChecks.push(
+      0x20, 0, ...imm(cMin), subOp, ...imm(cSpan), leUOp,
+      0x04, 0x40,
+      ...imm(mask), 0x20, 0, ...imm(cMin), subOp, shrUOp, ...imm(1), andOp,
+      ...(is64 ? [0xa7] : []),
+      0x04, 0x40,
+      ...callHookReturn,
+      0x0b,
+      0x0b,
+    );
+  }
+
+  const filterBody =
+    clusters.length > 1
+      ? [
+          0x20, 0, ...imm(sortedNumbers[0]!), subOp, ...imm(sortedNumbers[sortedNumbers.length - 1]! - sortedNumbers[0]!), leUOp,
+          0x04, 0x40,
+          ...clusterChecks,
+          0x0b,
+        ]
+      : clusterChecks;
+
   const body = [
     0, // 0 locals
-    ...nrEq(167),
-    0x04, 0x40,
-    ...callHookReturn,
-    0x0b,
-    ...rangeCheck,
+    ...filterBody,
     ...registers.flatMap((i) => [0x20, i]),
     0x10, 0, // call $fast
     0x0b,
@@ -729,21 +778,25 @@ function compile_syscall_hook_filter(address: "i32" | "i64"): WebAssembly.Module
       ...sec(10, [1, ...leb(body.length), ...body]),
     ]),
   );
-  hookFilterModules[address] = module;
+  hookFilterModules.set(cacheKey, module);
   return module;
 }
 
 /**
- * Wraps `fast` with a cached Wasm->Wasm syscall-number filter so non-memory
- * syscalls stay pure Wasm->Wasm without entering JS, while memory/mmap/mprotect
- * syscalls route to `hook`.
+ * Wraps `fast` with a cached Wasm->Wasm syscall-number filter so unhooked
+ * syscalls stay pure Wasm->Wasm without entering JS, while syscalls in
+ * `syscallNumbers` route to `hook`.
  */
 export function bind_syscall_hook_filter(
   address: "i32" | "i64",
   fast: Syscall,
   hook: Syscall,
+  syscallNumbers: readonly number[] = HOOKED_MEMORY_SYSCALLS,
 ): Syscall {
-  const instance = new WebAssembly.Instance(compile_syscall_hook_filter(address), {
+  const normalized = normalizeSyscallFilterNumbers(syscallNumbers);
+  if (normalized === null) return hook;
+  if (normalized.length === 0) return fast;
+  const instance = new WebAssembly.Instance(compile_syscall_hook_filter(address, normalized), {
     e: { fast, hook },
   });
   return instance.exports.call as Syscall;
