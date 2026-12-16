@@ -33,7 +33,7 @@ test("Git checks the installed core and HTTP transport against the selected memo
   );
   assert.match(
     recipe,
-    /node \$\{\.\.\/busybox\/check-binary\.mjs\} \$\{\.\.\/\.\.\/packages\/kernel\/src\/wasm_binary\.ts\} \\\n\s*"\$program" \$\{toString platform\.addressBits\} \$\{toString platform\.maximumMemoryBytes\}/,
+    /node \$\{\.\.\/busybox\/check-binary\.mjs\} \$\{\.\.\/\.\.\/packages\/kernel\/src\/wasm-binary\.ts\} \\\n\s*"\$program" \$\{toString platform\.addressBits\} \$\{toString platform\.maximumMemoryBytes\}/,
   );
   assert.doesNotMatch(recipe, /"NO_MMAP=YesPlease"/);
   assert.ok(recipe.includes("patches = [ ./run-command-posix-spawn.patch ];"));
