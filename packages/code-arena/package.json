@@ -14,6 +14,11 @@
       "default": "./src/index.mjs"
     },
     "./CodeCacheHost.mjs": "./src/CodeCacheHost.mjs",
+    "./GeneratedCodeArena.mjs": "./src/GeneratedCodeArena.mjs",
+    "./GeneratedCodeImports.mjs": "./src/GeneratedCodeImports.mjs",
+    "./GeneratedCodeModule.mjs": "./src/GeneratedCodeModule.mjs",
+    "./PersistentCodeCache.mjs": "./src/PersistentCodeCache.mjs",
+    "./WorkerImports.mjs": "./src/WorkerImports.mjs",
     "./package.json": "./package.json"
   },
   "scripts": {
