@@ -513,7 +513,7 @@ function copyDirtyRectPixels(src, width, height, strideBytes, format, rx, ry, rw
 }
 
 /**
- * Private `fex_disp_v1` display and input import adapter bound to one
+ * `wasm_display` display and input import adapter bound to one
  * `WebAssembly.Memory`.
  */
 export function createDisplayImports({
@@ -1180,8 +1180,7 @@ export function createDisplayImports({
 
   return {
     imports: {
-      wasm_display_v1: displayOps,
-      fex_disp_v1: displayOps,
+      wasm_display: displayOps,
     },
     sharedInputRing,
     sharedClipboardBuffer: clipboardBuffer,

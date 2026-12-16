@@ -74,7 +74,7 @@ test("dynamic-loader address import rejects a wrong result or pointer width", ()
 function provider_import_module(result = 0x7f) {
   const header = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
   const types = [2, 0x60, 0, 1, result, 0x60, 0, 0];
-  const imports = [1, ...text("wasm_code_arena_v1"), ...text("create"), 0, 0];
+  const imports = [1, ...text("wasm_code_arena"), ...text("create"), 0, 0];
   const functions = [1, 1];
   const exports = [1, ...text("_start"), 0, 1];
   const code = [1, 2, 0, 0x0b];
@@ -91,10 +91,10 @@ function provider_import_module(result = 0x7f) {
 test("Worker provider function imports are opt-in and match declared Wasm signatures", () => {
   const bytes = provider_import_module();
   const functions = [
-    { module: "wasm_code_arena_v1", name: "create", parameters: [], results: [0x7f] },
+    { module: "wasm_code_arena", name: "create", parameters: [], results: [0x7f] },
   ] as const;
   const imports = new WebAssembly.Module(bytes);
-  const keys = new Set(["wasm_code_arena_v1\0create"]);
+  const keys = new Set(["wasm_code_arena\0create"]);
 
   assert.equal(user_module_imports_supported(imports), false);
   assert.equal(user_function_imports_supported(bytes, "i64", true), false);

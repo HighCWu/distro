@@ -104,19 +104,7 @@ export function createAudioImports(options: {
   maxStreams?: number;
 }): {
   imports: {
-    wasm_audio_v1: {
-      stream_open(
-        sampleRate: number,
-        channels: number,
-        format: number,
-        ringGuestPtr: bigint | number,
-        capacityBytes: number,
-      ): number;
-      stream_write_notify(handle: number, bytesWritten: number): number;
-      stream_pause(handle: number, paused: number): number;
-      stream_close(handle: number): number;
-    };
-    fex_audio_v1: {
+    wasm_audio: {
       stream_open(
         sampleRate: number,
         channels: number,

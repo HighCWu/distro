@@ -42,7 +42,7 @@ static inline size_t wfrg_write_fragment(uint8_t *dst,
 }
 
 #if defined(__wasm__)
-__attribute__((import_module("wasm_exec_mem_v1"), import_name("exec_entry")))
+__attribute__((import_module("wasm_exec_mem"), import_name("exec_entry")))
 extern uintptr_t wasys_wasm_exec_entry(const void *buf);
 #define wasm_exec_entry(fn_type, buf) ((fn_type)wasys_wasm_exec_entry((buf)))
 #else

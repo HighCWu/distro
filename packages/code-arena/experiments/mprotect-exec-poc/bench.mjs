@@ -126,7 +126,7 @@ const hostAdapter = createGeneratedCodeImports({
   maxBytes: 4096,
   maxArenas: 1,
 });
-const hostApi = hostAdapter.imports.wasm_code_arena_v1;
+const hostApi = hostAdapter.imports.wasm_code_arena;
 const arenaId = hostApi.create();
 const genMask = hostApi.publish(arenaId, 0, BigInt(modOffset), BigInt(hostMod.byteLength), 1);
 if (genMask === 0n) throw new Error("hostApi.publish failed");

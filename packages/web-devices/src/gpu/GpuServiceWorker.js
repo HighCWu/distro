@@ -584,7 +584,7 @@ async function ensureInitialized() {
         },
       });
 
-      gpuFns = gpuBridge.imports.fex_gpu_v1;
+      gpuFns = gpuBridge.imports.wasm_gpu;
       const wgslStats =
         typeof prewarmedWgslCache.getStats === "function"
           ? prewarmedWgslCache.getStats()
@@ -635,7 +635,7 @@ async function ensureInitialized() {
             activeGlCanvas = null;
           }
         }
-        gpuFns = gpuBridge?.imports?.fex_gpu_v1 ?? null;
+        gpuFns = gpuBridge?.imports?.wasm_gpu ?? null;
       const wgslStats =
           typeof prewarmedWgslCache.getStats === "function"
             ? prewarmedWgslCache.getStats()
@@ -700,7 +700,7 @@ function handleRpc(bridge, req, port) {
   const ctrl = getCtrlView(req.ctrl);
   let rc = -22;
   try {
-    const fns = gpuFns ?? bridge.imports.fex_gpu_v1;
+    const fns = gpuFns ?? bridge.imports.wasm_gpu;
     switch (req.op) {
       case "submit":
         if (req.asyncSubmit) {
@@ -1008,7 +1008,7 @@ self.onmessage = async (event) => {
     }
     const leakedCtxs = portContexts.get(msg.port);
     if (leakedCtxs) {
-      const fns = gpuFns ?? gpuBridge?.imports?.fex_gpu_v1;
+      const fns = gpuFns ?? gpuBridge?.imports?.wasm_gpu;
       for (const ctxHandle of leakedCtxs) {
         try {
           fns?.context_destroy?.(ctxHandle);

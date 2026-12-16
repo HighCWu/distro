@@ -80,20 +80,23 @@ test("createWorkerImportProvider binds zero-wrapper direct functions and ignores
   assert.deepEqual(emptyInst.imports, {});
   assert.equal(emitted.length, 0);
   // Dynamic libraries can still resolve lazy hostFunctions.
-  assert.equal(typeof emptyInst.hostFunctions.get("wasm_display_v1")?.get("surface_create"), "function");
-  assert.equal(typeof emptyInst.hostFunctions.get("wasm_gpu_v1")?.get("submit"), "function");
+  assert.equal(typeof emptyInst.hostFunctions.get("wasm_display")?.get("surface_create"), "function");
+  assert.equal(typeof emptyInst.hostFunctions.get("wasm_gpu")?.get("submit"), "function");
   emptyInst.retire();
 
-  // Module importing wasm_display_v1, wasm_audio_v1, wasm_gpu_v1 gets direct zero-wrapper tables.
+  // Module importing wasm_display, wasm_audio, wasm_gpu gets direct zero-wrapper tables.
   const devMod = buildImportOnlyWasm([
-    ["wasm_display_v1", "surface_destroy", 1],
-    ["wasm_audio_v1", "stream_close", 1],
-    ["wasm_gpu_v1", "context_destroy", 1],
+    ["wasm_display", "surface_destroy", 1],
+    ["wasm_audio", "stream_close", 1],
+    ["wasm_gpu", "context_destroy", 1],
   ]);
   const devInst = provider.createInstance({ module: devMod, memory, address: "i64" });
-  assert.equal(devInst.imports.wasm_display_v1, devInst.imports.fex_disp_v1);
-  assert.equal(devInst.imports.wasm_audio_v1, devInst.imports.fex_audio_v1);
-  assert.equal(devInst.imports.wasm_gpu_v1, devInst.imports.fex_gpu_v1);
+  assert.equal(typeof devInst.imports.wasm_display.surface_destroy, "function");
+  assert.equal(typeof devInst.imports.wasm_audio.stream_close, "function");
+  assert.equal(typeof devInst.imports.wasm_gpu.context_destroy, "function");
+  assert.equal(devInst.imports.fex_disp_v1, undefined);
+  assert.equal(devInst.imports.fex_audio_v1, undefined);
+  assert.equal(devInst.imports.fex_gpu_v1, undefined);
   assert.ok(emitted.some((m) => m.type === "display_init"));
   assert.ok(emitted.some((m) => m.type === "gpu_backend_info"));
 

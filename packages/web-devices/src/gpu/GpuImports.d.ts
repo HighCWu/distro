@@ -100,25 +100,7 @@ export function createGpuImports(options?: {
   maxContexts?: number;
 }): {
   imports: {
-    wasm_gpu_v1: {
-      context_create(
-        dispHandle: number,
-        cmdRingPtr: bigint,
-        cmdRingBytes: number,
-        stagingPtr: bigint,
-        stagingBytes: number,
-      ): number;
-      context_destroy(ctxHandle: number): number;
-      submit(ctxHandle: number, writeOffset: number, flags: number): number;
-      buffer_readback(
-        ctxHandle: number,
-        bufferId: number,
-        offset: bigint,
-        dstPtr: bigint,
-        sizeBytes: number,
-      ): number;
-    };
-    fex_gpu_v1: {
+    wasm_gpu: {
       context_create(
         dispHandle: number,
         cmdRingPtr: bigint,

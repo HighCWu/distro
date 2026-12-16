@@ -90,7 +90,7 @@ export function createDisplayImports(options: {
   maxQueuedEvents?: number;
 }): {
   imports: {
-    wasm_display_v1: {
+    wasm_display: {
       surface_create(
         width: number,
         height: number,
@@ -112,27 +112,6 @@ export function createDisplayImports(options: {
         ringPtr: bigint | number,
         maxEvents: number,
       ): number;
-      clipboard_set(utf8Ptr: bigint | number, utf8Len: number): number;
-      clipboard_get(outPtr: bigint | number, outCap: number): number;
-    };
-    fex_disp_v1: {
-      surface_create(
-        width: number,
-        height: number,
-        format: number,
-        shmGuestPtr: bigint,
-        strideBytes: number,
-      ): number;
-      surface_destroy(handle: number): number;
-      surface_present(
-        handle: number,
-        x: number,
-        y: number,
-        w: number,
-        h: number,
-        flags: number,
-      ): number;
-      poll_events(handle: number, ringPtr: bigint, maxEvents: number): number;
       clipboard_set(utf8Ptr: bigint | number, utf8Len: number): number;
       clipboard_get(outPtr: bigint | number, outCap: number): number;
     };

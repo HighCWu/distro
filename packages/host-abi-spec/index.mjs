@@ -10,16 +10,12 @@ export const HOST_ABI_NAMESPACES = Object.freeze({
   dlopenV1: "linux_dlopen_v1",
   mmapInitV1: "linux_mmap_init_v1",
   vfsSeqV1: "linux_vfs_seq_v1",
-  codeArenaV1: "wasm_code_arena_v1",
-  displayV1: "wasm_display_v1",
-  audioV1: "wasm_audio_v1",
-  gpuV1: "wasm_gpu_v1",
-  waylandV1: "wasm_wayland_v1",
-  legacyCodeArenaV1: "fex_jit_v1",
-  legacyDisplayV1: "fex_disp_v1",
-  legacyAudioV1: "fex_audio_v1",
-  legacyGpuV1: "fex_gpu_v1",
-  legacyWaylandV1: "fex_wl_v1",
+  codeArena: "wasm_code_arena",
+  display: "wasm_display",
+  audio: "wasm_audio",
+  gpu: "wasm_gpu",
+  wayland: "wasm_wayland",
+  execMem: "wasm_exec_mem",
 });
 
 export const HOST_ABI_VERSIONS = Object.freeze({
@@ -31,11 +27,11 @@ export const HOST_ABI_VERSIONS = Object.freeze({
   signalCancelV1: 1,
   vfsSeqV1: 1,
   vfsInoDirtyV1: 1,
-  codeArenaV1: 1,
-  displayV1: 1,
-  audioV1: 1,
-  gpuV1: 1,
-  waylandV1: 1,
+  codeArena: 1,
+  display: 1,
+  audio: 1,
+  gpu: 1,
+  wayland: 1,
 });
 
 export const HOST_ABI_FALLBACKS = Object.freeze({

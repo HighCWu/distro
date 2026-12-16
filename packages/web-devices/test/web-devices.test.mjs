@@ -39,22 +39,22 @@ test("All @wasys-dev/web-devices .d.ts files match .js exports", async () => {
   assert.equal(checked, 15);
 });
 
-test("Display, Audio, and GPU bridges share exact function tables across standard and legacy namespaces", () => {
+test("Display, Audio, and GPU bridges expose clean unversioned namespaces without legacy aliases", () => {
   const memory = new WebAssembly.Memory({ initial: 2n, maximum: 16n, shared: true, address: "i64" });
 
   const display = createDisplayImports({ memory });
-  assert.equal(display.imports.wasm_display_v1, display.imports.fex_disp_v1);
-  assert.equal(typeof display.imports.wasm_display_v1.surface_create, "function");
+  assert.equal(display.imports.fex_disp_v1, undefined);
+  assert.equal(typeof display.imports.wasm_display.surface_create, "function");
   display.close();
 
   const audio = createAudioImports({ memory });
-  assert.equal(audio.imports.wasm_audio_v1, audio.imports.fex_audio_v1);
-  assert.equal(typeof audio.imports.wasm_audio_v1.stream_open, "function");
+  assert.equal(audio.imports.fex_audio_v1, undefined);
+  assert.equal(typeof audio.imports.wasm_audio.stream_open, "function");
   audio.close();
 
   const gpu = createGpuImports({ memory });
-  assert.equal(gpu.imports.wasm_gpu_v1, gpu.imports.fex_gpu_v1);
-  assert.equal(typeof gpu.imports.wasm_gpu_v1.submit, "function");
+  assert.equal(gpu.imports.fex_gpu_v1, undefined);
+  assert.equal(typeof gpu.imports.wasm_gpu.submit, "function");
   gpu.close();
 
   const wl = createWaylandCompositor({ memory });

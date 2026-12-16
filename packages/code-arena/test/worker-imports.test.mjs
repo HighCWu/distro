@@ -39,7 +39,7 @@ test("code-arena Worker provider exposes typed import aliases and dynamic host f
     events.push(message),
   );
   const adapter = provider.createInstance({
-    module: moduleWithImport("wasm_code_arena_v1", "create"),
+    module: moduleWithImport("wasm_code_arena", "create"),
     memory: new WebAssembly.Memory({ initial: 1 }),
     address: "i64",
     getMainInstance: () =>
@@ -50,18 +50,18 @@ test("code-arena Worker provider exposes typed import aliases and dynamic host f
   });
 
   assert.equal(workerImportFunctions.length, 5);
-  assert.deepEqual(Object.keys(adapter.imports), ["wasm_code_arena_v1"]);
-  assert.deepEqual([...adapter.hostFunctions.keys()], ["wasm_code_arena_v1"]);
-  assert.deepEqual([...adapter.hostFunctions.get("wasm_code_arena_v1").keys()].sort(), [
+  assert.deepEqual(Object.keys(adapter.imports), ["wasm_code_arena"]);
+  assert.deepEqual([...adapter.hostFunctions.keys()], ["wasm_code_arena"]);
+  assert.deepEqual([...adapter.hostFunctions.get("wasm_code_arena").keys()].sort(), [
     "create",
     "destroy",
     "invoke",
     "publish",
     "release",
   ]);
-  new WebAssembly.Instance(moduleWithImport("wasm_code_arena_v1", "create"), adapter.imports);
+  new WebAssembly.Instance(moduleWithImport("wasm_code_arena", "create"), adapter.imports);
   // A rejected publication still spends time in the Worker import handler.
-  assert.equal(adapter.imports.wasm_code_arena_v1.publish(0, 0, 0n, 0n, 0), 0n);
+  assert.equal(adapter.imports.wasm_code_arena.publish(0, 0, 0n, 0n, 0), 0n);
   adapter.retire();
   provider.close();
   assert.ok(events.find((event) => event.type === "code_cache_stats").stats.totalPublishMs > 0);
@@ -93,7 +93,7 @@ test("provider close cancels pending cache hydration over the injected transport
     peer.start();
   });
   provider.createInstance({
-    module: moduleWithImport("wasm_code_arena_v1", "create"),
+    module: moduleWithImport("wasm_code_arena", "create"),
     memory: new WebAssembly.Memory({ initial: 1 }),
     address: "i64",
     getMainInstance: () => ({ exports: {} }),
@@ -119,7 +119,7 @@ test("code-arena Worker provider does not add imports when the module does not r
   assert.throws(
     () =>
       provider.createInstance({
-        module: moduleWithImport("wasm_code_arena_v1", "create"),
+        module: moduleWithImport("wasm_code_arena", "create"),
         memory: new WebAssembly.Memory({ initial: 1 }),
         address: "i32",
         getMainInstance: () => ({ exports: {} }),

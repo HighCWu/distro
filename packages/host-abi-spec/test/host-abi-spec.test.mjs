@@ -23,26 +23,23 @@ test("HOST_ABI_NAMESPACES, versions, and fallbacks are consistent", () => {
   assert.equal(HOST_ABI_NAMESPACES.signalSyscallV1, "linux_signal_syscall_v1");
   assert.equal(HOST_ABI_NAMESPACES.signalCancelV1, "linux_signal_cancel_v1");
   assert.equal(HOST_ABI_NAMESPACES.vfsSeqV1, "linux_vfs_seq_v1");
-  assert.equal(HOST_ABI_NAMESPACES.codeArenaV1, "wasm_code_arena_v1");
-  assert.equal(HOST_ABI_NAMESPACES.displayV1, "wasm_display_v1");
-  assert.equal(HOST_ABI_NAMESPACES.audioV1, "wasm_audio_v1");
-  assert.equal(HOST_ABI_NAMESPACES.gpuV1, "wasm_gpu_v1");
-  assert.equal(HOST_ABI_NAMESPACES.waylandV1, "wasm_wayland_v1");
-  assert.equal(HOST_ABI_NAMESPACES.legacyCodeArenaV1, "fex_jit_v1");
-  assert.equal(HOST_ABI_NAMESPACES.legacyDisplayV1, "fex_disp_v1");
-  assert.equal(HOST_ABI_NAMESPACES.legacyAudioV1, "fex_audio_v1");
-  assert.equal(HOST_ABI_NAMESPACES.legacyGpuV1, "fex_gpu_v1");
-  assert.equal(HOST_ABI_NAMESPACES.legacyWaylandV1, "fex_wl_v1");
+  assert.equal(HOST_ABI_NAMESPACES.codeArena, "wasm_code_arena");
+  assert.equal(HOST_ABI_NAMESPACES.display, "wasm_display");
+  assert.equal(HOST_ABI_NAMESPACES.audio, "wasm_audio");
+  assert.equal(HOST_ABI_NAMESPACES.gpu, "wasm_gpu");
+  assert.equal(HOST_ABI_NAMESPACES.wayland, "wasm_wayland");
+  assert.equal(HOST_ABI_NAMESPACES.execMem, "wasm_exec_mem");
+  assert.equal("legacyCodeArenaV1" in HOST_ABI_NAMESPACES, false);
 
   assert.equal(HOST_ABI_VERSIONS.userPollV1, 1);
   assert.equal(HOST_ABI_VERSIONS.userPollV2, 2);
   assert.equal(HOST_ABI_VERSIONS.signalSyscallV1, 1);
   assert.equal(HOST_ABI_VERSIONS.vfsSeqV1, 1);
-  assert.equal(HOST_ABI_VERSIONS.codeArenaV1, 1);
-  assert.equal(HOST_ABI_VERSIONS.displayV1, 1);
-  assert.equal(HOST_ABI_VERSIONS.audioV1, 1);
-  assert.equal(HOST_ABI_VERSIONS.gpuV1, 1);
-  assert.equal(HOST_ABI_VERSIONS.waylandV1, 1);
+  assert.equal(HOST_ABI_VERSIONS.codeArena, 1);
+  assert.equal(HOST_ABI_VERSIONS.display, 1);
+  assert.equal(HOST_ABI_VERSIONS.audio, 1);
+  assert.equal(HOST_ABI_VERSIONS.gpu, 1);
+  assert.equal(HOST_ABI_VERSIONS.wayland, 1);
 
   const fallbacks = createHostAbiFallbacks();
   assert.equal(fallbacks.linux_user_poll_v1.checkpoint(), HOST_ABI_FALLBACKS.eopnotsupp);
@@ -60,21 +57,21 @@ test("wasm_host_abi.h matches import namespaces and compiles with non-wasm fallb
     HOST_ABI_NAMESPACES.userPollV1,
     HOST_ABI_NAMESPACES.signalSyscallV1,
     HOST_ABI_NAMESPACES.vfsSeqV1,
-    HOST_ABI_NAMESPACES.codeArenaV1,
-    HOST_ABI_NAMESPACES.displayV1,
-    HOST_ABI_NAMESPACES.audioV1,
-    HOST_ABI_NAMESPACES.gpuV1,
+    HOST_ABI_NAMESPACES.codeArena,
+    HOST_ABI_NAMESPACES.display,
+    HOST_ABI_NAMESPACES.audio,
+    HOST_ABI_NAMESPACES.gpu,
   ]) {
     assert.match(header, new RegExp(`import_module\\("${ns}"\\)`));
   }
   assert.match(header, /#define WASYS_USER_POLL_ABI_V1 1/);
   assert.match(header, /#define WASYS_SIGNAL_SYSCALL_ABI_V1 1/);
   assert.match(header, /#define WASYS_VFS_SEQ_ABI_V1 1/);
-  assert.match(header, /#define WASYS_CODE_ARENA_ABI_V1 1/);
-  assert.match(header, /#define WASYS_DISPLAY_ABI_V1 1/);
-  assert.match(header, /#define WASYS_AUDIO_ABI_V1 1/);
-  assert.match(header, /#define WASYS_GPU_ABI_V1 1/);
-  assert.match(header, /#define WASYS_WAYLAND_ABI_V1 1/);
+  assert.match(header, /#define WASYS_CODE_ARENA_ABI 1/);
+  assert.match(header, /#define WASYS_DISPLAY_ABI 1/);
+  assert.match(header, /#define WASYS_AUDIO_ABI 1/);
+  assert.match(header, /#define WASYS_GPU_ABI 1/);
+  assert.match(header, /#define WASYS_WAYLAND_ABI 1/);
   assert.match(header, /WASYS_DEFINE_USER_POLL_V1_EXPORTS/);
 
   const tempDir = mkdtempSync(join(tmpdir(), "host-abi-c-test-"));

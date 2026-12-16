@@ -11,7 +11,7 @@ This exploratory PoC demonstrates a POSIX-shaped "data block -> code block" prim
    - Enforces **W^X** (`PROT_WRITE | PROT_EXEC` rejected with `-13` / `-EACCES`).
    - Transitions `RW -> RX`: compiles (with optional `PersistentCodeCache`), instantiates against `env.memory`, and binds `entry` into a shared `WebAssembly.Table` slot.
    - Transitions `RX -> RW`, `munmap`, `exec`, or `fork` child: clears the table slot and reclaims the slot immediately without leaking across generations.
-3. **`wasm_exec_mem.h` & `demo.c`**: Minimal portable C API (`wasm_exec_entry(fn_type, buf)`) that maps to `wasm_exec_mem_v1.exec_entry` on `__wasm__` and degrades to an identity cast on native x86-64/ARM64.
+3. **`wasm_exec_mem.h` & `demo.c`**: Minimal portable C API (`wasm_exec_entry(fn_type, buf)`) that maps to `wasm_exec_mem.exec_entry` on `__wasm__` and degrades to an identity cast on native x86-64/ARM64.
 
 ## Measured Results (`bench.mjs`, Node v25.9.0 / V8)
 
@@ -21,7 +21,7 @@ This exploratory PoC demonstrates a POSIX-shaped "data block -> code block" prim
 | Raw `.wasm` cold compile (median, 50 runs) | **1.55 us** | Minimal 1-function memory64 module |
 | `PersistentCodeCache` warm hit (median, 50 runs) | **1.70 us** | Hash lookup + cached `WebAssembly.Module` reuse |
 | Direct Wasm `call_indirect` via `table_slot` (1M calls) | **3.60 ns/call** | Stays 100% inside Wasm/V8 without JS trampoline |
-| JS host `wasm_code_arena_v1.invoke()` (1M calls) | **21.76 ns/call** | JS-to-Wasm boundary + arena lookup overhead |
+| JS host `wasm_code_arena.invoke()` (1M calls) | **21.76 ns/call** | JS-to-Wasm boundary + arena lookup overhead |
 | `call_indirect` vs JS `invoke()` speedup | **6.05x** | Direct table-slot dispatch eliminates JS hop |
 | 1,000-gen `RW -> RX -> RW` churn (cached) | **10.78 ms** total | `activeRegions=1`, `releases=1000` (zero slot leak) |
 
@@ -47,4 +47,4 @@ Wired cleanly via `@wasys-dev/kernel`'s opt-in `workerImportProviders` (`onSysca
 ### Engineering Verdict
 
 - **Do NOT force into general `dylink` `dlopen`**: Keep `dylink_process.ts` unmodified for full `.so` correctness and Worker replay safety.
-- **Keep as an opt-in user-space/JIT primitive**: Publishing directly into a `WebAssembly.Table` slot for `call_indirect` gives a **6.05x** call speedup (`3.60 ns` vs `21.76 ns`) and deterministic W^X slot reclamation (`10.78 ms` per 1,000 generations), making it a strong candidate for an opt-in `RTLD_LOCAL` pure-code `memfd` or `wasm_exec_mem_v1` extension in the future.
+- **Keep as an opt-in user-space/JIT primitive**: Publishing directly into a `WebAssembly.Table` slot for `call_indirect` gives a **6.05x** call speedup (`3.60 ns` vs `21.76 ns`) and deterministic W^X slot reclamation (`10.78 ms` per 1,000 generations), making it a strong candidate for an opt-in `RTLD_LOCAL` pure-code `memfd` or `wasm_exec_mem` extension in the future.

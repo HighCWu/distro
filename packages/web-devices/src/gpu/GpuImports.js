@@ -614,7 +614,7 @@ function decodeCommand(view, offset, type, flags, sizeBytes, stagingView, slab, 
       if (isVulkanOpcode(type)) {
         return decodeVulkanCommand(view, offset, type, flags, sizeBytes, stagingView, sliceStaging);
       }
-      throw new RangeError(`unknown fex_gpu_v1 opcode: ${type}`);
+      throw new RangeError(`unknown wasm_gpu opcode: ${type}`);
   }
 }
 
@@ -622,7 +622,7 @@ function decodeRingRange(ringView, ringU32, dataOffset, start, end, stagingView,
   let cursor = start;
   while (cursor < end) {
     if (cursor + FEX_GPU_CMD_HEADER_BYTES > end) {
-      throw new RangeError("truncated fex_gpu_v1 packet header");
+      throw new RangeError("truncated wasm_gpu packet header");
     }
     const off = dataOffset + cursor;
     let type;
@@ -640,10 +640,10 @@ function decodeRingRange(ringView, ringU32, dataOffset, start, end, stagingView,
       sizeBytes = ringView.getUint32(off + 4, true);
     }
     if (sizeBytes < FEX_GPU_CMD_HEADER_BYTES || (sizeBytes & (FEX_GPU_CMD_ALIGN - 1)) !== 0) {
-      throw new RangeError(`invalid fex_gpu_v1 packet size: ${sizeBytes}`);
+      throw new RangeError(`invalid wasm_gpu packet size: ${sizeBytes}`);
     }
     if (cursor + sizeBytes > end) {
-      throw new RangeError("fex_gpu_v1 packet exceeds range");
+      throw new RangeError("wasm_gpu packet exceeds range");
     }
     if (type !== FexGpuOpcode.NOP) {
       outCommands.push(decodeCommand(ringView, off, type, flags, sizeBytes, stagingView, slab, sliceStagingFn));
@@ -654,7 +654,7 @@ function decodeRingRange(ringView, ringU32, dataOffset, start, end, stagingView,
 
 /**
  * Deterministic software raster / clear / present backend for headless or
- * no-WebGPU environments, updating the bound `fex_disp_v1` surface framebuffer.
+ * no-WebGPU environments, updating the bound `wasm_display` surface framebuffer.
  */
 export function createSoftwareRasterBackend({ display, nagaCompile, persistentCache, onBatch, onSwapBuffers } = {}) {
   const contexts = new Map();
@@ -812,7 +812,7 @@ export function createSoftwareRasterBackend({ display, nagaCompile, persistentCa
             const targetDisp = cmd.dispHandle > 0 ? cmd.dispHandle : state.dispHandle;
             if (display && targetDisp > 0) {
               display.writeSurfaceRgba(targetDisp, state.pixels, 0, 0, state.width, state.height);
-              display.imports.fex_disp_v1.surface_present(targetDisp, 0, 0, state.width, state.height, 1);
+              display.imports.wasm_display.surface_present(targetDisp, 0, 0, state.width, state.height, 1);
             }
             onSwapBuffers?.({ ctxHandle: ctx.handle, dispHandle: targetDisp, swapInterval: cmd.swapInterval });
             break;
@@ -1784,7 +1784,7 @@ export function createWebGL2Backend({ gl, canvas, detail = "webgl2", onResize, o
 }
 
 /**
- * Private `fex_gpu_v1` Wasm64 host import adapter bound to one `WebAssembly.Memory`.
+ * Private `wasm_gpu` Wasm64 host import adapter bound to one `WebAssembly.Memory`.
  */
 export function createGpuImports({
   memory,
@@ -2212,8 +2212,7 @@ export function createGpuImports({
 
   return {
     imports: {
-      wasm_gpu_v1: gpuOps,
-      fex_gpu_v1: gpuOps,
+      wasm_gpu: gpuOps,
     },
     backend: activeBackend,
     backendInfo,

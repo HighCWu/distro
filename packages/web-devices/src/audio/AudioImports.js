@@ -730,8 +730,7 @@ export function createAudioImports(options) {
 
   return {
     imports: {
-      wasm_audio_v1: audioOps,
-      fex_audio_v1: audioOps,
+      wasm_audio: audioOps,
     },
     getStream(handle) {
       const s = getStreamFast(handle);

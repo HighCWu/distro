@@ -130,9 +130,9 @@ test("demo.c compiles and runs cleanly on native host via wasm_exec_mem.h fallba
   }
 });
 
-test("worker-provider exposes wasm_exec_mem_v1, handles mprotect/munmap syscalls with baseSlot offset, and retires", () => {
+test("worker-provider exposes wasm_exec_mem, handles mprotect/munmap syscalls with baseSlot offset, and retires", () => {
   assert.deepEqual(workerImportFunctions, [
-    { module: "wasm_exec_mem_v1", name: "exec_entry", parameters: [0x7e], results: [0x7e] },
+    { module: "wasm_exec_mem", name: "exec_entry", parameters: [0x7e], results: [0x7e] },
   ]);
   const memory = new WebAssembly.Memory({ initial: 1n, maximum: 2n, shared: true, address: "i64" });
   const table = new WebAssembly.Table({ initial: 8, element: "anyfunc" });
@@ -147,11 +147,11 @@ test("worker-provider exposes wasm_exec_mem_v1, handles mprotect/munmap syscalls
   const buf = 4096;
   const len = writeWfrgMulAdd(memory, buf, 3, 7);
   assert.equal(inst.onSyscall(226, BigInt(buf), BigInt(len), BigInt(PROT_READ | PROT_EXEC), -38n), 0n);
-  const slot = Number(inst.imports.wasm_exec_mem_v1.exec_entry(BigInt(buf)));
+  const slot = Number(inst.imports.wasm_exec_mem.exec_entry(BigInt(buf)));
   assert.ok(slot >= 9);
   assert.equal(table.get(1), dummyFn);
   assert.equal(typeof table.get(slot), "function");
   inst.onSyscall(215, BigInt(buf), 4096n, 0n, 0n);
-  assert.equal(inst.imports.wasm_exec_mem_v1.exec_entry(BigInt(buf)), 0n);
+  assert.equal(inst.imports.wasm_exec_mem.exec_entry(BigInt(buf)), 0n);
   inst.retire();
 });

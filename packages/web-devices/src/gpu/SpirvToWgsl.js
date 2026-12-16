@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Pure-JS SPIR-V 1.0-1.5 binary decoder & WGSL translator for fex_gpu_v1.
+// Pure-JS SPIR-V 1.0-1.5 binary decoder & WGSL translator for wasm_gpu.
 
 const SPIRV_MAGIC = 0x07230203;
 const FNV_OFFSET_32 = 0x811c9dc5;

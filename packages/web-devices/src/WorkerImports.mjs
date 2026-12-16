@@ -4,9 +4,9 @@ import { createDisplayImports } from "./display/DisplayImports.js";
 import { createAudioImports } from "./audio/AudioImports.js";
 import { createGpuImports } from "./gpu/GpuImports.js";
 
-const DISP_NAMESPACES = ["wasm_display_v1", "fex_disp_v1"];
-const AUDIO_NAMESPACES = ["wasm_audio_v1", "fex_audio_v1"];
-const GPU_NAMESPACES = ["wasm_gpu_v1", "fex_gpu_v1"];
+const DISP_NAMESPACES = ["wasm_display"];
+const AUDIO_NAMESPACES = ["wasm_audio"];
+const GPU_NAMESPACES = ["wasm_gpu"];
 
 const I32 = 0x7f;
 const I64 = 0x7e;
@@ -173,15 +173,15 @@ export function createWorkerImportProvider(options = {}, emit = ignoreMessage) {
       // Zero-wrapper hot path: bind the exact function table objects directly.
       const imports = {};
       if (requestsDisplay) {
-        const ops = ensureDisplay().imports.wasm_display_v1;
+        const ops = ensureDisplay().imports.wasm_display;
         for (const ns of DISP_NAMESPACES) imports[ns] = ops;
       }
       if (requestsAudio) {
-        const ops = ensureAudio().imports.wasm_audio_v1;
+        const ops = ensureAudio().imports.wasm_audio;
         for (const ns of AUDIO_NAMESPACES) imports[ns] = ops;
       }
       if (requestsGpu) {
-        const ops = ensureGpu().imports.wasm_gpu_v1;
+        const ops = ensureGpu().imports.wasm_gpu;
         for (const ns of GPU_NAMESPACES) imports[ns] = ops;
       }
 
@@ -189,40 +189,40 @@ export function createWorkerImportProvider(options = {}, emit = ignoreMessage) {
       const hostFunctions = new Map();
       if (address === "i64") {
         if (enableDisplay) {
-          const ops = displayBridge ? displayBridge.imports.wasm_display_v1 : null;
+          const ops = displayBridge ? displayBridge.imports.wasm_display : null;
           const map = ops
             ? new Map(Object.entries(ops))
             : new Map([
-                ["surface_create", (w, h, f, p, s) => ensureDisplay().imports.wasm_display_v1.surface_create(w, h, f, p, s)],
-                ["surface_destroy", (h) => ensureDisplay().imports.wasm_display_v1.surface_destroy(h)],
-                ["surface_present", (h, x, y, w, ht, fl) => ensureDisplay().imports.wasm_display_v1.surface_present(h, x, y, w, ht, fl)],
-                ["poll_events", (h, r, m) => ensureDisplay().imports.wasm_display_v1.poll_events(h, r, m)],
-                ["clipboard_set", (p, l) => ensureDisplay().imports.wasm_display_v1.clipboard_set(p, l)],
-                ["clipboard_get", (p, c) => ensureDisplay().imports.wasm_display_v1.clipboard_get(p, c)],
+                ["surface_create", (w, h, f, p, s) => ensureDisplay().imports.wasm_display.surface_create(w, h, f, p, s)],
+                ["surface_destroy", (h) => ensureDisplay().imports.wasm_display.surface_destroy(h)],
+                ["surface_present", (h, x, y, w, ht, fl) => ensureDisplay().imports.wasm_display.surface_present(h, x, y, w, ht, fl)],
+                ["poll_events", (h, r, m) => ensureDisplay().imports.wasm_display.poll_events(h, r, m)],
+                ["clipboard_set", (p, l) => ensureDisplay().imports.wasm_display.clipboard_set(p, l)],
+                ["clipboard_get", (p, c) => ensureDisplay().imports.wasm_display.clipboard_get(p, c)],
               ]);
           for (const ns of DISP_NAMESPACES) hostFunctions.set(ns, map);
         }
         if (enableAudio) {
-          const ops = audioBridge ? audioBridge.imports.wasm_audio_v1 : null;
+          const ops = audioBridge ? audioBridge.imports.wasm_audio : null;
           const map = ops
             ? new Map(Object.entries(ops))
             : new Map([
-                ["stream_open", (r, c, f, p, cap) => ensureAudio().imports.wasm_audio_v1.stream_open(r, c, f, p, cap)],
-                ["stream_write_notify", (h, b) => ensureAudio().imports.wasm_audio_v1.stream_write_notify(h, b)],
-                ["stream_pause", (h, p) => ensureAudio().imports.wasm_audio_v1.stream_pause(h, p)],
-                ["stream_close", (h) => ensureAudio().imports.wasm_audio_v1.stream_close(h)],
+                ["stream_open", (r, c, f, p, cap) => ensureAudio().imports.wasm_audio.stream_open(r, c, f, p, cap)],
+                ["stream_write_notify", (h, b) => ensureAudio().imports.wasm_audio.stream_write_notify(h, b)],
+                ["stream_pause", (h, p) => ensureAudio().imports.wasm_audio.stream_pause(h, p)],
+                ["stream_close", (h) => ensureAudio().imports.wasm_audio.stream_close(h)],
               ]);
           for (const ns of AUDIO_NAMESPACES) hostFunctions.set(ns, map);
         }
         if (enableGpu) {
-          const ops = gpuBridge ? gpuBridge.imports.wasm_gpu_v1 : null;
+          const ops = gpuBridge ? gpuBridge.imports.wasm_gpu : null;
           const map = ops
             ? new Map(Object.entries(ops))
             : new Map([
-                ["context_create", (d, cr, cb, st, sb) => ensureGpu().imports.wasm_gpu_v1.context_create(d, cr, cb, st, sb)],
-                ["context_destroy", (c) => ensureGpu().imports.wasm_gpu_v1.context_destroy(c)],
-                ["submit", (c, w, f) => ensureGpu().imports.wasm_gpu_v1.submit(c, w, f)],
-                ["buffer_readback", (c, b, o, d, s) => ensureGpu().imports.wasm_gpu_v1.buffer_readback(c, b, o, d, s)],
+                ["context_create", (d, cr, cb, st, sb) => ensureGpu().imports.wasm_gpu.context_create(d, cr, cb, st, sb)],
+                ["context_destroy", (c) => ensureGpu().imports.wasm_gpu.context_destroy(c)],
+                ["submit", (c, w, f) => ensureGpu().imports.wasm_gpu.submit(c, w, f)],
+                ["buffer_readback", (c, b, o, d, s) => ensureGpu().imports.wasm_gpu.buffer_readback(c, b, o, d, s)],
               ]);
           for (const ns of GPU_NAMESPACES) hostFunctions.set(ns, map);
         }

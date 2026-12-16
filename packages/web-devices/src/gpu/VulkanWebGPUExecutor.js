@@ -1574,7 +1574,7 @@ export function decodeVulkanCommand(view, offset, type, flags, sizeBytes, stagin
         contents: sizeBytes >= 12 ? view.getUint32(offset + 8, true) : 0,
       };
     default:
-      throw new RangeError(`unknown fex_gpu_v1 Vulkan opcode: 0x${type.toString(16)}`);
+      throw new RangeError(`unknown wasm_gpu Vulkan opcode: 0x${type.toString(16)}`);
   }
 }
 
@@ -2295,7 +2295,7 @@ export function createVulkanWebGPUExecutor({
           const { entry, dispHandle } = getOrCreateSoftFramebuffer(scId);
           if (display && dispHandle > 0) {
             display.writeSurfaceRgba(dispHandle, entry.pixels, 0, 0, entry.width, entry.height);
-            display.imports.fex_disp_v1.surface_present(dispHandle, 0, 0, entry.width, entry.height, 1);
+            display.imports.wasm_display.surface_present(dispHandle, 0, 0, entry.width, entry.height, 1);
           }
           onPresent?.({
             swapchainId: scId,

@@ -3,7 +3,7 @@
 import { createGeneratedCodeImports } from "./GeneratedCodeImports.mjs";
 import { createPersistentCodeCache } from "./PersistentCodeCache.mjs";
 
-const DEFAULT_NAMESPACE = "wasm_code_arena_v1";
+const DEFAULT_NAMESPACE = "wasm_code_arena";
 const METHODS = ["create", "destroy", "publish", "release", "invoke"];
 const functionType = (parameters, results) => ({ parameters, results });
 
@@ -281,7 +281,7 @@ export function createWorkerImportProvider(options = {}, emit = ignoreMessage) {
             codeCache: cacheHost.cache,
           });
         }
-        return generated.imports.wasm_code_arena_v1;
+        return generated.imports.wasm_code_arena;
       };
       const functions = {
         create: () => generatedImports().create(),

@@ -29,7 +29,6 @@ alongside the standard Linux syscall interface:
 
 A host that opts into generated code uses `createGeneratedCodeImports`
 from `@wasys-dev/code-arena`. The returned adapter exposes
-`wasm_code_arena_v1` for memory64 modules. It owns the arena handles,
+`wasm_code_arena` for memory64 modules. It owns the arena handles,
 published generations and entry slots. Call `close()` when tearing down
-the execution environment. The legacy `fex_jit_v1` import namespace shares
-the same handles and lifetime.
+the execution environment.

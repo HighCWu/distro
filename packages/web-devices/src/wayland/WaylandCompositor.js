@@ -41,7 +41,7 @@ function resolveDamageBox(p, maxW, maxH) {
 /**
  * Private in-host Wayland compositor managing wl_compositor, wl_shm,
  * xdg_wm_base/xdg_toplevel, wl_seat (keyboard/pointer), and GPU/display
- * surface handoff into fex_disp_v1 / fex_gpu_v1.
+ * surface handoff into wasm_display / wasm_gpu.
  */
 export function createWaylandCompositor({
   memory,
@@ -334,7 +334,7 @@ export function createWaylandCompositor({
             buf.guestPtr,
             buf.stride,
           );
-          if (handle <= 0) throw new Error(`fex_disp_v1.surface_create failed: ${handle}`);
+          if (handle <= 0) throw new Error(`wasm_display.surface_create failed: ${handle}`);
           c.dispHandle = handle;
           display.surface_present(c.dispHandle, 0, 0, buf.width, buf.height, 1);
         } else {

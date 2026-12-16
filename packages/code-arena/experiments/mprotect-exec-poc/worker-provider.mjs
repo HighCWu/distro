@@ -3,7 +3,7 @@ import { createPosixExecArena } from "./posix-exec-arena.mjs";
 
 export const workerImportFunctions = [
   {
-    module: "wasm_exec_mem_v1",
+    module: "wasm_exec_mem",
     name: "exec_entry",
     parameters: [0x7e], // i64 ptr
     results: [0x7e], // i64 table slot
@@ -36,7 +36,7 @@ export function createWorkerImportProvider(options = {}) {
 
       return {
         imports: {
-          wasm_exec_mem_v1: {
+          wasm_exec_mem: {
             exec_entry(addr) {
               return BigInt(ensureArena().execEntry(addr));
             },
