@@ -22,8 +22,8 @@
     inherit pkgs;
     owner = "wasys-dev";
     repo = "linux";
-    rev = "a8ea6d8b6d8dd287ce97c2c3c2691e2a7ecfe85b";
-    hash = "sha256-4avBJzFTd0NQLia6+vSHLaNfHgLvUcXjrWyYs6UPEC4=";
+    rev = "7ef36a9b00e3777f6a800e5eb8471ce09224e34a";
+    hash = "sha256-orhKSFJpJjWWRGLRYB0o1btt6bCvhCKrh5W9CLYL7a4=";
   },
 }:
 
