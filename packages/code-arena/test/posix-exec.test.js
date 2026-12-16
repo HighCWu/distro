@@ -13,6 +13,7 @@ import {
   EPERM,
   F_SEAL_WRITE,
   LOOKUP_MEMORY_IMPORT_NAME,
+  MREMAP_DONTUNMAP,
   PROT_EXEC,
   PROT_READ,
   PROT_WRITE,
@@ -226,4 +227,139 @@ test("dynamicFastCutoff handles 100k+ static slots at fast-path speed and steps 
   // Previously registered overflow static slot 80000 STILL works via O(1) miss refill!
   assert.equal(inst.exports.call_raw(80000n, 10n), 35n);
   assert.ok(arena.stats().staticTlbRefills >= 1);
+});
+
+test("multi-Worker dynamicFastCutoff broadcasts step-down and rejects shared mem0 slice", () => {
+  const mem = new WebAssembly.Memory({ initial: 512n, maximum: 512n, shared: true, address: "i64" });
+  const sharedState = createSharedExecProcessState();
+
+  const tableA = new WebAssembly.Table({ initial: 100010n, maximum: 100010n, element: "anyfunc", address: "i64" });
+  const ltMemA = createPrivateLookupMemory(4096);
+  const ltA = createExecLookupTable({ memory: ltMemA, capacity: 4096, dynamicCutoff: true });
+
+  const tableB = new WebAssembly.Table({ initial: 100010n, maximum: 100010n, element: "anyfunc", address: "i64" });
+  const ltMemB = createPrivateLookupMemory(4096);
+  const ltB = createExecLookupTable({ memory: ltMemB, capacity: 4096, dynamicCutoff: true });
+
+  const arenaA = createPosixExecArena({
+    memory: mem, table: tableA, baseSlot: 16, maxSlots: 64, lookupTable: ltA, sharedState, missHandlerSlot: 2,
+  });
+  const arenaB = createPosixExecArena({
+    memory: mem, table: tableB, baseSlot: 16, maxSlots: 64, lookupTable: ltB, sharedState, missHandlerSlot: 2,
+  });
+  tableA.set(2n, createMissTrampoline((addr) => arenaA.resolveMiss(addr), { addressType: "i64" }));
+  tableB.set(2n, createMissTrampoline((addr) => arenaB.resolveMiss(addr), { addressType: "i64" }));
+
+  // Verify shared-mem0 guard: a third Worker reusing ltA's exact slice MUST throw!
+  const tableC = new WebAssembly.Table({ initial: 128n, maximum: 128n, element: "anyfunc", address: "i64" });
+  assert.throws(
+    () => createPosixExecArena({ memory: mem, table: tableC, baseSlot: 16, maxSlots: 32, lookupTable: ltA, sharedState }),
+    /share the same lookupTable slice/i,
+  );
+
+  const rw = rewriteCallIndirect(buildCallerWasm64(), {
+    lookupMemoryMode: "multi-memory",
+    lookupTableCapacity: ltA.capacity,
+    dynamicFastCutoff: true,
+    missHandlerSlot: 2,
+  });
+  const mod = new WebAssembly.Module(rw.wasmBytes);
+  const instA = new WebAssembly.Instance(mod, { env: { memory: mem, table: tableA, [LOOKUP_MEMORY_IMPORT_NAME]: ltMemA } });
+  const instB = new WebAssembly.Instance(mod, { env: { memory: mem, table: tableB, [LOOKUP_MEMORY_IMPORT_NAME]: ltMemB } });
+
+  tableA.set(80000n, instA.exports.static_fn);
+  tableB.set(80000n, instB.exports.static_fn);
+  arenaA.registerStaticRange(65536, 34464);
+  arenaB.registerStaticRange(65536, 34464);
+  assert.equal(ltB.getFastCutoff(), 100000n);
+
+  // Worker A maps code at 64 KiB -> broadcasts cutoff step-down to Worker B synchronously!
+  const buf = 0x10000;
+  const len = writeWfrgMulAdd(mem, buf, 4, 3);
+  assert.equal(arenaA.mprotect(buf, len, PROT_READ | PROT_EXEC), 0);
+  assert.equal(ltB.getFastCutoff(), 0x10000n);
+  assert.equal(instB.exports.call_raw(BigInt(buf), 10n), 43n);
+  assert.equal(instB.exports.call_raw(80000n, 10n), 35n);
+});
+
+test("memoryMaxPages honoring, MREMAP_DONTUNMAP, and setVmaName in procMaps() work cleanly", () => {
+  const mem = new WebAssembly.Memory({ initial: 512n, maximum: 2048n, shared: true, address: "i64" });
+  const table = new WebAssembly.Table({ initial: 128n, maximum: 128n, element: "anyfunc", address: "i64" });
+  const badArena = createPosixExecArena({
+    memory: mem, table, baseSlot: 16, maxSlots: 64, memoryMaxPages: 1024,
+  });
+  const arena = createPosixExecArena({
+    memory: mem, table, baseSlot: 16, maxSlots: 64, memoryMaxPages: 2048,
+  });
+
+  const buf1 = 0x100000;
+  const buf2 = 0x120000;
+  const len = writeWfrgMulAdd(mem, buf1, 6, 1);
+  // 1024 < 2048 triggers LinkError -> -EINVAL (-22), while 2048 succeeds
+  assert.equal(badArena.mprotect(buf1, len, PROT_READ | PROT_EXEC), -22);
+  assert.equal(arena.mprotect(buf1, len, PROT_READ | PROT_EXEC), 0);
+  assert.equal(arena.setVmaName(buf1, len, "jit-code-space"), 0);
+
+  let maps = arena.procMaps();
+  assert.equal(maps.length, 1);
+  assert.equal(maps[0].name, "jit-code-space");
+
+  new Uint8Array(mem.buffer, buf2, len).set(new Uint8Array(mem.buffer, buf1, len));
+  assert.equal(arena.mremap(buf1, len, buf2, len, MREMAP_DONTUNMAP), 0);
+  assert.equal(arena.execEntry(buf1), 0);
+  assert.equal(table.get(BigInt(arena.execEntry(buf2)))(10n), 61n);
+});
+
+test("DataCount (id=12) precedes Code (id=10) and splitSlowPath toggles resolveSlowFuncIdx", () => {
+  const magic = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
+  // Pure-import module containing DataCount (section 12, count=0) and no Code section (10)
+  const modWithDataCount = new Uint8Array([
+    ...magic,
+    ...sec(1, [1, 0x60, 1, 0x7e, 1, 0x7e]),
+    ...sec(2, [1, ...str("env"), ...str("memory"), 0x02, 0x07, ...lebU32(1), ...lebU32(1)]),
+    ...sec(12, [0]), // DataCount = 0
+  ]);
+
+  const rwSplit = rewriteCallIndirect(modWithDataCount, {
+    lookupMemoryMode: "multi-memory",
+    lookupTableCapacity: 4096,
+    splitSlowPath: true,
+  });
+  assert.equal(rwSplit.splitSlowPath, true);
+  assert.equal(rwSplit.resolveSlowFuncIdx, rwSplit.resolveFuncIdx + 1);
+  // Must validate cleanly in V8 (Code section 10 MUST follow DataCount section 12!)
+  assert.ok(new WebAssembly.Module(rwSplit.wasmBytes) instanceof WebAssembly.Module);
+
+  const rwMono = rewriteCallIndirect(modWithDataCount, {
+    lookupMemoryMode: "multi-memory",
+    lookupTableCapacity: 4096,
+    splitSlowPath: false,
+  });
+  assert.equal(rwMono.splitSlowPath, false);
+  assert.equal(rwMono.resolveSlowFuncIdx, -1);
+  assert.ok(new WebAssembly.Module(rwMono.wasmBytes) instanceof WebAssembly.Module);
+});
+
+test("O(1)/O(log N) indexing scales smoothly to 10,000 independent executable regions", () => {
+  const mem = new WebAssembly.Memory({ initial: 512n, maximum: 512n, shared: true, address: "i64" });
+  const table = new WebAssembly.Table({ initial: 10200n, maximum: 10200n, element: "anyfunc", address: "i64" });
+  const ltMem = createPrivateLookupMemory(16384);
+  const lt = createExecLookupTable({ memory: ltMem, capacity: 16384, maxLoadFactor: 0.7 });
+  const arena = createPosixExecArena({ memory: mem, table, baseSlot: 16, maxSlots: 10100, lookupTable: lt });
+
+  // Write identical WFRG body across 10,000 independent regions so cache hits keep compile fast
+  const baseStart = 0x100000;
+  for (let i = 0; i < 10000; i++) {
+    const addr = baseStart + i * 64;
+    const len = writeWfrgMulAdd(mem, addr, 3, 7);
+    assert.equal(arena.mprotect(addr, len, PROT_READ | PROT_EXEC), 0);
+  }
+  assert.equal(arena.stats().activeRegions, 10000);
+  assert.equal(arena.execEntry(baseStart + 9876 * 64) > 0, true);
+  assert.equal(arena.resolveMiss(baseStart + 5432 * 64) > 0n, true);
+  assert.equal(arena.procMaps().length, 10000);
+
+  // Partial range teardown across [5000..5100)
+  assert.equal(arena.mprotect(baseStart + 5000 * 64, 100 * 64, PROT_READ | PROT_WRITE), 0);
+  assert.equal(arena.stats().activeRegions, 9900);
 });

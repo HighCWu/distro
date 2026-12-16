@@ -7,6 +7,7 @@ export declare const PROT_WRITE: number;
 export declare const PROT_EXEC: number;
 export declare const MAP_FIXED: number;
 export declare const MAP_FIXED_NOREPLACE: number;
+export declare const MREMAP_DONTUNMAP: number;
 export declare const MADV_DONTNEED: number;
 export declare const MADV_FREE: number;
 export declare const F_SEAL_WRITE: number;
@@ -41,6 +42,7 @@ export interface CreatePosixExecArenaOptions {
   mdwe?: boolean;
   autoShootdown?: boolean;
   minExecAddr?: number | bigint;
+  memoryMaxPages?: number;
   abiKey?: string;
 }
 
@@ -51,6 +53,7 @@ export interface PosixExecMapEntry {
   active: boolean;
   sealed: boolean;
   entryCount: number;
+  name: string | null;
 }
 
 export interface PosixExecArenaStats {
@@ -77,6 +80,7 @@ export interface PosixExecArena {
   clearCache(addr: number | bigint, len: number | bigint): number;
   icacheFlush(addr: number | bigint, len: number | bigint): number;
   sealRegion(addr: number | bigint, len: number | bigint, seals?: number): number;
+  setVmaName(addr: number | bigint, len: number | bigint, name: string | null): number;
   pkeyAlloc(): number;
   pkeyMprotect(addr: number | bigint, len: number | bigint, prot: number, pkey?: number): number;
   procMaps(): PosixExecMapEntry[];
@@ -85,6 +89,7 @@ export interface PosixExecArena {
     oldLen: number | bigint,
     newAddr: number | bigint,
     newLen: number | bigint,
+    flags?: number,
   ): number;
   madvise(addr: number | bigint, len: number | bigint, advice: number): number;
   munmap(addr: number | bigint, len: number | bigint): number;

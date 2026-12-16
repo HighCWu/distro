@@ -12,6 +12,7 @@ export const PROT_EXEC = 0x4;
 
 export const MAP_FIXED = 0x10;
 export const MAP_FIXED_NOREPLACE = 0x100000;
+export const MREMAP_DONTUNMAP = 4;
 export const MADV_DONTNEED = 4;
 export const MADV_FREE = 8;
 export const F_SEAL_WRITE = 0x02;
@@ -30,6 +31,8 @@ export function createSharedExecProcessState() {
     epochView: new Int32Array(new SharedArrayBuffer(4)),
     invalidations: [],
     workers: new Set(),
+    lookupSlices: [],
+    cutoffCap: null,
   };
 }
 
@@ -49,9 +52,11 @@ export function createPosixExecArena({
   mdwe = false,
   autoShootdown = true,
   minExecAddr = undefined,
+  memoryMaxPages = undefined,
   abiKey = "posix-exec-poc-v1",
   initialRegions = null,
   initialLazyVmas = null,
+  initialStaticOverflowRanges = null,
 } = {}) {
   if (!(memory instanceof WebAssembly.Memory)) {
     throw new TypeError("memory must be a WebAssembly.Memory");
@@ -67,17 +72,39 @@ export function createPosixExecArena({
     );
   }
 
+  if (sharedState && lookupTable) {
+    for (const s of sharedState.lookupSlices) {
+      if (s.memory === lookupTable.memory && s.baseOffset === lookupTable.baseOffset) {
+        throw new Error(
+          "multi-Worker processes cannot share the same lookupTable slice across distinct WebAssembly.Tables; use per-Worker private memory 1",
+        );
+      }
+    }
+    sharedState.lookupSlices.push({ memory: lookupTable.memory, baseOffset: lookupTable.baseOffset });
+    if (sharedState.cutoffCap !== null && lookupTable.hasDynamicCutoff && sharedState.cutoffCap < lookupTable.getFastCutoff()) {
+      lookupTable.setFastCutoff(sharedState.cutoffCap);
+    }
+  }
+
   const registry = sharedState ? sharedState.registry : sharedRegistry;
   const freeSlots = [];
   for (let s = baseSlot + maxSlots; s >= baseSlot + 1; s--) {
     freeSlots.push(s);
   }
 
-  // Active regions in this Worker: start -> { start, end, slot, bindings, compiledModule, generation }
+  // Active regions in this Worker: start -> { start, end, slot, bindings, compiledModule, generation, vmaName }
   const regions = new Map();
-  // Lazy PROT_EXEC VMAs (from mmap(PROT_EXEC) / memfd dual-mapping / clearCache): start -> { start, end }
+  // Sorted interval index for O(log N) overlap queries + O(1) bindingByAddr lookup
+  const sortedRegions = [];
+  let maxRegionLen = 0n;
+  const bindingByAddr = new Map();
+  // Lazy PROT_EXEC VMAs (from mmap(PROT_EXEC) / memfd dual-mapping / clearCache): start -> { start, end, sealed, vmaName }
   const lazyVmas = new Map();
 
+  const effectiveMemoryMaxPages =
+    memoryMaxPages !== undefined
+      ? Number(memoryMaxPages)
+      : Math.max(262144, Math.ceil(memory.buffer.byteLength / 65536));
   const minAddr =
     minExecAddr !== undefined
       ? BigInt(minExecAddr)
@@ -95,10 +122,70 @@ export function createPosixExecArena({
   let tlbRefills = 0;
   let staticTlbRefills = 0;
   let activeEntries = 0;
-  const staticOverflowRanges = [];
+  const staticOverflowRanges = Array.isArray(initialStaticOverflowRanges)
+    ? initialStaticOverflowRanges.map((r) => ({ start: r.start, end: r.end }))
+    : [];
 
   function allocSlot() {
     return freeSlots.length > 0 ? freeSlots.pop() : 0;
+  }
+
+  function insertSortedRegion(region) {
+    const len = region.end - region.start;
+    if (len > maxRegionLen) maxRegionLen = len;
+    let lo = 0;
+    let hi = sortedRegions.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (sortedRegions[mid].start < region.start) lo = mid + 1;
+      else hi = mid;
+    }
+    sortedRegions.splice(lo, 0, region);
+  }
+
+  function removeSortedRegion(region) {
+    let lo = 0;
+    let hi = sortedRegions.length - 1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >>> 1;
+      const cur = sortedRegions[mid];
+      if (cur === region) {
+        sortedRegions.splice(mid, 1);
+        if (sortedRegions.length === 0) maxRegionLen = 0n;
+        return;
+      }
+      if (cur.start < region.start) lo = mid + 1;
+      else if (cur.start > region.start) hi = mid - 1;
+      else {
+        // Fallback linear scan around equal starts
+        for (let i = mid; i >= 0 && sortedRegions[i].start === region.start; i--) {
+          if (sortedRegions[i] === region) { sortedRegions.splice(i, 1); return; }
+        }
+        for (let i = mid + 1; i < sortedRegions.length && sortedRegions[i].start === region.start; i++) {
+          if (sortedRegions[i] === region) { sortedRegions.splice(i, 1); return; }
+        }
+        return;
+      }
+    }
+  }
+
+  function collectOverlappingRegions(start, end) {
+    const out = [];
+    if (sortedRegions.length === 0) return out;
+    const minStart = start > maxRegionLen ? start - maxRegionLen : 0n;
+    let lo = 0;
+    let hi = sortedRegions.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (sortedRegions[mid].start < minStart) lo = mid + 1;
+      else hi = mid;
+    }
+    for (let i = lo; i < sortedRegions.length; i++) {
+      const r = sortedRegions[i];
+      if (r.start >= end) break;
+      if (r.end > start) out.push(r);
+    }
+    return out;
   }
 
   function isRegisteredStaticOverflow(addr) {
@@ -110,17 +197,25 @@ export function createPosixExecArena({
   }
 
   function lowerDynamicCutoffForExec(start) {
-    if (!lookupTable || !lookupTable.hasDynamicCutoff) return;
-    const curCutoff = lookupTable.getFastCutoff();
-    if (start < curCutoff) {
-      const nextCutoff = start > minAddr ? start : minAddr;
+    const nextCutoff = start > minAddr ? start : minAddr;
+    if (lookupTable && lookupTable.hasDynamicCutoff && nextCutoff < lookupTable.getFastCutoff()) {
       lookupTable.setFastCutoff(nextCutoff);
+    }
+    if (sharedState && (sharedState.cutoffCap === null || nextCutoff < sharedState.cutoffCap)) {
+      sharedState.cutoffCap = nextCutoff;
+      const nextEpoch = Atomics.add(sharedState.epochView, 0, 1) + 1;
+      sharedState.invalidations.push({ epoch: nextEpoch, start: 0n, end: 0n, cutoffCap: nextCutoff });
+      localEpoch = nextEpoch;
+      if (autoShootdown) {
+        membarrier();
+      }
     }
   }
 
   function hasSealedOverlap(start, end) {
-    for (const region of regions.values()) {
-      if (region.sealed && region.start < end && start < region.end) return true;
+    const overlapping = collectOverlappingRegions(start, end);
+    for (let i = 0; i < overlapping.length; i++) {
+      if (overlapping[i].sealed) return true;
     }
     for (const vma of lazyVmas.values()) {
       if (vma.sealed && vma.start < end && start < vma.end) return true;
@@ -134,9 +229,7 @@ export function createPosixExecArena({
   }
 
   function hasOverlappingMapping(start, end) {
-    for (const region of regions.values()) {
-      if (region.start < end && start < region.end) return true;
-    }
+    if (collectOverlappingRegions(start, end).length > 0) return true;
     for (const vma of lazyVmas.values()) {
       if (vma.start < end && start < vma.end) return true;
     }
@@ -155,9 +248,8 @@ export function createPosixExecArena({
     let hadOverlap = false;
     const overlappedSpans = [];
 
-    for (const region of Array.from(regions.values())) {
+    for (const region of collectOverlappingRegions(start, end)) {
       if (skipSealed && region.sealed) continue;
-      if (!(region.start < end && start < region.end)) continue;
 
       const removed = [];
       const kept = [];
@@ -176,6 +268,7 @@ export function createPosixExecArena({
       for (const b of removed) {
         table.set(tableIndex(b.slot), null);
         freeSlots.push(b.slot);
+        bindingByAddr.delete(b.addr);
         if (lookupTable) lookupTable.delete(b.addr);
         if (!localOnly && registry) registry.delete(b.addr);
         activeEntries--;
@@ -183,6 +276,7 @@ export function createPosixExecArena({
 
       if (kept.length === 0) {
         regions.delete(region.start);
+        removeSortedRegion(region);
         totalReleases++;
       } else {
         region.bindings = kept;
@@ -241,8 +335,15 @@ export function createPosixExecArena({
     let replayed = 0;
     for (const inv of sharedState.invalidations) {
       if (inv.epoch > localEpoch && inv.epoch <= curEpoch) {
-        releaseOverlapping(inv.start, inv.end, { localOnly: true });
-        removeOverlappingLazy(inv.start, inv.end, { localOnly: true });
+        if (inv.cutoffCap !== undefined && lookupTable && lookupTable.hasDynamicCutoff) {
+          if (inv.cutoffCap < lookupTable.getFastCutoff()) {
+            lookupTable.setFastCutoff(inv.cutoffCap);
+          }
+        }
+        if (inv.end > inv.start) {
+          releaseOverlapping(inv.start, inv.end, { localOnly: true });
+          removeOverlappingLazy(inv.start, inv.end, { localOnly: true });
+        }
         replayed++;
       }
     }
@@ -331,14 +432,21 @@ export function createPosixExecArena({
       }
 
       activeEntries += bindings.length;
-      regions.set(start, {
+      const newRegion = {
         start,
         end: effectiveEnd,
         slot: bindings[0].slot,
         bindings,
         compiledModule,
         generation: ++generation,
-      });
+        sealed: false,
+        vmaName: null,
+      };
+      regions.set(start, newRegion);
+      insertSortedRegion(newRegion);
+      for (let i = 0; i < bindings.length; i++) {
+        bindingByAddr.set(bindings[i].addr, { region: newRegion, binding: bindings[i] });
+      }
       return 0;
     } catch {
       for (const s of allocatedSlots) {
@@ -360,6 +468,7 @@ export function createPosixExecArena({
         importMemory: true,
         importTable,
         memory64: true,
+        maxPages: effectiveMemoryMaxPages,
       });
 
       if (rewriteJitModules && lookupTable) {
@@ -511,11 +620,9 @@ export function createPosixExecArena({
     if (size === 0n || start < 0n || (seals & F_SEAL_WRITE) === 0) return EINVAL;
     const end = start + size;
     let matched = 0;
-    for (const region of regions.values()) {
-      if (region.start < end && start < region.end) {
-        region.sealed = true;
-        matched++;
-      }
+    for (const region of collectOverlappingRegions(start, end)) {
+      region.sealed = true;
+      matched++;
     }
     for (const vma of lazyVmas.values()) {
       if (vma.start < end && start < vma.end) {
@@ -534,6 +641,26 @@ export function createPosixExecArena({
     return matched > 0 ? 0 : EINVAL;
   }
 
+  function setVmaName(addr, len, name) {
+    const start = BigInt(addr);
+    const size = BigInt(len);
+    if (size === 0n || start < 0n) return EINVAL;
+    const end = start + size;
+    const label = name === null || name === undefined ? null : String(name);
+    let matched = 0;
+    for (const region of collectOverlappingRegions(start, end)) {
+      region.vmaName = label;
+      matched++;
+    }
+    for (const vma of lazyVmas.values()) {
+      if (vma.start < end && start < vma.end) {
+        vma.vmaName = label;
+        matched++;
+      }
+    }
+    return matched > 0 ? 0 : EINVAL;
+  }
+
   function pkeyAlloc() {
     return ENOSPC;
   }
@@ -545,7 +672,7 @@ export function createPosixExecArena({
 
   function procMaps() {
     const out = [];
-    for (const r of regions.values()) {
+    for (const r of sortedRegions) {
       out.push({
         start: r.start,
         end: r.end,
@@ -553,6 +680,7 @@ export function createPosixExecArena({
         active: true,
         sealed: Boolean(r.sealed),
         entryCount: r.bindings.length,
+        name: r.vmaName ?? null,
       });
     }
     for (const v of lazyVmas.values()) {
@@ -563,13 +691,14 @@ export function createPosixExecArena({
         active: false,
         sealed: Boolean(v.sealed),
         entryCount: 0,
+        name: v.vmaName ?? null,
       });
     }
     out.sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0));
     return out;
   }
 
-  function mremap(oldAddr, oldLen, newAddr, newLen) {
+  function mremap(oldAddr, oldLen, newAddr, newLen, _flags = 0) {
     const oldStart = BigInt(oldAddr);
     const oldSize = BigInt(oldLen);
     const newStart = BigInt(newAddr);
@@ -588,16 +717,19 @@ export function createPosixExecArena({
     if (region) {
       const oldEnd = region.end;
       regions.delete(oldStart);
+      removeSortedRegion(region);
       if (newStart !== oldStart) {
         releaseOverlapping(newStart, newEnd);
       }
       const delta = newStart - oldStart;
       const entrySpecs = region.bindings.map(({ exportName, offset }) => ({ exportName, offset }));
       for (const b of region.bindings) {
+        bindingByAddr.delete(b.addr);
         if (lookupTable) lookupTable.delete(b.addr);
         if (registry) registry.delete(b.addr);
         b.addr += delta;
         b.endAddr += delta;
+        bindingByAddr.set(b.addr, { region, binding: b });
         if (lookupTable) lookupTable.set(b.addr, b.slot);
         if (registry) {
           registry.set(b.addr, {
@@ -611,6 +743,7 @@ export function createPosixExecArena({
       region.start = newStart;
       region.end = newEnd;
       regions.set(newStart, region);
+      insertSortedRegion(region);
       if (sharedState) {
         const nextEpoch = Atomics.add(sharedState.epochView, 0, 1) + 1;
         sharedState.invalidations.push({ epoch: nextEpoch, start: oldStart, end: oldEnd });
@@ -669,23 +802,11 @@ export function createPosixExecArena({
     syncWorker();
 
     // O(1) L1 Exec-TLB refill for active functions evicted from bounded lookupTable
-    for (const r of regions.values()) {
-      if (target >= r.start && target < r.end) {
-        const hit = r.bindings.find((b) => b.addr === target);
-        if (hit) {
-          if (lookupTable) lookupTable.set(target, hit.slot);
-          tlbRefills++;
-          return BigInt(hit.slot);
-        }
-      }
-    }
-
-    // O(1) L1 Exec-TLB refill for overflow static slots >= fastCutoff
-    if (isRegisteredStaticOverflow(target)) {
-      if (lookupTable) lookupTable.set(target, target);
+    const localHit = bindingByAddr.get(target);
+    if (localHit) {
+      if (lookupTable) lookupTable.set(target, localHit.binding.slot);
       tlbRefills++;
-      staticTlbRefills++;
-      return target;
+      return BigInt(localHit.binding.slot);
     }
 
     if (registry) {
@@ -737,6 +858,14 @@ export function createPosixExecArena({
       return target;
     }
 
+    // O(1) L1 Exec-TLB refill for overflow static slots >= fastCutoff
+    if (isRegisteredStaticOverflow(target)) {
+      if (lookupTable) lookupTable.set(target, target);
+      tlbRefills++;
+      staticTlbRefills++;
+      return target;
+    }
+
     return target;
   }
 
@@ -746,14 +875,12 @@ export function createPosixExecArena({
       const slot = lookupTable.get(target);
       if (slot !== 0n) return Number(slot);
     }
+    const hit = bindingByAddr.get(target);
+    if (hit) return hit.binding.slot;
     const exact = regions.get(target);
     if (exact) return exact.slot;
-    for (const r of regions.values()) {
-      for (const b of r.bindings) {
-        if (b.addr === target) return b.slot;
-      }
-      if (target >= r.start && target < r.end) return r.slot;
-    }
+    const overlapping = collectOverlappingRegions(target, target + 1n);
+    if (overlapping.length > 0) return overlapping[0].slot;
     return 0;
   }
 
@@ -801,9 +928,11 @@ export function createPosixExecArena({
       mdwe: childOptions.mdwe ?? mdweEnabled,
       autoShootdown: childOptions.autoShootdown ?? autoShootdown,
       minExecAddr: childOptions.minExecAddr ?? minAddr,
+      memoryMaxPages: childOptions.memoryMaxPages ?? effectiveMemoryMaxPages,
       abiKey: childOptions.abiKey ?? abiKey,
       initialRegions: inheritedRegions,
       initialLazyVmas: inheritedLazyVmas,
+      initialStaticOverflowRanges: staticOverflowRanges,
     });
   }
 
@@ -826,7 +955,12 @@ export function createPosixExecArena({
     }
     if (lookupTable.hasDynamicCutoff) {
       const curCutoff = lookupTable.getFastCutoff();
-      if (s + 1n > curCutoff && !hasOverlappingMapping(curCutoff, s + 1n)) {
+      const cap = sharedState?.cutoffCap;
+      if (
+        s + 1n > curCutoff &&
+        (cap === null || cap === undefined || s + 1n <= cap) &&
+        !hasOverlappingMapping(curCutoff, s + 1n)
+      ) {
         lookupTable.setFastCutoff(s + 1n);
         return true;
       }
@@ -845,7 +979,12 @@ export function createPosixExecArena({
     }
     if (lookupTable.hasDynamicCutoff) {
       const curCutoff = lookupTable.getFastCutoff();
-      if (end > curCutoff && !hasOverlappingMapping(curCutoff, end)) {
+      const cap = sharedState?.cutoffCap;
+      if (
+        end > curCutoff &&
+        (cap === null || cap === undefined || end <= cap) &&
+        !hasOverlappingMapping(curCutoff, end)
+      ) {
         lookupTable.setFastCutoff(end);
         return Number(end - effectiveStart);
       }
@@ -859,6 +998,7 @@ export function createPosixExecArena({
     clearCache,
     icacheFlush: clearCache,
     sealRegion,
+    setVmaName,
     pkeyAlloc,
     pkeyMprotect,
     procMaps,

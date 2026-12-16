@@ -91,13 +91,21 @@ function skipName(bytes, pos) {
   return { name: new TextDecoder().decode(bytes.subarray(next, next + len)), pos: next + len };
 }
 
-function encodeSection(id, payload) {
-  const lenLeb = encodeLebU32(payload.length);
-  const out = new Uint8Array(1 + lenLeb.length + payload.length);
-  out[0] = id;
-  out.set(lenLeb, 1);
-  out.set(payload, 1 + lenLeb.length);
-  return out;
+function lebU32Len(n) {
+  let v = n >>> 0;
+  let len = 1;
+  while ((v >>>= 7) !== 0) len++;
+  return len;
+}
+
+function sectionOrder(id) {
+  // Wasm DataCount (section 12) must appear strictly before Code (10) and after Element (9).
+  return id === 12 ? 9.5 : id;
+}
+
+function findSectionInsertIndex(sections, targetId) {
+  const targetOrd = sectionOrder(targetId);
+  return sections.findIndex((s) => s.id !== 0 && sectionOrder(s.id) > targetOrd);
 }
 
 function skipMemArg(bytes, pos) {
@@ -247,9 +255,62 @@ function skipLocals(body) {
   return pos;
 }
 
+function makeCutoffOperand({
+  isTable64,
+  isLookupMem64,
+  lookupMemIdx,
+  lookupTableBase,
+  lookupTableCapacity,
+  fastCutoff,
+  dynamicFastCutoff,
+}) {
+  const tablePtrConst = (val) => (isTable64 ? [0x42, ...encodeLebS64(val)] : [0x41, ...encodeLebS64(val)]);
+  const tablePtrFromI64 = isTable64 ? [] : [0xa7];
+  if (!dynamicFastCutoff) return tablePtrConst(fastCutoff);
+  const cutoffOffBig = BigInt(lookupTableBase) + BigInt(lookupTableCapacity) * 16n;
+  return lookupMemIdx > 0
+    ? [0x41, 0x00, 0x29, 0x43, ...encodeLebU32(lookupMemIdx), ...encodeLebU32(Number(cutoffOffBig)), ...tablePtrFromI64]
+    : [...(isLookupMem64 ? [0x42, 0x00] : [0x41, 0x00]), 0x29, 0x03, ...encodeLebU64(cutoffOffBig), ...tablePtrFromI64];
+}
+
+function buildFastStubBody({
+  isTable64,
+  isLookupMem64,
+  lookupMemIdx,
+  lookupTableBase,
+  lookupTableCapacity,
+  fastCutoff,
+  dynamicFastCutoff = false,
+  resolveSlowIdx,
+}) {
+  const tablePtrLtU = isTable64 ? 0x53 : 0x49;
+  const cutoffOperand = makeCutoffOperand({
+    isTable64,
+    isLookupMem64,
+    lookupMemIdx,
+    lookupTableBase,
+    lookupTableCapacity,
+    fastCutoff,
+    dynamicFastCutoff,
+  });
+  return new Uint8Array([
+    0x00, // 0 locals
+    0x20, 0x00,
+    ...cutoffOperand,
+    tablePtrLtU,
+    0x04, 0x40,
+      0x20, 0x00,
+      0x0f,
+    0x0b,
+    0x20, 0x00,
+    0x12, ...encodeLebU32(resolveSlowIdx), // return_call $resolve_slow
+    0x0b,
+  ]);
+}
+
 /**
  * Peak-performance `$__wasys_resolve_fn_ptr(p: ptrType) -> ptrType`:
- *  1. Fast path: `if (p < fastCutoff) return p;`
+ *  1. Optional fast path: `if (p < fastCutoff) return p;` (omitted when split into resolve_fast)
  *  2. Fibonacci multiplicative hash: `idx = (u64(p) * FIB_MULT_64) >> (64 - log2Cap)`
  *  3. Folded memarg.offset + peeled Probe #0 outside loop (zero loop/step init on hit!)
  *  4. Cold linear probe loop (1..63) + optional `missHandlerSlot` fallback via `call_indirect`
@@ -262,6 +323,7 @@ function buildResolverBody({
   lookupTableCapacity,
   fastCutoff,
   dynamicFastCutoff = false,
+  skipFastPath = false,
   missHandlerSlot,
   resolveTypeIdx,
 }) {
@@ -286,12 +348,25 @@ function buildResolverBody({
   const lookupPtrFromI64 = isLookupMem64 ? [] : [0xa7];
   const lookupPtrType = isLookupMem64 ? VALTYPE_I64 : VALTYPE_I32;
 
-  const cutoffOffBig = baseBig + BigInt(lookupTableCapacity) * 16n;
-  const cutoffOperand = dynamicFastCutoff
-    ? (lookupMemIdx > 0
-        ? [0x41, 0x00, 0x29, 0x43, ...encodeLebU32(lookupMemIdx), ...encodeLebU32(Number(cutoffOffBig)), ...tablePtrFromI64]
-        : [...(isLookupMem64 ? [0x42, 0x00] : [0x41, 0x00]), 0x29, 0x03, ...encodeLebU64(cutoffOffBig), ...tablePtrFromI64])
-    : tablePtrConst(fastCutoff);
+  const fastPathBlock = skipFastPath
+    ? []
+    : [
+        0x20, 0x00,
+        ...makeCutoffOperand({
+          isTable64,
+          isLookupMem64,
+          lookupMemIdx,
+          lookupTableBase,
+          lookupTableCapacity,
+          fastCutoff,
+          dynamicFastCutoff,
+        }),
+        tablePtrLtU,
+        0x04, 0x40,
+          0x20, 0x00,
+          0x0f,
+        0x0b,
+      ];
 
   const missReturn = missHandlerSlot > 0
     ? [
@@ -316,14 +391,8 @@ function buildResolverBody({
     0x01, VALTYPE_I64,
     0x01, VALTYPE_I32,
 
-    // 1. Fast path: if (p < fastCutoff) return p;
-    0x20, 0x00,
-    ...cutoffOperand,
-    tablePtrLtU,
-    0x04, 0x40,
-      0x20, 0x00,
-      0x0f,
-    0x0b,
+    // 1. Fast path (when not split)
+    ...fastPathBlock,
 
     // 2. Fibonacci hash + peeled Probe #0
     0x20, 0x00,
@@ -448,6 +517,7 @@ export function rewriteCallIndirect(
     lookupTableCapacity = 4096,
     fastCutoff = DEFAULT_FAST_CUTOFF,
     dynamicFastCutoff = false,
+    splitSlowPath = true,
     missHandlerSlot = 0,
     lookupMemoryMode = "mem0",
     prepareTableForExec = false,
@@ -500,6 +570,7 @@ export function rewriteCallIndirect(
       rewrittenFunctions: 0,
       totalFunctions: 0,
       resolveFuncIdx: -1,
+      resolveSlowFuncIdx: -1,
       deltaMap: [],
       lookupMemoryMode,
       lookupMemIdx: lookupMemoryMode === "multi-memory" ? 1 : 0,
@@ -508,6 +579,7 @@ export function rewriteCallIndirect(
       exportedTableName: null,
       tableUnlocked: false,
       dynamicFastCutoff: Boolean(dynamicFastCutoff),
+      splitSlowPath: Boolean(splitSlowPath),
     };
   }
 
@@ -728,33 +800,57 @@ export function rewriteCallIndirect(
     });
   }
 
+  const addedFuncCount = splitSlowPath ? 2 : 1;
   let funcSec = sections.find((s) => s.id === 3);
   let numDefinedFuncs = 0;
   if (funcSec) {
     const [oldCount, pRest] = readLebU32(funcSec.payload, 0);
     numDefinedFuncs = oldCount;
-    const newCountLeb = encodeLebU32(oldCount + 1);
+    const newCountLeb = encodeLebU32(oldCount + addedFuncCount);
     const rest = funcSec.payload.subarray(pRest);
     const typeLeb = encodeLebU32(resolveTypeIdx);
-    const newPayload = new Uint8Array(newCountLeb.length + rest.length + typeLeb.length);
+    const newPayload = new Uint8Array(newCountLeb.length + rest.length + typeLeb.length * addedFuncCount);
     newPayload.set(newCountLeb, 0);
     newPayload.set(rest, newCountLeb.length);
-    newPayload.set(typeLeb, newCountLeb.length + rest.length);
+    let tOff = newCountLeb.length + rest.length;
+    for (let k = 0; k < addedFuncCount; k++) {
+      newPayload.set(typeLeb, tOff);
+      tOff += typeLeb.length;
+    }
     funcSec.payload = newPayload;
   } else {
     const typeLeb = encodeLebU32(resolveTypeIdx);
-    const newPayload = new Uint8Array([0x01, ...typeLeb]);
-    const insertAt = sections.findIndex((s) => s.id > 3);
+    const newPayload = new Uint8Array(1 + typeLeb.length * addedFuncCount);
+    newPayload[0] = addedFuncCount;
+    let tOff = 1;
+    for (let k = 0; k < addedFuncCount; k++) {
+      newPayload.set(typeLeb, tOff);
+      tOff += typeLeb.length;
+    }
+    const insertAt = findSectionInsertIndex(sections, 3);
     sections.splice(insertAt === -1 ? sections.length : insertAt, 0, { id: 3, payload: newPayload });
   }
 
   const resolveFuncIdx = numImportedFuncs + numDefinedFuncs;
+  const resolveSlowFuncIdx = splitSlowPath ? resolveFuncIdx + 1 : -1;
   const callResolveInstr = new Uint8Array([0x10, ...encodeLebU32(resolveFuncIdx)]);
 
   const deltaMap = [];
   let rewrittenSites = 0;
   let rewrittenFunctions = 0;
 
+  const fastStubBody = splitSlowPath
+    ? buildFastStubBody({
+        isTable64,
+        isLookupMem64,
+        lookupMemIdx,
+        lookupTableBase: effectiveLookupBase,
+        lookupTableCapacity,
+        fastCutoff,
+        dynamicFastCutoff: Boolean(dynamicFastCutoff),
+        resolveSlowIdx: resolveSlowFuncIdx,
+      })
+    : null;
   const resolverBody = buildResolverBody({
     isTable64,
     isLookupMem64,
@@ -763,14 +859,16 @@ export function rewriteCallIndirect(
     lookupTableCapacity,
     fastCutoff,
     dynamicFastCutoff: Boolean(dynamicFastCutoff),
+    skipFastPath: Boolean(splitSlowPath),
     missHandlerSlot,
     resolveTypeIdx,
   });
 
   const codeSec = sections.find((s) => s.id === 10);
   const origCodeLen = codeSec ? codeSec.payload.length : 0;
-  let codeBuf = new Uint8Array(Math.max(4096, Math.ceil(origCodeLen * 1.08) + resolverBody.length + 1024));
-  let codePos = writeLebU32(codeBuf, 0, numDefinedFuncs + 1);
+  const extraCodeLen = (fastStubBody ? fastStubBody.length + 5 : 0) + resolverBody.length + 1024;
+  let codeBuf = new Uint8Array(Math.max(4096, Math.ceil(origCodeLen * 1.08) + extraCodeLen));
+  let codePos = writeLebU32(codeBuf, 0, numDefinedFuncs + addedFuncCount);
 
   const ensureCodeCap = (extra) => {
     if (codePos + extra <= codeBuf.length) return;
@@ -859,6 +957,12 @@ export function rewriteCallIndirect(
     }
   }
 
+  if (fastStubBody) {
+    ensureCodeCap(5 + fastStubBody.length);
+    codePos = writeLebU32(codeBuf, codePos, fastStubBody.length);
+    codeBuf.set(fastStubBody, codePos);
+    codePos += fastStubBody.length;
+  }
   ensureCodeCap(5 + resolverBody.length);
   codePos = writeLebU32(codeBuf, codePos, resolverBody.length);
   codeBuf.set(resolverBody, codePos);
@@ -868,7 +972,7 @@ export function rewriteCallIndirect(
   if (codeSec) {
     codeSec.payload = newCodePayload;
   } else {
-    const insertAt = sections.findIndex((s) => s.id > 10);
+    const insertAt = findSectionInsertIndex(sections, 10);
     sections.splice(insertAt === -1 ? sections.length : insertAt, 0, {
       id: 10,
       payload: newCodePayload,
@@ -880,18 +984,22 @@ export function rewriteCallIndirect(
   const customPayload = new Uint8Array(nameLenLeb.length + nameRaw.length + 1);
   customPayload.set(nameLenLeb, 0);
   customPayload.set(nameRaw, nameLenLeb.length);
-  customPayload[nameLenLeb.length + nameRaw.length] = 3; // version 3 (fib + peeled probe0 + multi-mem/single-buf)
+  customPayload[nameLenLeb.length + nameRaw.length] = 4; // version 4 (split resolve_fast/slow + datacount order)
   sections.push({ id: 0, payload: customPayload });
 
-  const encodedSections = sections.map((s) => encodeSection(s.id, s.payload));
+  // Zero-double-copy final assembly directly into output Uint8Array
   let totalSize = WASM_MAGIC.length;
-  for (const es of encodedSections) totalSize += es.length;
+  for (const s of sections) {
+    totalSize += 1 + lebU32Len(s.payload.length) + s.payload.length;
+  }
   const out = new Uint8Array(totalSize);
   out.set(WASM_MAGIC, 0);
   let outPos = WASM_MAGIC.length;
-  for (const es of encodedSections) {
-    out.set(es, outPos);
-    outPos += es.length;
+  for (const s of sections) {
+    out[outPos++] = s.id;
+    outPos = writeLebU32(out, outPos, s.payload.length);
+    out.set(s.payload, outPos);
+    outPos += s.payload.length;
   }
 
   return {
@@ -899,8 +1007,9 @@ export function rewriteCallIndirect(
     alreadyInstrumented: false,
     rewrittenSites,
     rewrittenFunctions,
-    totalFunctions: numDefinedFuncs + 1,
+    totalFunctions: numDefinedFuncs + addedFuncCount,
     resolveFuncIdx,
+    resolveSlowFuncIdx,
     deltaMap,
     lookupMemoryMode,
     lookupMemIdx,
@@ -909,6 +1018,7 @@ export function rewriteCallIndirect(
     exportedTableName,
     tableUnlocked,
     dynamicFastCutoff: Boolean(dynamicFastCutoff),
+    splitSlowPath: Boolean(splitSlowPath),
   };
 }
 
