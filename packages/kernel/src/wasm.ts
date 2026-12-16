@@ -108,6 +108,10 @@ export interface UserContext {
   fork_continuation?: ForkSnapshot;
   /** Optional WIPEONFORK ranges read in parent so child fork copy skips them zero-RSS. */
   fork_wipe_ranges?: readonly { address: number; length: number }[];
+  /** Optional per-provider metadata produced by WorkerImportProvider.transformModule(). */
+  transformMeta?: ReadonlyMap<string, unknown>;
+  /** Optional SharedArrayBuffer coordinating cross-Worker executable arena state. */
+  execSab?: SharedArrayBuffer;
   dynamic?: {
     table: WasmTableType;
     signatures: Map<string, string>;

@@ -45,6 +45,10 @@
       "types": "./src/posix-exec.d.ts",
       "default": "./src/posix-exec.js"
     },
+    "./posix-exec-worker": {
+      "types": "./src/posix-exec-worker-provider.d.ts",
+      "default": "./src/posix-exec-worker-provider.js"
+    },
     "./worker": {
       "types": "./src/worker-imports.d.ts",
       "default": "./src/worker-imports.js"

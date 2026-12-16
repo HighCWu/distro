@@ -20,8 +20,9 @@ export interface RewriteCallIndirectOptions {
   splitSlowPath?: boolean;
   inlineFastCheck?: boolean;
   targetTables?: number[];
-  missHandlerSlot?: number;
+  missHandlerSlot?: number | "auto";
   lookupMemoryMode?: "mem0" | "multi-memory";
+  lookupMemoryImportModule?: string;
   prepareTableForExec?: boolean;
   addressType?: "i32" | "i64";
   tableAddressType?: "i32" | "i64";
@@ -45,6 +46,9 @@ export interface RewriteCallIndirectResult {
   dynamicFastCutoff: boolean;
   splitSlowPath: boolean;
   inlineFastCheck: boolean;
+  missHandlerSlot: number;
+  table0InitialSize: number;
+  lookupMemoryImportModule: string;
 }
 
 export declare function findCallIndirectSites(

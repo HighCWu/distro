@@ -95,9 +95,11 @@ function skipLeb(bytes, pos) {
 
 function skipLimits(bytes, pos) {
   const flags = bytes[pos++];
+  const pMinStart = pos;
   pos = skipLeb(bytes, pos); // min
+  const min = pos - pMinStart <= 5 ? readLebU32(bytes, pMinStart)[0] : 0;
   if ((flags & 0x01) !== 0) pos = skipLeb(bytes, pos); // max
-  return { flags, pos };
+  return { flags, min, pos };
 }
 
 function skipName(bytes, pos) {
@@ -629,6 +631,7 @@ export function rewriteCallIndirect(
     targetTables = [0],
     missHandlerSlot = 0,
     lookupMemoryMode = "mem0",
+    lookupMemoryImportModule = LOOKUP_MEMORY_IMPORT_MODULE,
     prepareTableForExec = false,
     addressType,
     tableAddressType,
@@ -690,6 +693,9 @@ export function rewriteCallIndirect(
       dynamicFastCutoff: Boolean(dynamicFastCutoff),
       splitSlowPath: Boolean(splitSlowPath),
       inlineFastCheck: Boolean(inlineFastCheck),
+      missHandlerSlot: 0,
+      table0InitialSize: 0,
+      lookupMemoryImportModule,
     };
   }
 
@@ -700,6 +706,7 @@ export function rewriteCallIndirect(
   let definedMemoryCount = 0;
   let detectedMemory64 = null;
   let detectedTable64 = null;
+  let table0InitialSize = null;
 
   for (const sec of sections) {
     if (sec.id === 2) {
@@ -718,6 +725,9 @@ export function rewriteCallIndirect(
           const lim = skipLimits(sec.payload, p);
           if (detectedTable64 === null) {
             detectedTable64 = (lim.flags & 0x04) !== 0;
+          }
+          if (table0InitialSize === null) {
+            table0InitialSize = lim.min;
           }
           p = lim.pos;
         } else if (kind === 0x02) {
@@ -738,7 +748,7 @@ export function rewriteCallIndirect(
     } else if (sec.id === 4) {
       const [cnt, p0] = readLebU32(sec.payload, 0);
       definedTableCount = cnt;
-      if (cnt > 0 && detectedTable64 === null) {
+      if (cnt > 0 && (detectedTable64 === null || table0InitialSize === null)) {
         let p = p0;
         if (sec.payload[p] === 0x40 && sec.payload[p + 1] === 0x00) {
           p = skipValType(sec.payload, p + 2);
@@ -746,7 +756,8 @@ export function rewriteCallIndirect(
           p = skipValType(sec.payload, p);
         }
         const lim = skipLimits(sec.payload, p);
-        detectedTable64 = (lim.flags & 0x04) !== 0;
+        if (detectedTable64 === null) detectedTable64 = (lim.flags & 0x04) !== 0;
+        if (table0InitialSize === null) table0InitialSize = lim.min;
       }
     } else if (sec.id === 5) {
       const [cnt, p0] = readLebU32(sec.payload, 0);
@@ -863,7 +874,7 @@ export function rewriteCallIndirect(
     isLookupMem64 = false; // private 32-bit WebAssembly.Memory
     effectiveLookupBase = 0;
 
-    const modNameBytes = new TextEncoder().encode(LOOKUP_MEMORY_IMPORT_MODULE);
+    const modNameBytes = new TextEncoder().encode(lookupMemoryImportModule);
     const fldNameBytes = new TextEncoder().encode(LOOKUP_MEMORY_IMPORT_NAME);
     const minPages = Math.max(1, Math.ceil((lookupTableCapacity * 16 + 8) / 65536));
     const memImportEntry = new Uint8Array([
@@ -974,7 +985,11 @@ export function rewriteCallIndirect(
   let rewrittenFunctions = 0;
 
   const hasTable = importedTableCount > 0 || definedTableCount > 0;
-  const effectiveMissHandlerSlot = hasTable ? missHandlerSlot : 0;
+  const effectiveMissHandlerSlot = !hasTable
+    ? 0
+    : missHandlerSlot === "auto"
+      ? Math.max(1, table0InitialSize ?? 1)
+      : Number(missHandlerSlot) || 0;
 
   const fastStubBody = useSplitSlowPath
     ? buildFastStubBody({
@@ -1242,6 +1257,9 @@ export function rewriteCallIndirect(
     dynamicFastCutoff: Boolean(dynamicFastCutoff),
     splitSlowPath: useSplitSlowPath,
     inlineFastCheck: useInlineFastCheck,
+    missHandlerSlot: effectiveMissHandlerSlot,
+    table0InitialSize: table0InitialSize ?? 0,
+    lookupMemoryImportModule,
   };
 }
 

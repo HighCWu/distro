@@ -407,6 +407,10 @@ export class ProcessDylink {
   #workerPublicationAdvanceContext: WorkerPublicationAdvanceContext | null = null;
   #workerPublicationOpenScope: WorkerPublicationOpenScope | null = null;
 
+  get tailTable(): WebAssembly.Table | null {
+    return this.#tailTable;
+  }
+
   constructor(options: Options) {
     const inputReplay = options.replay;
     if (inputReplay !== undefined) {

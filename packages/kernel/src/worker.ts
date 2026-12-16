@@ -283,6 +283,32 @@ function retry_busy_channel_operation<T>(
 
 const worker_checkpoint = new WorkerCheckpoint<WorkerMembership>();
 
+const workerImportTableResolvers = new WeakMap<
+  WebAssembly.Instance,
+  readonly ((fn: bigint | number) => CallableFunction | null)[]
+>();
+
+function resolve_user_table_fn(
+  inst: WebAssembly.Instance | null,
+  table: WebAssembly.Table,
+  fn: WasmAddress,
+): CallableFunction | null {
+  const fnNum = typeof fn === "bigint" ? Number(fn) : fn;
+  const len = Number(table.length);
+  if (fnNum >= 0 && fnNum < len) {
+    const direct = wasm_table_get(table, fn);
+    if (direct) return direct;
+  }
+  const resolvers = inst ? workerImportTableResolvers.get(inst) : undefined;
+  if (resolvers) {
+    for (const resolve of resolvers) {
+      const resolved = resolve(fn);
+      if (resolved) return resolved;
+    }
+  }
+  return null;
+}
+
 function retire_worker_membership(membership: WorkerMembership): number {
   try {
     const channel = DylinkWorkerChannel.attach(membership.shared);
@@ -617,6 +643,9 @@ function user_imports({
           memory: context.memory,
           address: context.address,
           getMainInstance: () => created,
+          getTailTable: () => dynamic?.tailTable ?? null,
+          transformMeta: context.transformMeta?.get(id),
+          sharedExecSab: context.execSab ?? null,
           emit: (message, transfer) =>
             postMessage({ type: "worker_extension", provider: id, message }, transfer),
         });
@@ -1298,23 +1327,36 @@ function user_imports({
           (invoke) => bind_kernel_syscall64(kernel_instance.exports, invoke),
         );
       })();
-      if (workerImportSyscallHooks.length === 0 || layout !== "callback-v1") {
+      if (workerImportSyscallHooks.length === 0) {
         return rawSyscall;
       }
       return (...callArgs: Parameters<typeof rawSyscall>) => {
-        const [nr, a0, a1, a2] = callArgs;
+        const [nr, a0, a1, a2, a3, a4, a5] = callArgs;
         let res = rawSyscall(...callArgs);
         const n = Number(nr);
-        if (n === 226 || n === 215) {
+        if (
+          n === 226 || // mprotect
+          n === 215 || // munmap
+          n === 216 || // mremap
+          n === 222 || // mmap
+          n === 233 || // madvise
+          n === 167 || // prctl
+          n === 283 || // membarrier
+          n === 288 || // pkey_mprotect
+          n === 289 // pkey_alloc
+        ) {
           let r = typeof res === "bigint" ? res : BigInt(res);
           const ba0 = typeof a0 === "bigint" ? a0 : BigInt(a0);
           const ba1 = typeof a1 === "bigint" ? a1 : BigInt(a1);
           const ba2 = typeof a2 === "bigint" ? a2 : BigInt(a2);
+          const ba3 = typeof a3 === "bigint" ? a3 : BigInt(a3);
+          const ba4 = typeof a4 === "bigint" ? a4 : BigInt(a4);
+          const ba5 = typeof a5 === "bigint" ? a5 : BigInt(a5);
           for (const hook of workerImportSyscallHooks) {
-            const override = hook(n, ba0, ba1, ba2, r);
+            const override = hook(n, ba0, ba1, ba2, r, ba3, ba4, ba5);
             if (typeof override === "bigint") {
               r = override;
-              res = r;
+              res = kernel_address === "i64" ? r : Number(r);
             }
           }
         }
@@ -1498,6 +1540,17 @@ function user_imports({
       active_worker_import_retirements.add(retireWorkerImports);
       workerImportRetirements.set(created, retireWorkerImports);
     }
+    const resolvers = workerImportAdapters.flatMap((adapter) =>
+      typeof adapter.resolveTableFunction === "function"
+        ? [adapter.resolveTableFunction.bind(adapter)]
+        : [],
+    );
+    if (resolvers.length > 0) {
+      workerImportTableResolvers.set(created, resolvers);
+    }
+    for (const adapter of workerImportAdapters) {
+      adapter.onInstantiated?.(created);
+    }
     if (context.dynamic?.worker_snapshot !== undefined) {
       // A shared callback Worker gets a new module instance, table, and loader
       // object. Reconstruct the published graph before the kernel makes its
@@ -1672,6 +1725,7 @@ function user_imports({
         let minimum: number;
         let maximum: number;
         let dynamic: UserContext["dynamic"];
+        let contextTransformMeta: Map<string, unknown> | undefined;
         try {
           const globals: WasmGlobalImport[] = [];
           const memories = read_wasm_memories(bytes, globals);
@@ -1715,10 +1769,11 @@ function user_imports({
 
           minimum = Number(memory_import.type.minimum);
           maximum = Math.min(Number(memory_import.type.maximum), rlimit_pages);
+          let finalBytes: Uint8Array<ArrayBuffer> = bytes as Uint8Array<ArrayBuffer>;
           if (dynamic_profile) {
             const table = read_wasm_main_table(bytes);
             const metadata = prepare_dylink_call_metadata(bytes, true);
-            module = new WebAssembly.Module(metadata.bytes);
+            finalBytes = metadata.bytes as Uint8Array<ArrayBuffer>;
             dynamic = {
               table,
               signatures: metadata.signatures.exports,
@@ -1728,6 +1783,32 @@ function user_imports({
               process_state: create_dynamic_process_state(),
               active_workers: create_dynamic_active_workers(),
             };
+          }
+          let transformMeta: Map<string, unknown> | undefined;
+          let transformed = false;
+          for (const { id, provider } of workerImportProviders) {
+            if (typeof provider.transformModule !== "function") continue;
+            const out = provider.transformModule(finalBytes, {
+              dynamic: Boolean(dynamic_profile),
+              address: kernel_address,
+            });
+            if (out instanceof Uint8Array) {
+              finalBytes = out.slice();
+              transformed = true;
+            } else if (out && out.wasmBytes instanceof Uint8Array) {
+              finalBytes = out.wasmBytes.slice();
+              transformed = true;
+              if (out.meta !== undefined) {
+                transformMeta ??= new Map();
+                transformMeta.set(id, out.meta);
+              }
+            }
+          }
+          if (dynamic_profile || transformed) {
+            module = new WebAssembly.Module(finalBytes);
+          }
+          if (transformMeta) {
+            contextTransformMeta = transformMeta;
           }
         } catch {
           return -8; // exec format error
@@ -1742,7 +1823,12 @@ function user_imports({
           return -12; // out of memory
         }
 
-        const next_context = { module, ...allocated, ...(dynamic ? { dynamic } : {}) };
+        const next_context = {
+          module,
+          ...allocated,
+          ...(dynamic ? { dynamic } : {}),
+          ...(contextTransformMeta ? { transformMeta: contextTransformMeta } : {}),
+        };
         pending = next_context;
         return 0;
       },
@@ -1840,7 +1926,7 @@ function user_imports({
               "Invalid function table",
             );
 
-            const f = wasm_table_get(__indirect_function_table, fn);
+            const f = resolve_user_table_fn(instance, __indirect_function_table, fn);
             assert(typeof f === "function" && f.length === 1, "Invalid function signature");
 
             f(arg);
@@ -1861,7 +1947,7 @@ function user_imports({
         const { __indirect_function_table } = instance.exports;
         assert(__indirect_function_table instanceof WebAssembly.Table, "Invalid function table");
 
-        const f = wasm_table_get(__indirect_function_table, fn);
+        const f = resolve_user_table_fn(instance, __indirect_function_table, fn);
         assert(typeof f === "function" && f.length === 1, "Invalid function signature");
 
         signal_depth++;
@@ -1885,7 +1971,7 @@ function user_imports({
         const { __indirect_function_table } = instance.exports;
         assert(__indirect_function_table instanceof WebAssembly.Table, "Invalid function table");
 
-        const f = wasm_table_get(__indirect_function_table, trampoline);
+        const f = resolve_user_table_fn(instance, __indirect_function_table, trampoline);
         assert(typeof f === "function" && f.length === 2, "Invalid siginfo trampoline");
 
         siginfo_copy_results.push(null);
@@ -2566,7 +2652,7 @@ function start(
   }
   profile?.childReady();
   try {
-    wasm_table_get(instance.exports.__indirect_function_table, fn)!(arg);
+    resolve_user_table_fn(instance, instance.exports.__indirect_function_table, fn)!(arg);
   } catch (error) {
     if (error === HALT_KERNEL) return;
     throw error;
