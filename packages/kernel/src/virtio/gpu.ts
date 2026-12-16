@@ -76,6 +76,7 @@ export interface GpuBackend {
     type: number,
     reqBytes: Uint8Array,
     respCapacity: number,
+    memory?: WebAssembly.Memory,
   ): Uint8Array | null;
 }
 
@@ -260,15 +261,28 @@ export function gpuDevice(options: GpuDeviceOptions = {}): GpuDevice {
         }
       } else if (type === GPU_CMD.RESOURCE_UNREF && req.byteLength >= 32) {
         const resourceId = view.getUint32(24, true);
-        if (scanoutResourceId === resourceId) scanoutResourceId = 0;
-        resources.delete(resourceId);
-        resp = makeHeaderResponse(GPU_RESP.OK_NODATA, flags, fenceId, ctxId);
+        if (resources.has(resourceId)) {
+          if (scanoutResourceId === resourceId) scanoutResourceId = 0;
+          resources.delete(resourceId);
+          resp = makeHeaderResponse(GPU_RESP.OK_NODATA, flags, fenceId, ctxId);
+        } else if (options.backend) {
+          resp =
+            options.backend.handleCommand(type, req, respCap, controller.memory) ??
+            makeHeaderResponse(GPU_RESP.OK_NODATA, flags, fenceId, ctxId);
+        } else {
+          resp = makeHeaderResponse(GPU_RESP.OK_NODATA, flags, fenceId, ctxId);
+        }
       } else if (type === GPU_CMD.RESOURCE_ATTACH_BACKING && req.byteLength >= 32) {
         const resourceId = view.getUint32(24, true);
         const nrEntries = view.getUint32(28, true);
         const res = resources.get(resourceId);
         if (!res) {
-          resp = makeHeaderResponse(GPU_RESP.ERR_INVALID_RESOURCE_ID, flags, fenceId, ctxId);
+          resp = options.backend
+            ? options.backend.handleCommand(type, req, respCap, controller.memory)
+            : null;
+          if (!resp) {
+            resp = makeHeaderResponse(GPU_RESP.ERR_INVALID_RESOURCE_ID, flags, fenceId, ctxId);
+          }
         } else if (req.byteLength < 32 + nrEntries * 16) {
           resp = makeHeaderResponse(GPU_RESP.ERR_INVALID_PARAMETER, flags, fenceId, ctxId);
         } else {
@@ -285,8 +299,16 @@ export function gpuDevice(options: GpuDeviceOptions = {}): GpuDevice {
       } else if (type === GPU_CMD.RESOURCE_DETACH_BACKING && req.byteLength >= 32) {
         const resourceId = view.getUint32(24, true);
         const res = resources.get(resourceId);
-        if (res) res.backing = [];
-        resp = makeHeaderResponse(GPU_RESP.OK_NODATA, flags, fenceId, ctxId);
+        if (res) {
+          res.backing = [];
+          resp = makeHeaderResponse(GPU_RESP.OK_NODATA, flags, fenceId, ctxId);
+        } else if (options.backend) {
+          resp =
+            options.backend.handleCommand(type, req, respCap, controller.memory) ??
+            makeHeaderResponse(GPU_RESP.OK_NODATA, flags, fenceId, ctxId);
+        } else {
+          resp = makeHeaderResponse(GPU_RESP.OK_NODATA, flags, fenceId, ctxId);
+        }
       } else if (type === GPU_CMD.SET_SCANOUT && req.byteLength >= 48) {
         const scanoutId = view.getUint32(40, true);
         const resourceId = view.getUint32(44, true);
@@ -371,7 +393,7 @@ export function gpuDevice(options: GpuDeviceOptions = {}): GpuDevice {
         }
       } else if (options.backend) {
         if (type === GPU_CMD.SUBMIT_3D) stats.submits3d++;
-        resp = options.backend.handleCommand(type, req, respCap);
+        resp = options.backend.handleCommand(type, req, respCap, controller.memory);
       }
 
       if (!resp) {

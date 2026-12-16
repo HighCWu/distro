@@ -129,4 +129,5 @@ export declare function decodeGpuCommandBytes(
   commandBytes: Uint8Array,
   stagingBytes?: Uint8Array,
   outCommands?: unknown[],
+  stagingSlab?: unknown,
 ): unknown[];

@@ -8,8 +8,12 @@ export const LINUX_DRM_RING_PACKET_HEADER_BYTES = 24;
 
 const VIRTIO_GPU_FLAG_FENCE = 1;
 const CTRL_HDR_BYTES = 24;
+const HAS_SAB = typeof SharedArrayBuffer !== "undefined";
 
 const GPU_CMD = {
+  RESOURCE_UNREF: 0x0102,
+  RESOURCE_ATTACH_BACKING: 0x0106,
+  RESOURCE_DETACH_BACKING: 0x0107,
   GET_CAPSET_INFO: 0x0108,
   GET_CAPSET: 0x0109,
   CTX_CREATE: 0x0200,
@@ -27,12 +31,68 @@ const GPU_RESP = {
   OK_CAPSET_INFO: 0x1102,
   OK_CAPSET: 0x1103,
   ERR_UNSPEC: 0x1200,
+  ERR_OUT_OF_MEMORY: 0x1201,
   ERR_INVALID_RESOURCE_ID: 0x1203,
   ERR_INVALID_CONTEXT_ID: 0x1204,
   ERR_INVALID_PARAMETER: 0x1205,
 };
 
 const EMPTY_U8 = new Uint8Array(0);
+
+function refreshMemory(memory, endBytes) {
+  let buffer = memory.buffer;
+  if (HAS_SAB && buffer instanceof SharedArrayBuffer && endBytes > buffer.byteLength) {
+    try {
+      memory.grow(0n);
+    } catch {
+      try {
+        memory.grow(0);
+      } catch {
+        // ignore if grow(0) is unavailable
+      }
+    }
+    buffer = memory.buffer;
+  }
+  return buffer;
+}
+
+function readBackingSpan(memory, backing, offset, dst) {
+  let cursor = 0;
+  let dstOff = 0;
+  for (let i = 0; i < backing.length; i++) {
+    if (dstOff >= dst.byteLength) break;
+    const entry = backing[i];
+    const entryEnd = cursor + entry.length;
+    if (offset + dstOff < entryEnd) {
+      const within = Math.max(0, offset + dstOff - cursor);
+      const take = Math.min(entry.length - within, dst.byteLength - dstOff);
+      const addr = entry.addr + within;
+      const raw = refreshMemory(memory, addr + take);
+      dst.set(new Uint8Array(raw, addr, take), dstOff);
+      dstOff += take;
+    }
+    cursor = entryEnd;
+  }
+}
+
+function writeBackingSpan(memory, backing, offset, src) {
+  let cursor = 0;
+  let srcOff = 0;
+  for (let i = 0; i < backing.length; i++) {
+    if (srcOff >= src.byteLength) break;
+    const entry = backing[i];
+    const entryEnd = cursor + entry.length;
+    if (offset + srcOff < entryEnd) {
+      const within = Math.max(0, offset + srcOff - cursor);
+      const take = Math.min(entry.length - within, src.byteLength - srcOff);
+      const addr = entry.addr + within;
+      const raw = refreshMemory(memory, addr + take);
+      new Uint8Array(raw, addr, take).set(src.subarray(srcOff, srcOff + take));
+      srcOff += take;
+    }
+    cursor = entryEnd;
+  }
+}
 
 function makeHeaderResponse(type, reqFlags, fenceId, ctxId, totalBytes = CTRL_HDR_BYTES) {
   const buf = new Uint8Array(totalBytes);
@@ -56,6 +116,7 @@ export function createVirtioGpu3dBackend(options = {}) {
     backend,
     capsetId = VIRTIO_GPU_CAPSET_WFGP,
     maxCmdBytes = 4 * 1024 * 1024,
+    maxResourceBytes = 64 * 1024 * 1024,
   } = options;
 
   if (!backend || typeof backend.executeBatch !== "function") {
@@ -77,7 +138,20 @@ export function createVirtioGpu3dBackend(options = {}) {
     return resources.get(resourceId >>> 0);
   }
 
-  function handleCommand(type, reqBytes) {
+  function setContextStaging(ctxId, resourceIdOrBytes) {
+    const ctx = contexts.get(ctxId >>> 0);
+    if (!ctx) return false;
+    if (resourceIdOrBytes instanceof Uint8Array) {
+      ctx.staging = resourceIdOrBytes;
+      return true;
+    }
+    const res = resources.get(resourceIdOrBytes >>> 0);
+    if (!res || !res.data) return false;
+    ctx.staging = res.data;
+    return true;
+  }
+
+  function handleCommand(type, reqBytes, _respCapacity = 0, memory = null) {
     if (destroyed || !reqBytes || reqBytes.byteLength < CTRL_HDR_BYTES) {
       return makeHeaderResponse(GPU_RESP.ERR_INVALID_PARAMETER, 0, 0n, 0);
     }
@@ -184,17 +258,109 @@ export function createVirtioGpu3dBackend(options = {}) {
         lastLevel: view.getUint32(56, true),
         nrSamples: view.getUint32(60, true),
         flags: view.getUint32(64, true),
+        backing: [],
+        data: null,
       });
+      return makeHeaderResponse(GPU_RESP.OK_NODATA, flags, fenceId, ctxId);
+    }
+
+    if (type === GPU_CMD.RESOURCE_ATTACH_BACKING && reqBytes.byteLength >= 32) {
+      const resourceId = view.getUint32(24, true);
+      const nrEntries = view.getUint32(28, true);
+      const res = resources.get(resourceId);
+      if (!res) {
+        return makeHeaderResponse(GPU_RESP.ERR_INVALID_RESOURCE_ID, flags, fenceId, ctxId);
+      }
+      if (reqBytes.byteLength < 32 + nrEntries * 16) {
+        return makeHeaderResponse(GPU_RESP.ERR_INVALID_PARAMETER, flags, fenceId, ctxId);
+      }
+      const backing = [];
+      for (let i = 0; i < nrEntries; i++) {
+        const off = 32 + i * 16;
+        backing.push({
+          addr: Number(view.getBigUint64(off, true)),
+          length: view.getUint32(off + 8, true),
+        });
+      }
+      res.backing = backing;
+      return makeHeaderResponse(GPU_RESP.OK_NODATA, flags, fenceId, ctxId);
+    }
+
+    if (type === GPU_CMD.RESOURCE_DETACH_BACKING && reqBytes.byteLength >= 32) {
+      const resourceId = view.getUint32(24, true);
+      const res = resources.get(resourceId);
+      if (!res) {
+        return makeHeaderResponse(GPU_RESP.ERR_INVALID_RESOURCE_ID, flags, fenceId, ctxId);
+      }
+      res.backing = [];
+      return makeHeaderResponse(GPU_RESP.OK_NODATA, flags, fenceId, ctxId);
+    }
+
+    if (type === GPU_CMD.RESOURCE_UNREF && reqBytes.byteLength >= 32) {
+      const resourceId = view.getUint32(24, true);
+      const res = resources.get(resourceId);
+      if (res) {
+        resources.delete(resourceId);
+        for (const ctx of contexts.values()) {
+          ctx.resources.delete(resourceId);
+          if (ctx.staging === res.data) {
+            ctx.staging = EMPTY_U8;
+          }
+        }
+      }
       return makeHeaderResponse(GPU_RESP.OK_NODATA, flags, fenceId, ctxId);
     }
 
     if (
       (type === GPU_CMD.TRANSFER_TO_HOST_3D || type === GPU_CMD.TRANSFER_FROM_HOST_3D) &&
-      reqBytes.byteLength >= 60
+      reqBytes.byteLength >= 72
     ) {
-      const resourceId = view.getUint32(48, true);
-      if (!resources.has(resourceId)) {
+      const boxX = view.getUint32(24, true);
+      const boxY = view.getUint32(28, true);
+      const boxW = view.getUint32(36, true);
+      const boxH = view.getUint32(40, true);
+      const boxD = view.getUint32(44, true);
+      const offset = Number(view.getBigUint64(48, true));
+      const resourceId = view.getUint32(56, true);
+      const stride = view.getUint32(64, true);
+
+      const res = resources.get(resourceId);
+      if (!res) {
         return makeHeaderResponse(GPU_RESP.ERR_INVALID_RESOURCE_ID, flags, fenceId, ctxId);
+      }
+
+      let dstOff;
+      let byteLen;
+      if (res.target === 0 || (boxH <= 1 && boxD <= 1)) {
+        dstOff = boxX;
+        byteLen = boxW;
+      } else {
+        const rowBytes = stride > 0 ? stride : boxW * 4;
+        dstOff = boxY * rowBytes + boxX * 4;
+        byteLen = rowBytes * Math.max(1, boxH) * Math.max(1, boxD);
+      }
+
+      const requiredLen = dstOff + byteLen;
+      if (requiredLen > maxResourceBytes) {
+        return makeHeaderResponse(GPU_RESP.ERR_OUT_OF_MEMORY, flags, fenceId, ctxId);
+      }
+      if (!res.data || res.data.byteLength < requiredLen) {
+        const nextBuf = new Uint8Array(requiredLen);
+        if (res.data) nextBuf.set(res.data);
+        res.data = nextBuf;
+      }
+
+      if (memory && res.backing.length > 0 && byteLen > 0) {
+        const span = res.data.subarray(dstOff, dstOff + byteLen);
+        if (type === GPU_CMD.TRANSFER_TO_HOST_3D) {
+          readBackingSpan(memory, res.backing, offset, span);
+          const ctx = ctxId !== 0 ? contexts.get(ctxId) : null;
+          if (ctx && (res.target === 0 || ctx.staging.byteLength === 0)) {
+            ctx.staging = res.data;
+          }
+        } else {
+          writeBackingSpan(memory, res.backing, offset, span);
+        }
       }
       return makeHeaderResponse(GPU_RESP.OK_NODATA, flags, fenceId, ctxId);
     }
@@ -233,7 +399,14 @@ export function createVirtioGpu3dBackend(options = {}) {
         }
       }
 
-      const targetCtx = ctx ?? { handle: 0, dispHandle: 0, surfaceHandle: 0, resources: new Set(), staging: EMPTY_U8, submits: 0 };
+      const targetCtx = ctx ?? {
+        handle: 0,
+        dispHandle: 0,
+        surfaceHandle: 0,
+        resources: new Set(),
+        staging: EMPTY_U8,
+        submits: 0,
+      };
       const commands = [];
       try {
         if (cmdBytes.byteLength > 0) {
@@ -286,6 +459,7 @@ export function createVirtioGpu3dBackend(options = {}) {
     handleCommand,
     getContext,
     getResource,
+    setContextStaging,
     getStats,
     destroy,
   };

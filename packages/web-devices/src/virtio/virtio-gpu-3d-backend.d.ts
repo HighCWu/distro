@@ -25,6 +25,8 @@ export interface VirtioGpu3dResource {
   lastLevel: number;
   nrSamples: number;
   flags: number;
+  backing: Array<{ addr: number; length: number }>;
+  data: Uint8Array | null;
 }
 
 export interface VirtioGpu3dExecutionBackend {
@@ -37,6 +39,7 @@ export interface VirtioGpu3dBackendOptions {
   backend: VirtioGpu3dExecutionBackend;
   capsetId?: number;
   maxCmdBytes?: number;
+  maxResourceBytes?: number;
 }
 
 export interface VirtioGpu3dBackendStats {
@@ -50,9 +53,15 @@ export interface VirtioGpu3dBackendStats {
 
 export interface VirtioGpu3dBackend {
   readonly numCapsets: number;
-  handleCommand(type: number, reqBytes: Uint8Array, respCapacity?: number): Uint8Array | null;
+  handleCommand(
+    type: number,
+    reqBytes: Uint8Array,
+    respCapacity?: number,
+    memory?: WebAssembly.Memory,
+  ): Uint8Array | null;
   getContext(ctxId: number): VirtioGpu3dContext | undefined;
   getResource(resourceId: number): VirtioGpu3dResource | undefined;
+  setContextStaging(ctxId: number, resourceIdOrBytes: number | Uint8Array): boolean;
   getStats(): VirtioGpu3dBackendStats;
   destroy(): void;
 }

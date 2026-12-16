@@ -14,6 +14,7 @@ import {
   SOUND_FORMAT_U8,
   VirtioInputConfigSelect,
 } from "../../kernel/dist/index.js";
+import { close_virtio_device, virtio_imports } from "../../kernel/dist/virtio/core.js";
 import { createFramebuffer } from "../../kernel/dist/framebuffer.js";
 import {
   ABS_X,
@@ -573,4 +574,213 @@ test("createVirtioGpu3dBackend drives WFGP & raw FGPU SUBMIT_3D through kernel g
   backend3d.destroy();
   traced3d.destroy();
   display.close();
+});
+
+test("createVirtioGpu3dBackend executes full packed-virtqueue 3D lifecycle with staging upload and readback", async () => {
+  const memory = new WebAssembly.Memory({ initial: 4, maximum: 8, shared: true });
+  const traceBatches = [];
+  const trace = createTraceBackend({
+    onBatch(ev) {
+      traceBatches.push(ev);
+    },
+  });
+  const backend3d = createVirtioGpu3dBackend({ backend: trace });
+  const dev = gpuDevice({ backend: backend3d });
+
+  const imports = virtio_imports({
+    memory,
+    devices: [dev],
+    trigger_irq() {},
+    on_error(err) {
+      throw err;
+    },
+  });
+
+  const ringAddr = 4096;
+  const queueSize = 64;
+  imports.enable_vring(0, 0, queueSize, ringAddr, 1);
+
+  let nextAvail = 0;
+  let availWrap = true;
+  let nextId = 1;
+  async function submitVq(req, respSize = 512) {
+    const reqAddr = 16384;
+    const respAddr = 24576;
+    new Uint8Array(memory.buffer, reqAddr, req.byteLength).set(req);
+    new Uint8Array(memory.buffer, respAddr, respSize).fill(0);
+
+    const view = new DataView(memory.buffer);
+    const id = nextId++;
+    const idx0 = nextAvail % queueSize;
+    const flags0 = (availWrap ? 1 << 7 : 0) | (1 << 0);
+    const d0 = ringAddr + idx0 * 16;
+    view.setBigUint64(d0, BigInt(reqAddr), true);
+    view.setUint32(d0 + 8, req.byteLength, true);
+    view.setUint16(d0 + 12, id, true);
+    view.setUint16(d0 + 14, flags0, true);
+    nextAvail++;
+    if (nextAvail % queueSize === 0) availWrap = !availWrap;
+
+    const idx1 = nextAvail % queueSize;
+    const flags1 = (availWrap ? 1 << 7 : 0) | (1 << 1);
+    const d1 = ringAddr + idx1 * 16;
+    view.setBigUint64(d1, BigInt(respAddr), true);
+    view.setUint32(d1 + 8, respSize, true);
+    view.setUint16(d1 + 12, id, true);
+    view.setUint16(d1 + 14, flags1, true);
+    nextAvail++;
+    if (nextAvail % queueSize === 0) availWrap = !availWrap;
+
+    imports.notify(0, 0);
+    await Promise.resolve();
+    const written = view.getUint32(d0 + 8, true);
+    return new Uint8Array(memory.buffer, respAddr, written).slice();
+  }
+
+  // Write shader source into guest linear memory at 32768
+  const shaderSrc = "void main(){}";
+  const shaderBytes = new TextEncoder().encode(shaderSrc);
+  const backingAddr = 32768;
+  new Uint8Array(memory.buffer, backingAddr, shaderBytes.byteLength).set(shaderBytes);
+
+  // 1. GET_CAPSET_INFO & GET_CAPSET
+  const capInfoReq = new Uint8Array(32);
+  new DataView(capInfoReq.buffer).setUint32(0, GPU_CMD.GET_CAPSET_INFO, true);
+  const capInfoResp = await submitVq(capInfoReq, 40);
+  assert.equal(new DataView(capInfoResp.buffer).getUint32(0, true), GPU_RESP.OK_CAPSET_INFO);
+  assert.equal(new DataView(capInfoResp.buffer).getUint32(24, true), VIRTIO_GPU_CAPSET_WFGP);
+
+  // 2. CTX_CREATE (ctxId = 1)
+  const ctxReq = new Uint8Array(24);
+  new DataView(ctxReq.buffer).setUint32(0, GPU_CMD.CTX_CREATE, true);
+  new DataView(ctxReq.buffer).setUint32(16, 1, true);
+  assert.equal(new DataView((await submitVq(ctxReq)).buffer).getUint32(0, true), GPU_RESP.OK_NODATA);
+
+  // 3. RESOURCE_CREATE_3D (resourceId = 5, target = 0, width = 256, height = 1, depth = 1)
+  const resCreateReq = new Uint8Array(68);
+  const rcv = new DataView(resCreateReq.buffer);
+  rcv.setUint32(0, GPU_CMD.RESOURCE_CREATE_3D, true);
+  rcv.setUint32(24, 5, true); // resource_id
+  rcv.setUint32(28, 0, true); // target = PIPE_BUFFER
+  rcv.setUint32(40, 256, true); // width
+  rcv.setUint32(44, 1, true); // height
+  rcv.setUint32(48, 1, true); // depth
+  assert.equal(new DataView((await submitVq(resCreateReq)).buffer).getUint32(0, true), GPU_RESP.OK_NODATA);
+
+  // 4. RESOURCE_ATTACH_BACKING (resourceId = 5, 1 entry @ 32768, len = 256)
+  const attachReq = new Uint8Array(48);
+  const av = new DataView(attachReq.buffer);
+  av.setUint32(0, GPU_CMD.RESOURCE_ATTACH_BACKING, true);
+  av.setUint32(24, 5, true);
+  av.setUint32(28, 1, true);
+  av.setBigUint64(32, BigInt(backingAddr), true);
+  av.setUint32(40, 256, true);
+  assert.equal(new DataView((await submitVq(attachReq)).buffer).getUint32(0, true), GPU_RESP.OK_NODATA);
+
+  // 5. CTX_ATTACH_RESOURCE
+  const ctxAttachReq = new Uint8Array(32);
+  new DataView(ctxAttachReq.buffer).setUint32(0, GPU_CMD.CTX_ATTACH_RESOURCE, true);
+  new DataView(ctxAttachReq.buffer).setUint32(16, 1, true);
+  new DataView(ctxAttachReq.buffer).setUint32(24, 5, true);
+  assert.equal(new DataView((await submitVq(ctxAttachReq)).buffer).getUint32(0, true), GPU_RESP.OK_NODATA);
+
+  // 6. TRANSFER_TO_HOST_3D (exact 72-byte Linux UAPI struct: resource_id at offset 56!)
+  const txToHost = new Uint8Array(72);
+  const txv = new DataView(txToHost.buffer);
+  txv.setUint32(0, GPU_CMD.TRANSFER_TO_HOST_3D, true);
+  txv.setUint32(16, 1, true); // ctxId
+  txv.setUint32(36, shaderBytes.byteLength, true); // box.w
+  txv.setUint32(40, 1, true); // box.h
+  txv.setUint32(44, 1, true); // box.d
+  txv.setBigUint64(48, 0n, true); // offset
+  txv.setUint32(56, 5, true); // resource_id
+  assert.equal(new DataView((await submitVq(txToHost)).buffer).getUint32(0, true), GPU_RESP.OK_NODATA);
+
+  // 7. SUBMIT_3D (WFGP wrapping CREATE_SHADER(24B) + VIEWPORT(24B) + CLEAR_COLOR(24B) + CLEAR(16B) + SWAP_BUFFERS(16B) = 104B)
+  const cmdStream = new Uint8Array(104);
+  const cv = new DataView(cmdStream.buffer);
+  // CREATE_SHADER (id=1, type=0x8b31, stagingOffset=0, srcBytes=13)
+  cv.setUint16(0, WasmGpuOpcode.CREATE_SHADER, true);
+  cv.setUint32(4, 24, true);
+  cv.setUint32(8, 1, true);
+  cv.setUint32(12, 0x8b31, true);
+  cv.setUint32(16, 0, true);
+  cv.setUint32(20, shaderBytes.byteLength, true);
+  // VIEWPORT
+  cv.setUint16(24, WasmGpuOpcode.VIEWPORT, true);
+  cv.setUint32(28, 24, true);
+  cv.setUint32(40, 4, true);
+  cv.setUint32(44, 4, true);
+  // CLEAR_COLOR
+  cv.setUint16(48, WasmGpuOpcode.CLEAR_COLOR, true);
+  cv.setUint32(52, 24, true);
+  cv.setFloat32(56, 1, true);
+  cv.setFloat32(68, 1, true);
+  // CLEAR
+  cv.setUint16(72, WasmGpuOpcode.CLEAR, true);
+  cv.setUint32(76, 16, true);
+  cv.setUint32(80, 0x4000, true);
+  // SWAP_BUFFERS
+  cv.setUint16(88, WasmGpuOpcode.SWAP_BUFFERS, true);
+  cv.setUint32(92, 16, true);
+
+  const wfgpSize = 24 + cmdStream.byteLength;
+  const submitReq = new Uint8Array(32 + wfgpSize);
+  const sv = new DataView(submitReq.buffer);
+  sv.setUint32(0, GPU_CMD.SUBMIT_3D, true);
+  sv.setUint32(4, 1, true); // FENCE
+  sv.setBigUint64(8, 777n, true);
+  sv.setUint32(16, 1, true);
+  sv.setUint32(24, wfgpSize, true);
+  sv.setUint32(32, LINUX_DRM_RING_PACKET_MAGIC, true);
+  sv.setUint32(36, 1, true);
+  sv.setUint32(40, 1, true);
+  sv.setUint32(44, WasmGpuSubmitFlags.PRESENT, true);
+  sv.setUint32(48, cmdStream.byteLength, true);
+  sv.setUint32(52, 1, true);
+  submitReq.set(cmdStream, 56);
+
+  const submitResp = await submitVq(submitReq);
+  const srv = new DataView(submitResp.buffer);
+  assert.equal(srv.getUint32(0, true), GPU_RESP.OK_NODATA);
+  assert.equal(srv.getBigUint64(8, true), 777n);
+  assert.equal(traceBatches.length, 1);
+  assert.equal(traceBatches[0].commands.length, 5);
+  assert.equal(new TextDecoder().decode(traceBatches[0].commands[0].sourceBytes), shaderSrc);
+
+  // 8. TRANSFER_FROM_HOST_3D readback after host mutation
+  const resObj = backend3d.getResource(5);
+  resObj.data.set([0xde, 0xad, 0xbe, 0xef], 0);
+  const txFromHost = new Uint8Array(72);
+  const rxv = new DataView(txFromHost.buffer);
+  rxv.setUint32(0, GPU_CMD.TRANSFER_FROM_HOST_3D, true);
+  rxv.setUint32(36, 4, true); // box.w
+  rxv.setUint32(40, 1, true);
+  rxv.setUint32(44, 1, true);
+  rxv.setBigUint64(48, 0n, true);
+  rxv.setUint32(56, 5, true); // resource_id
+  assert.equal(new DataView((await submitVq(txFromHost)).buffer).getUint32(0, true), GPU_RESP.OK_NODATA);
+  assert.deepEqual(Array.from(new Uint8Array(memory.buffer, backingAddr, 4)), [0xde, 0xad, 0xbe, 0xef]);
+
+  // 9. RESOURCE_DETACH_BACKING + RESOURCE_UNREF + CTX_DESTROY
+  const detachReq = new Uint8Array(32);
+  new DataView(detachReq.buffer).setUint32(0, GPU_CMD.RESOURCE_DETACH_BACKING, true);
+  new DataView(detachReq.buffer).setUint32(24, 5, true);
+  assert.equal(new DataView((await submitVq(detachReq)).buffer).getUint32(0, true), GPU_RESP.OK_NODATA);
+
+  const unrefReq = new Uint8Array(32);
+  new DataView(unrefReq.buffer).setUint32(0, GPU_CMD.RESOURCE_UNREF, true);
+  new DataView(unrefReq.buffer).setUint32(24, 5, true);
+  assert.equal(new DataView((await submitVq(unrefReq)).buffer).getUint32(0, true), GPU_RESP.OK_NODATA);
+
+  const destroyCtxReq = new Uint8Array(24);
+  new DataView(destroyCtxReq.buffer).setUint32(0, GPU_CMD.CTX_DESTROY, true);
+  new DataView(destroyCtxReq.buffer).setUint32(16, 1, true);
+  assert.equal(new DataView((await submitVq(destroyCtxReq)).buffer).getUint32(0, true), GPU_RESP.OK_NODATA);
+
+  assert.equal(backend3d.getStats().contexts, 0);
+  assert.equal(backend3d.getStats().resources, 0);
+
+  await close_virtio_device(dev);
+  backend3d.destroy();
 });

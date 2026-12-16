@@ -164,12 +164,12 @@ test("gpuDevice 3D commands forward to GpuBackend or return ERR_UNSPEC", async (
   assert.equal(new DataView(r0.resp.buffer).getUint32(0, true), GPU_RESP.ERR_UNSPEC);
   await close_virtio_device(devNoBackend);
 
-  const seen: number[] = [];
+  const seen: Array<{ type: number; hasMemory: boolean }> = [];
   const devWithBackend = gpuDevice({
     backend: {
       numCapsets: 2,
-      handleCommand(type) {
-        seen.push(type);
+      handleCommand(type, _req, _cap, mem) {
+        seen.push({ type, hasMemory: mem === memory });
         const out = new Uint8Array(24);
         new DataView(out.buffer).setUint32(0, GPU_RESP.OK_NODATA, true);
         return out;
@@ -177,9 +177,31 @@ test("gpuDevice 3D commands forward to GpuBackend or return ERR_UNSPEC", async (
     },
   });
   const q1 = setupQueue(devWithBackend, memory);
+  const attach3d = new Uint8Array(32);
+  new DataView(attach3d.buffer).setUint32(0, GPU_CMD.RESOURCE_ATTACH_BACKING, true);
+  new DataView(attach3d.buffer).setUint32(24, 99, true); // unknown to 2D -> 3D backend
+  const rAttach = await q1.submit(attach3d);
+  assert.equal(new DataView(rAttach.resp.buffer).getUint32(0, true), GPU_RESP.OK_NODATA);
+
   const r1 = await q1.submit(submit3d);
   assert.equal(new DataView(r1.resp.buffer).getUint32(0, true), GPU_RESP.OK_NODATA);
-  assert.deepEqual(seen, [GPU_CMD.SUBMIT_3D]);
+
+  const detach3d = new Uint8Array(32);
+  new DataView(detach3d.buffer).setUint32(0, GPU_CMD.RESOURCE_DETACH_BACKING, true);
+  new DataView(detach3d.buffer).setUint32(24, 99, true);
+  await q1.submit(detach3d);
+
+  const unref3d = new Uint8Array(32);
+  new DataView(unref3d.buffer).setUint32(0, GPU_CMD.RESOURCE_UNREF, true);
+  new DataView(unref3d.buffer).setUint32(24, 99, true);
+  await q1.submit(unref3d);
+
+  assert.deepEqual(seen, [
+    { type: GPU_CMD.RESOURCE_ATTACH_BACKING, hasMemory: true },
+    { type: GPU_CMD.SUBMIT_3D, hasMemory: true },
+    { type: GPU_CMD.RESOURCE_DETACH_BACKING, hasMemory: true },
+    { type: GPU_CMD.RESOURCE_UNREF, hasMemory: true },
+  ]);
   assert.equal(devWithBackend.stats.submits3d, 1);
   await close_virtio_device(devWithBackend);
 });

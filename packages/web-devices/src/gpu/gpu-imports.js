@@ -653,13 +653,17 @@ function decodeRingRange(ringView, ringU32, dataOffset, start, end, stagingView,
 }
 
 const EMPTY_VIEW = new DataView(EMPTY_U8.buffer);
-const DECODED_STAGING_SLAB = createStagingSlab(65536);
 
 /**
  * Decodes a contiguous `wasm_gpu` / `WFGP` command byte stream into an array of
  * decoded command objects (reusing `outCommands` when provided).
  */
-export function decodeGpuCommandBytes(commandBytes, stagingBytes = EMPTY_U8, outCommands = []) {
+export function decodeGpuCommandBytes(
+  commandBytes,
+  stagingBytes = EMPTY_U8,
+  outCommands = [],
+  stagingSlab = null,
+) {
   if (!commandBytes || commandBytes.byteLength === 0) {
     return outCommands;
   }
@@ -682,7 +686,21 @@ export function decodeGpuCommandBytes(commandBytes, stagingBytes = EMPTY_U8, out
       ? new DataView(staging.buffer, staging.byteOffset, staging.byteLength)
       : EMPTY_VIEW;
   const isShared = HAS_SAB && staging.buffer instanceof SharedArrayBuffer;
-  DECODED_STAGING_SLAB.cursor = 0;
+  let sliceStagingFn;
+  if (isShared && stagingSlab) {
+    stagingSlab.cursor = 0;
+    sliceStagingFn = (off, len) => copyStagingRange(stagingSlab, staging, off, len, true);
+  } else if (isShared) {
+    sliceStagingFn = (off, len) => {
+      checkStagingRange(staging, off, len);
+      return len === 0 ? EMPTY_U8 : staging.slice(off, off + len);
+    };
+  } else {
+    sliceStagingFn = (off, len) => {
+      checkStagingRange(staging, off, len);
+      return len === 0 ? EMPTY_U8 : staging.subarray(off, off + len);
+    };
+  }
   try {
     decodeRingRange(
       ringView,
@@ -691,12 +709,14 @@ export function decodeGpuCommandBytes(commandBytes, stagingBytes = EMPTY_U8, out
       0,
       commandBytes.byteLength,
       stagingView,
-      DECODED_STAGING_SLAB,
+      stagingSlab,
       outCommands,
-      (off, len) => copyStagingRange(DECODED_STAGING_SLAB, staging, off, len, isShared),
+      sliceStagingFn,
     );
   } finally {
-    DECODED_STAGING_SLAB.cursor = 0;
+    if (isShared && stagingSlab) {
+      stagingSlab.cursor = 0;
+    }
   }
   return outCommands;
 }
