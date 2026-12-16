@@ -16,6 +16,7 @@ export interface RewriteCallIndirectOptions {
   lookupTableBase?: number;
   lookupTableCapacity?: number;
   fastCutoff?: number;
+  dynamicFastCutoff?: boolean;
   missHandlerSlot?: number;
   lookupMemoryMode?: "mem0" | "multi-memory";
   prepareTableForExec?: boolean;
@@ -37,6 +38,7 @@ export interface RewriteCallIndirectResult {
   isTable64: boolean;
   exportedTableName: string | null;
   tableUnlocked: boolean;
+  dynamicFastCutoff: boolean;
 }
 
 export declare function findCallIndirectSites(body: Uint8Array, startPos: number): number[];

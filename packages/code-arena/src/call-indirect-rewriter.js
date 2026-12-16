@@ -261,6 +261,7 @@ function buildResolverBody({
   lookupTableBase,
   lookupTableCapacity,
   fastCutoff,
+  dynamicFastCutoff = false,
   missHandlerSlot,
   resolveTypeIdx,
 }) {
@@ -284,6 +285,13 @@ function buildResolverBody({
 
   const lookupPtrFromI64 = isLookupMem64 ? [] : [0xa7];
   const lookupPtrType = isLookupMem64 ? VALTYPE_I64 : VALTYPE_I32;
+
+  const cutoffOffBig = baseBig + BigInt(lookupTableCapacity) * 16n;
+  const cutoffOperand = dynamicFastCutoff
+    ? (lookupMemIdx > 0
+        ? [0x41, 0x00, 0x29, 0x43, ...encodeLebU32(lookupMemIdx), ...encodeLebU32(Number(cutoffOffBig)), ...tablePtrFromI64]
+        : [...(isLookupMem64 ? [0x42, 0x00] : [0x41, 0x00]), 0x29, 0x03, ...encodeLebU64(cutoffOffBig), ...tablePtrFromI64])
+    : tablePtrConst(fastCutoff);
 
   const missReturn = missHandlerSlot > 0
     ? [
@@ -310,7 +318,7 @@ function buildResolverBody({
 
     // 1. Fast path: if (p < fastCutoff) return p;
     0x20, 0x00,
-    ...tablePtrConst(fastCutoff),
+    ...cutoffOperand,
     tablePtrLtU,
     0x04, 0x40,
       0x20, 0x00,
@@ -439,6 +447,7 @@ export function rewriteCallIndirect(
     lookupTableBase = 0,
     lookupTableCapacity = 4096,
     fastCutoff = DEFAULT_FAST_CUTOFF,
+    dynamicFastCutoff = false,
     missHandlerSlot = 0,
     lookupMemoryMode = "mem0",
     prepareTableForExec = false,
@@ -498,6 +507,7 @@ export function rewriteCallIndirect(
       isTable64: tableAddressType ? tableAddressType === "i64" : addressType === "i64",
       exportedTableName: null,
       tableUnlocked: false,
+      dynamicFastCutoff: Boolean(dynamicFastCutoff),
     };
   }
 
@@ -667,7 +677,7 @@ export function rewriteCallIndirect(
 
     const modNameBytes = new TextEncoder().encode(LOOKUP_MEMORY_IMPORT_MODULE);
     const fldNameBytes = new TextEncoder().encode(LOOKUP_MEMORY_IMPORT_NAME);
-    const minPages = Math.max(1, Math.ceil((lookupTableCapacity * 16) / 65536));
+    const minPages = Math.max(1, Math.ceil((lookupTableCapacity * 16 + 8) / 65536));
     const memImportEntry = new Uint8Array([
       ...encodeLebU32(modNameBytes.length),
       ...modNameBytes,
@@ -752,6 +762,7 @@ export function rewriteCallIndirect(
     lookupTableBase: effectiveLookupBase,
     lookupTableCapacity,
     fastCutoff,
+    dynamicFastCutoff: Boolean(dynamicFastCutoff),
     missHandlerSlot,
     resolveTypeIdx,
   });
@@ -897,6 +908,7 @@ export function rewriteCallIndirect(
     isTable64,
     exportedTableName,
     tableUnlocked,
+    dynamicFastCutoff: Boolean(dynamicFastCutoff),
   };
 }
 

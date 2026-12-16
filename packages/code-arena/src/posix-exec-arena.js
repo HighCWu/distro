@@ -93,10 +93,29 @@ export function createPosixExecArena({
   let totalReleases = 0;
   let totalMissResolutions = 0;
   let tlbRefills = 0;
+  let staticTlbRefills = 0;
   let activeEntries = 0;
+  const staticOverflowRanges = [];
 
   function allocSlot() {
     return freeSlots.length > 0 ? freeSlots.pop() : 0;
+  }
+
+  function isRegisteredStaticOverflow(addr) {
+    for (let i = 0; i < staticOverflowRanges.length; i++) {
+      const r = staticOverflowRanges[i];
+      if (addr >= r.start && addr < r.end) return true;
+    }
+    return false;
+  }
+
+  function lowerDynamicCutoffForExec(start) {
+    if (!lookupTable || !lookupTable.hasDynamicCutoff) return;
+    const curCutoff = lookupTable.getFastCutoff();
+    if (start < curCutoff) {
+      const nextCutoff = start > minAddr ? start : minAddr;
+      lookupTable.setFastCutoff(nextCutoff);
+    }
   }
 
   function hasSealedOverlap(start, end) {
@@ -350,6 +369,7 @@ export function createPosixExecArena({
           lookupTableBase: useMultiMem ? 0 : lookupTable.baseOffset,
           lookupTableCapacity: lookupTable.capacity,
           fastCutoff: lookupTable.fastCutoff,
+          dynamicFastCutoff: Boolean(lookupTable.hasDynamicCutoff),
           missHandlerSlot: importTable ? missHandlerSlot : 0,
           addressType: "i64",
           tableAddressType: tableIs64 ? "i64" : "i32",
@@ -412,6 +432,7 @@ export function createPosixExecArena({
       return EINVAL;
     }
 
+    lowerDynamicCutoffForExec(start);
     releaseOverlapping(start, end);
     removeOverlappingLazy(start, end);
     return compileAndBind(start, end);
@@ -443,6 +464,7 @@ export function createPosixExecArena({
       removeOverlappingLazy(start, end);
     }
     if ((p & PROT_EXEC) !== 0) {
+      lowerDynamicCutoffForExec(start);
       const vma = { start, end, sealed: false };
       lazyVmas.set(start, vma);
       if (sharedState) {
@@ -557,6 +579,7 @@ export function createPosixExecArena({
     const newEnd = newStart + newSize;
     if (newStart < minAddr) return EACCES;
     if (newEnd > BigInt(memory.buffer.byteLength)) return EINVAL;
+    lowerDynamicCutoffForExec(newStart);
 
     syncWorker();
 
@@ -655,6 +678,14 @@ export function createPosixExecArena({
           return BigInt(hit.slot);
         }
       }
+    }
+
+    // O(1) L1 Exec-TLB refill for overflow static slots >= fastCutoff
+    if (isRegisteredStaticOverflow(target)) {
+      if (lookupTable) lookupTable.set(target, target);
+      tlbRefills++;
+      staticTlbRefills++;
+      return target;
     }
 
     if (registry) {
@@ -788,11 +819,38 @@ export function createPosixExecArena({
   }
 
   function registerStaticSlot(slot) {
-    return lookupTable ? lookupTable.registerStaticSlot(slot) : false;
+    const s = BigInt(slot);
+    if (!lookupTable) return false;
+    if (s >= minAddr) {
+      staticOverflowRanges.push({ start: s, end: s + 1n });
+    }
+    if (lookupTable.hasDynamicCutoff) {
+      const curCutoff = lookupTable.getFastCutoff();
+      if (s + 1n > curCutoff && !hasOverlappingMapping(curCutoff, s + 1n)) {
+        lookupTable.setFastCutoff(s + 1n);
+        return true;
+      }
+    }
+    return lookupTable.registerStaticSlot(s);
   }
 
   function registerStaticRange(startSlot, count) {
-    return lookupTable ? lookupTable.registerStaticRange(startSlot, count) : 0;
+    const start = BigInt(startSlot);
+    const n = Number(count);
+    if (!lookupTable || n <= 0) return 0;
+    const end = start + BigInt(n);
+    const effectiveStart = start > minAddr ? start : minAddr;
+    if (end > effectiveStart) {
+      staticOverflowRanges.push({ start: effectiveStart, end });
+    }
+    if (lookupTable.hasDynamicCutoff) {
+      const curCutoff = lookupTable.getFastCutoff();
+      if (end > curCutoff && !hasOverlappingMapping(curCutoff, end)) {
+        lookupTable.setFastCutoff(end);
+        return Number(end - effectiveStart);
+      }
+    }
+    return lookupTable.registerStaticRange(start, n);
   }
 
   const arena = {
@@ -830,6 +888,7 @@ export function createPosixExecArena({
         totalReleases,
         totalMissResolutions,
         tlbRefills,
+        staticTlbRefills,
         mdweEnabled,
         localEpoch,
         minExecAddr: minAddr,

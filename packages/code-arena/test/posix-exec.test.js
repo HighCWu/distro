@@ -151,3 +151,79 @@ test("posix-exec prepareTableForExec unlocks fixed table 0 and supports mem0 + m
   assert.equal(arenaA.sealRegion(buf, len, F_SEAL_WRITE), 0);
   assert.equal(arenaA.mprotect(buf, len, PROT_READ | PROT_WRITE), EPERM);
 });
+
+test("overflow static slots evicted from bounded L1 TLB refill O(1) via staticOverflowRanges without trapping", () => {
+  const mem = new WebAssembly.Memory({ initial: 512n, maximum: 512n, shared: true, address: "i64" });
+  const table = new WebAssembly.Table({ initial: 70040n, maximum: 70040n, element: "anyfunc", address: "i64" });
+  const ltMem = createPrivateLookupMemory(16);
+  const lt = createExecLookupTable({ memory: ltMem, capacity: 16, maxLoadFactor: 0.5 });
+  const arena = createPosixExecArena({
+    memory: mem, table, baseSlot: 16, maxSlots: 32, lookupTable: lt, missHandlerSlot: 2,
+  });
+  table.set(2n, createMissTrampoline((addr) => arena.resolveMiss(addr), { addressType: "i64" }));
+
+  const rw = rewriteCallIndirect(buildCallerWasm64(), {
+    lookupMemoryMode: "multi-memory",
+    lookupTableCapacity: lt.capacity,
+    missHandlerSlot: 2,
+  });
+  const inst = new WebAssembly.Instance(new WebAssembly.Module(rw.wasmBytes), {
+    env: { memory: mem, table, [LOOKUP_MEMORY_IMPORT_NAME]: ltMem },
+  });
+
+  // Populate 24 overflow static slots (70000..70023) into a 16-slot (max 8 active) L1 table
+  for (let s = 70000; s < 70024; s++) {
+    table.set(BigInt(s), inst.exports.static_fn);
+  }
+  assert.equal(arena.registerStaticRange(70000, 24), 24);
+  assert.equal(lt.stats().count, 8);
+  assert.equal(lt.stats().evictions, 16);
+
+  // Calling all 24 overflow static slots (including the 16 evicted ones) succeeds cleanly!
+  for (let s = 70000; s < 70024; s++) {
+    assert.equal(inst.exports.call_raw(BigInt(s), 10n), 35n);
+  }
+  assert.ok(arena.stats().staticTlbRefills > 0);
+});
+
+test("dynamicFastCutoff handles 100k+ static slots at fast-path speed and steps down on low-address mprotect(PROT_EXEC)", () => {
+  const mem = new WebAssembly.Memory({ initial: 512n, maximum: 512n, shared: true, address: "i64" });
+  const table = new WebAssembly.Table({ initial: 100010n, maximum: 100010n, element: "anyfunc", address: "i64" });
+  const ltMem = createPrivateLookupMemory(4096);
+  const lt = createExecLookupTable({ memory: ltMem, capacity: 4096, dynamicCutoff: true });
+  const arena = createPosixExecArena({
+    memory: mem, table, baseSlot: 16, maxSlots: 64, lookupTable: lt, missHandlerSlot: 2,
+  });
+  table.set(2n, createMissTrampoline((addr) => arena.resolveMiss(addr), { addressType: "i64" }));
+
+  const rw = rewriteCallIndirect(buildCallerWasm64(), {
+    lookupMemoryMode: "multi-memory",
+    lookupTableCapacity: lt.capacity,
+    dynamicFastCutoff: true,
+    missHandlerSlot: 2,
+  });
+  assert.equal(rw.dynamicFastCutoff, true);
+  const inst = new WebAssembly.Instance(new WebAssembly.Module(rw.wasmBytes), {
+    env: { memory: mem, table, [LOOKUP_MEMORY_IMPORT_NAME]: ltMem },
+  });
+
+  // Giant multi-.so static table growth to 100,000 slots: raises cutoff with ZERO L1 pollution!
+  table.set(80000n, inst.exports.static_fn);
+  arena.registerStaticRange(65536, 34464);
+  assert.equal(lt.getFastCutoff(), 100000n);
+  assert.equal(lt.stats().count, 0);
+
+  assert.equal(inst.exports.call_raw(80000n, 10n), 35n);
+  assert.equal(arena.stats().totalMissResolutions, 0); // hit fast path directly!
+
+  // Now an app maps executable code at 64 KiB (0x10000 < 100000): cutoff steps down automatically!
+  const buf64K = 0x10000;
+  const len = writeWfrgMulAdd(mem, buf64K, 9, 1);
+  assert.equal(arena.mprotect(buf64K, len, PROT_READ | PROT_EXEC), 0);
+  assert.equal(lt.getFastCutoff(), 0x10000n);
+  assert.equal(inst.exports.call_raw(BigInt(buf64K), 10n), 91n);
+
+  // Previously registered overflow static slot 80000 STILL works via O(1) miss refill!
+  assert.equal(inst.exports.call_raw(80000n, 10n), 35n);
+  assert.ok(arena.stats().staticTlbRefills >= 1);
+});

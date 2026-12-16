@@ -12,6 +12,7 @@ export interface CreateExecLookupTableOptions {
   fastCutoff?: number;
   maxLoadFactor?: number | null;
   onEvict?: ((key: bigint, slot: bigint) => void) | null;
+  dynamicCutoff?: boolean;
 }
 
 export interface ExecLookupTableStats {
@@ -19,6 +20,9 @@ export interface ExecLookupTableStats {
   capacity: number;
   byteLength: number;
   fastCutoff: number;
+  currentFastCutoff: bigint;
+  hasDynamicCutoff: boolean;
+  cutoffOffset: number;
   maxLoadFactor: number | null;
   count: number;
   evictions: number;
@@ -32,6 +36,10 @@ export interface ExecLookupTable {
   readonly capacity: number;
   readonly byteLength: number;
   readonly fastCutoff: number;
+  readonly hasDynamicCutoff: boolean;
+  readonly cutoffOffset: number;
+  getFastCutoff(): bigint;
+  setFastCutoff(newCutoff: number | bigint): bigint;
   set(addr: number | bigint, slot: number | bigint): boolean;
   get(addr: number | bigint): bigint;
   delete(addr: number | bigint): boolean;

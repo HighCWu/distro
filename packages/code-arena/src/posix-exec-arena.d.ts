@@ -65,6 +65,7 @@ export interface PosixExecArenaStats {
   totalReleases: number;
   totalMissResolutions: number;
   tlbRefills: number;
+  staticTlbRefills: number;
   mdweEnabled: boolean;
   localEpoch: number;
   minExecAddr: bigint;

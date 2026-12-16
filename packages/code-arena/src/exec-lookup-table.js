@@ -17,14 +17,15 @@ export function createPrivateLookupMemory(capacity = 4096) {
   if (!isPowerOfTwo(capacity)) {
     throw new RangeError(`capacity must be a power of 2 >= 2 (got ${capacity})`);
   }
-  const pages = Math.max(1, Math.ceil((capacity * ENTRY_BYTES) / 65536));
+  const pages = Math.max(1, Math.ceil((capacity * ENTRY_BYTES + 8) / 65536));
   return new WebAssembly.Memory({ initial: pages, maximum: pages });
 }
 
 /**
  * Zero-tombstone open-addressing hash table backed directly by WebAssembly.Memory.
  * Uses 64-bit Fibonacci multiplicative hashing to eliminate stride clustering,
- * and Knuth Algorithm R backward-shift deletion for zero-tombstone churn.
+ * Knuth Algorithm R backward-shift deletion for zero-tombstone churn, and an
+ * optional 8-byte trailer slot at `baseOffset + byteLength` for dynamic fastCutoff.
  */
 export function createExecLookupTable({
   memory,
@@ -33,6 +34,7 @@ export function createExecLookupTable({
   fastCutoff = DEFAULT_FAST_CUTOFF,
   maxLoadFactor = null,
   onEvict = null,
+  dynamicCutoff = false,
 } = {}) {
   if (!(memory instanceof WebAssembly.Memory)) {
     throw new TypeError("memory must be a WebAssembly.Memory");
@@ -48,9 +50,12 @@ export function createExecLookupTable({
     throw new RangeError(`baseOffset must be an 8-byte aligned non-negative integer (got ${baseOffset})`);
   }
   const byteLength = capacity * ENTRY_BYTES;
-  if (base + byteLength > memory.buffer.byteLength) {
+  const cutoffOffset = base + byteLength;
+  const hasDynamicCutoff = Boolean(dynamicCutoff);
+  const requiredEnd = cutoffOffset + (hasDynamicCutoff ? 8 : 0);
+  if (requiredEnd > memory.buffer.byteLength) {
     throw new RangeError(
-      `lookup table [${base}..${base + byteLength}) exceeds memory.buffer.byteLength (${memory.buffer.byteLength})`,
+      `lookup table [${base}..${requiredEnd}) exceeds memory.buffer.byteLength (${memory.buffer.byteLength})`,
     );
   }
 
@@ -62,6 +67,7 @@ export function createExecLookupTable({
   let count = 0;
   let evictHand = 0;
   let evictions = 0;
+  let currentFastCutoff = BigInt(fastCutoff);
 
   function view() {
     const buf = memory.buffer;
@@ -72,6 +78,11 @@ export function createExecLookupTable({
     return u64;
   }
 
+  function writeCutoffTrailer(val) {
+    if (!hasDynamicCutoff) return;
+    new BigUint64Array(memory.buffer, cutoffOffset, 1)[0] = val;
+  }
+
   function hashAddr(addr) {
     return Number(((addr * FIB_MULT_64) & 0xffffffffffffffffn) >> shift);
   }
@@ -79,6 +90,7 @@ export function createExecLookupTable({
   function clear() {
     view().fill(0n);
     count = 0;
+    writeCutoffTrailer(currentFastCutoff);
   }
 
   clear();
@@ -203,6 +215,9 @@ export function createExecLookupTable({
       capacity,
       byteLength,
       fastCutoff,
+      currentFastCutoff,
+      hasDynamicCutoff,
+      cutoffOffset,
       maxLoadFactor,
       count,
       evictions,
@@ -211,16 +226,30 @@ export function createExecLookupTable({
     };
   }
 
+  function getFastCutoff() {
+    return currentFastCutoff;
+  }
+
+  function setFastCutoff(newCutoff) {
+    const next = BigInt(newCutoff);
+    if (next < 0n) {
+      throw new RangeError(`fastCutoff must be non-negative (got ${newCutoff})`);
+    }
+    currentFastCutoff = next;
+    writeCutoffTrailer(next);
+    return currentFastCutoff;
+  }
+
   function registerStaticSlot(slot) {
     const s = BigInt(slot);
-    if (s < BigInt(fastCutoff)) return false;
+    if (s < currentFastCutoff) return false;
     set(s, s);
     return true;
   }
 
   function registerStaticRange(startSlot, count) {
     let registered = 0;
-    const cutoff = BigInt(fastCutoff);
+    const cutoff = currentFastCutoff;
     const start = BigInt(startSlot);
     const n = Number(count);
     for (let i = 0; i < n; i++) {
@@ -239,6 +268,10 @@ export function createExecLookupTable({
     capacity,
     byteLength,
     fastCutoff,
+    hasDynamicCutoff,
+    cutoffOffset,
+    getFastCutoff,
+    setFastCutoff,
     set,
     get,
     delete: del,
