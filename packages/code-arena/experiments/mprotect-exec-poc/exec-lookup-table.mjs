@@ -30,12 +30,17 @@ export function createExecLookupTable({
   baseOffset = 0,
   capacity = 4096,
   fastCutoff = DEFAULT_FAST_CUTOFF,
+  maxLoadFactor = null,
+  onEvict = null,
 } = {}) {
   if (!(memory instanceof WebAssembly.Memory)) {
     throw new TypeError("memory must be a WebAssembly.Memory");
   }
   if (!isPowerOfTwo(capacity)) {
     throw new RangeError(`capacity must be a power of 2 >= 2 (got ${capacity})`);
+  }
+  if (maxLoadFactor !== null && (typeof maxLoadFactor !== "number" || maxLoadFactor <= 0 || maxLoadFactor >= 1)) {
+    throw new RangeError(`maxLoadFactor must be in (0, 1) (got ${maxLoadFactor})`);
   }
   const base = Number(baseOffset);
   if (!Number.isSafeInteger(base) || base < 0 || (base & 7) !== 0) {
@@ -54,6 +59,8 @@ export function createExecLookupTable({
   let cachedBuffer = null;
   let u64 = null;
   let count = 0;
+  let evictHand = 0;
+  let evictions = 0;
 
   function view() {
     const buf = memory.buffer;
@@ -83,6 +90,32 @@ export function createExecLookupTable({
     }
     const arr = view();
     let idx = hashAddr(key);
+    for (let step = 0; step < capacity; step++) {
+      const k = arr[idx * 2];
+      if (k === 0n) break;
+      if (k === key) {
+        arr[idx * 2 + 1] = val;
+        return true;
+      }
+      idx = (idx + 1) & maskNum;
+    }
+
+    if (maxLoadFactor !== null && (count + 1) / capacity > maxLoadFactor) {
+      for (let s = 0; s < capacity; s++) {
+        const pos = (evictHand + s) & maskNum;
+        const evictedKey = arr[pos * 2];
+        if (evictedKey !== 0n) {
+          const evictedVal = arr[pos * 2 + 1];
+          del(evictedKey);
+          evictHand = (pos + 1) & maskNum;
+          evictions++;
+          if (typeof onEvict === "function") onEvict(evictedKey, evictedVal);
+          break;
+        }
+      }
+    }
+
+    idx = hashAddr(key);
     for (let step = 0; step < capacity; step++) {
       const k = arr[idx * 2];
       if (k === 0n) {
@@ -169,7 +202,9 @@ export function createExecLookupTable({
       capacity,
       byteLength,
       fastCutoff,
+      maxLoadFactor,
       count,
+      evictions,
       loadFactor: count / capacity,
       maxProbeDist,
     };

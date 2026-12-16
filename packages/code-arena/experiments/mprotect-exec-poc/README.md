@@ -35,6 +35,7 @@ This exploratory PoC demonstrates a POSIX-shaped "data block -> code block" prim
      - Per-binding partial-range `mprotect(RW)` / `munmap` / `madvise` invalidation inside `WFRG` v2 multi-entry bundles.
      - `clearCache(addr, len)` (`__builtin___clear_cache` support for dual-mapped `memfd` RW+RX overwrites).
      - `MAP_FIXED_NOREPLACE` (`-17` `-EEXIST`), `setMdwe(true)` (`prctl(PR_SET_MDWE)`, `-13` `-EACCES`), and `cloneForForkChild()` (inherits parent's compiled `WebAssembly.Module` bindings with `0` recompiles while isolating child mutations).
+     - **v4 Hardening**: synchronous `autoShootdown` on `mprotect(RW)` / `munmap` / `mremap` / `madvise` / `clearCache` (matching real Linux TLB shootdown without explicit `membarrier()`), `minExecAddr >= fastCutoff` guard against low-address static-slot collisions, bounded L1 Exec-TLB eviction (`maxLoadFactor`) with O(1) `resolveMiss` refill (`tlbRefills`), `prepareTableForExec` (auto-export & unlock fixed-max internal `table 0` on unmodified upstream `.wasm`), WasmGC (`0xfb`) opcode decoding, `definedMemoryCount > 0` multi-memory guard, `pkeyAlloc`/`pkeyMprotect`, `sealRegion` (`F_SEAL_WRITE`), `procMaps()`, and optional `importStackPointer` in `WFRG`.
    - Produces a binary-searchable `deltaMap` (`remapCodeOffset`) to map post-rewrite code offsets back to original pre-rewrite offsets.
 
 ## Measured Results (`bench-jit-scale.mjs`, Node v25.9.0 / V8)

@@ -14,11 +14,14 @@ export const MAP_FIXED = 0x10;
 export const MAP_FIXED_NOREPLACE = 0x100000;
 export const MADV_DONTNEED = 4;
 export const MADV_FREE = 8;
+export const F_SEAL_WRITE = 0x02;
 
+export const EPERM = -1;
 const EACCES = -13;
 const EEXIST = -17;
 const EINVAL = -22;
 const ENOMEM = -12;
+export const ENOSPC = -28;
 
 export function createSharedExecProcessState() {
   return {
@@ -44,6 +47,8 @@ export function createPosixExecArena({
   missHandlerSlot = 0,
   allowWxe = false,
   mdwe = false,
+  autoShootdown = true,
+  minExecAddr = undefined,
   abiKey = "posix-exec-poc-v1",
   initialRegions = null,
   initialLazyVmas = null,
@@ -73,6 +78,12 @@ export function createPosixExecArena({
   // Lazy PROT_EXEC VMAs (from mmap(PROT_EXEC) / memfd dual-mapping / clearCache): start -> { start, end }
   const lazyVmas = new Map();
 
+  const minAddr =
+    minExecAddr !== undefined
+      ? BigInt(minExecAddr)
+      : lookupTable
+        ? BigInt(lookupTable.fastCutoff)
+        : 0n;
   let mdweEnabled = Boolean(mdwe);
   let localEpoch = sharedState ? Atomics.load(sharedState.epochView, 0) : 0;
   let generation = 0;
@@ -81,10 +92,26 @@ export function createPosixExecArena({
   let cacheHits = 0;
   let totalReleases = 0;
   let totalMissResolutions = 0;
+  let tlbRefills = 0;
   let activeEntries = 0;
 
   function allocSlot() {
     return freeSlots.length > 0 ? freeSlots.pop() : 0;
+  }
+
+  function hasSealedOverlap(start, end) {
+    for (const region of regions.values()) {
+      if (region.sealed && region.start < end && start < region.end) return true;
+    }
+    for (const vma of lazyVmas.values()) {
+      if (vma.sealed && vma.start < end && start < vma.end) return true;
+    }
+    if (sharedState) {
+      for (const vma of sharedState.lazyVmas.values()) {
+        if (vma.sealed && vma.start < end && start < vma.end) return true;
+      }
+    }
+    return false;
   }
 
   function hasOverlappingMapping(start, end) {
@@ -102,7 +129,7 @@ export function createPosixExecArena({
     return false;
   }
 
-  function releaseOverlapping(start, end, { localOnly = false } = {}) {
+  function releaseOverlapping(start, end, { localOnly = false, skipSealed = false } = {}) {
     if (!localOnly && sharedState) {
       syncWorker();
     }
@@ -110,6 +137,7 @@ export function createPosixExecArena({
     const overlappedSpans = [];
 
     for (const region of Array.from(regions.values())) {
+      if (skipSealed && region.sealed) continue;
       if (!(region.start < end && start < region.end)) continue;
 
       const removed = [];
@@ -158,14 +186,18 @@ export function createPosixExecArena({
       const nextEpoch = Atomics.add(sharedState.epochView, 0, 1) + 1;
       sharedState.invalidations.push({ epoch: nextEpoch, start, end });
       localEpoch = nextEpoch;
+      if (autoShootdown) {
+        membarrier();
+      }
     }
 
     return { hadOverlap, overlappedSpans };
   }
 
-  function removeOverlappingLazy(start, end, { localOnly = false } = {}) {
+  function removeOverlappingLazy(start, end, { localOnly = false, skipSealed = false } = {}) {
     const removedSpans = [];
     for (const vma of Array.from(lazyVmas.values())) {
+      if (skipSealed && vma.sealed) continue;
       if (vma.start < end && start < vma.end) {
         lazyVmas.delete(vma.start);
         removedSpans.push(vma);
@@ -173,6 +205,7 @@ export function createPosixExecArena({
     }
     if (!localOnly && sharedState) {
       for (const vma of Array.from(sharedState.lazyVmas.values())) {
+        if (skipSealed && vma.sealed) continue;
         if (vma.start < end && start < vma.end) {
           sharedState.lazyVmas.delete(vma.start);
           removedSpans.push(vma);
@@ -362,6 +395,9 @@ export function createPosixExecArena({
     if ((flags & (PROT_WRITE | PROT_EXEC)) === (PROT_WRITE | PROT_EXEC) && !allowWxe) {
       return EACCES;
     }
+    if ((flags & PROT_WRITE) !== 0 && hasSealedOverlap(start, end)) {
+      return EPERM;
+    }
 
     if ((flags & PROT_EXEC) === 0) {
       releaseOverlapping(start, end);
@@ -369,7 +405,7 @@ export function createPosixExecArena({
       return 0;
     }
 
-    if (end > BigInt(memory.buffer.byteLength)) {
+    if (start < minAddr || end > BigInt(memory.buffer.byteLength)) {
       return EINVAL;
     }
 
@@ -391,6 +427,9 @@ export function createPosixExecArena({
     if ((p & (PROT_WRITE | PROT_EXEC)) === (PROT_WRITE | PROT_EXEC) && !allowWxe) {
       return EACCES;
     }
+    if ((p & PROT_EXEC) !== 0 && start < minAddr) {
+      return EINVAL;
+    }
     if ((flags & MAP_FIXED_NOREPLACE) !== 0) {
       syncWorker();
       if (hasOverlappingMapping(start, end)) {
@@ -401,7 +440,7 @@ export function createPosixExecArena({
       removeOverlappingLazy(start, end);
     }
     if ((p & PROT_EXEC) !== 0) {
-      const vma = { start, end };
+      const vma = { start, end, sealed: false };
       lazyVmas.set(start, vma);
       if (sharedState) {
         sharedState.lazyVmas.set(start, vma);
@@ -417,24 +456,92 @@ export function createPosixExecArena({
     const end = start + size;
     syncWorker();
 
-    const { overlappedSpans } = releaseOverlapping(start, end);
-    const removedLazy = removeOverlappingLazy(start, end);
+    if (hasSealedOverlap(start, end)) {
+      return 0;
+    }
+
+    const { overlappedSpans } = releaseOverlapping(start, end, { skipSealed: true });
+    const removedLazy = removeOverlappingLazy(start, end, { skipSealed: true });
 
     const spansToRestore = [];
     for (const s of overlappedSpans) spansToRestore.push(s);
     for (const l of removedLazy) spansToRestore.push(l);
-    if (spansToRestore.length === 0 && end <= BigInt(memory.buffer.byteLength)) {
+    if (spansToRestore.length === 0 && end <= BigInt(memory.buffer.byteLength) && start >= minAddr) {
       spansToRestore.push({ start, end });
     }
 
     for (const span of spansToRestore) {
-      const vma = { start: span.start, end: span.end };
+      const vma = { start: span.start, end: span.end, sealed: false };
       lazyVmas.set(span.start, vma);
       if (sharedState) {
         sharedState.lazyVmas.set(span.start, vma);
       }
     }
     return 0;
+  }
+
+  function sealRegion(addr, len, seals = F_SEAL_WRITE) {
+    const start = BigInt(addr);
+    const size = BigInt(len);
+    if (size === 0n || start < 0n || (seals & F_SEAL_WRITE) === 0) return EINVAL;
+    const end = start + size;
+    let matched = 0;
+    for (const region of regions.values()) {
+      if (region.start < end && start < region.end) {
+        region.sealed = true;
+        matched++;
+      }
+    }
+    for (const vma of lazyVmas.values()) {
+      if (vma.start < end && start < vma.end) {
+        vma.sealed = true;
+        matched++;
+      }
+    }
+    if (sharedState) {
+      for (const vma of sharedState.lazyVmas.values()) {
+        if (vma.start < end && start < vma.end) {
+          vma.sealed = true;
+          matched++;
+        }
+      }
+    }
+    return matched > 0 ? 0 : EINVAL;
+  }
+
+  function pkeyAlloc() {
+    return ENOSPC;
+  }
+
+  function pkeyMprotect(addr, len, prot, pkey = 0) {
+    if ((pkey | 0) !== 0) return EINVAL;
+    return mprotect(addr, len, prot);
+  }
+
+  function procMaps() {
+    const out = [];
+    for (const r of regions.values()) {
+      out.push({
+        start: r.start,
+        end: r.end,
+        perms: "r-xp",
+        active: true,
+        sealed: Boolean(r.sealed),
+        entryCount: r.bindings.length,
+      });
+    }
+    for (const v of lazyVmas.values()) {
+      out.push({
+        start: v.start,
+        end: v.end,
+        perms: "r-xp",
+        active: false,
+        sealed: Boolean(v.sealed),
+        entryCount: 0,
+      });
+    }
+    out.sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0));
+    return out;
   }
 
   function mremap(oldAddr, oldLen, newAddr, newLen) {
@@ -445,7 +552,7 @@ export function createPosixExecArena({
     if (oldSize === 0n || newSize === 0n || oldStart < 0n || newStart < 0n) return EINVAL;
 
     const newEnd = newStart + newSize;
-    if (newEnd > BigInt(memory.buffer.byteLength)) return EINVAL;
+    if (newStart < minAddr || newEnd > BigInt(memory.buffer.byteLength)) return EINVAL;
 
     syncWorker();
 
@@ -481,6 +588,9 @@ export function createPosixExecArena({
         const nextEpoch = Atomics.add(sharedState.epochView, 0, 1) + 1;
         sharedState.invalidations.push({ epoch: nextEpoch, start: oldStart, end: oldEnd });
         localEpoch = nextEpoch;
+        if (autoShootdown) {
+          membarrier();
+        }
       }
       return 0;
     }
@@ -530,6 +640,18 @@ export function createPosixExecArena({
     const target = BigInt(addr);
     totalMissResolutions++;
     syncWorker();
+
+    // O(1) L1 Exec-TLB refill for active functions evicted from bounded lookupTable
+    for (const r of regions.values()) {
+      if (target >= r.start && target < r.end) {
+        const hit = r.bindings.find((b) => b.addr === target);
+        if (hit) {
+          if (lookupTable) lookupTable.set(target, hit.slot);
+          tlbRefills++;
+          return BigInt(hit.slot);
+        }
+      }
+    }
 
     if (registry) {
       const shared = registry.get(target);
@@ -642,6 +764,8 @@ export function createPosixExecArena({
       missHandlerSlot: childOptions.missHandlerSlot ?? missHandlerSlot,
       allowWxe: childOptions.allowWxe ?? allowWxe,
       mdwe: childOptions.mdwe ?? mdweEnabled,
+      autoShootdown: childOptions.autoShootdown ?? autoShootdown,
+      minExecAddr: childOptions.minExecAddr ?? minAddr,
       abiKey: childOptions.abiKey ?? abiKey,
       initialRegions: inheritedRegions,
       initialLazyVmas: inheritedLazyVmas,
@@ -655,7 +779,7 @@ export function createPosixExecArena({
   }
   if (Array.isArray(initialLazyVmas)) {
     for (const v of initialLazyVmas) {
-      lazyVmas.set(v.start, { start: v.start, end: v.end });
+      lazyVmas.set(v.start, { start: v.start, end: v.end, sealed: false });
     }
   }
 
@@ -663,6 +787,11 @@ export function createPosixExecArena({
     mprotect,
     mmapExec,
     clearCache,
+    icacheFlush: clearCache,
+    sealRegion,
+    pkeyAlloc,
+    pkeyMprotect,
+    procMaps,
     mremap,
     madvise,
     munmap,
@@ -686,8 +815,10 @@ export function createPosixExecArena({
         cacheHits,
         totalReleases,
         totalMissResolutions,
+        tlbRefills,
         mdweEnabled,
         localEpoch,
+        minExecAddr: minAddr,
       };
     },
   };

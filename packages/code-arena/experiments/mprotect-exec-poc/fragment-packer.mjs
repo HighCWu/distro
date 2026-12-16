@@ -57,6 +57,15 @@ function encodeImports(options) {
       ...lebU32(minTable),
     ]);
   }
+  if (options.importStackPointer) {
+    imports.push([
+      ...nameBytes("env"),
+      ...nameBytes("__stack_pointer"),
+      0x03,
+      isMemory64 ? 0x7e : 0x7f,
+      0x01, // mutable
+    ]);
+  }
   if (imports.length === 0) return [];
   return section(2, [...lebU32(imports.length), ...imports.flat()]);
 }

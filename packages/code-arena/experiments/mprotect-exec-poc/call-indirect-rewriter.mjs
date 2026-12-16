@@ -4,6 +4,7 @@ import { DEFAULT_FAST_CUTOFF } from "./exec-lookup-table.mjs";
 export const INSTRUMENTED_CUSTOM_SECTION = "wasys.exec_mem_instrumented";
 export const LOOKUP_MEMORY_IMPORT_MODULE = "env";
 export const LOOKUP_MEMORY_IMPORT_NAME = "__wasys_exec_lookup_mem";
+export const AUTO_EXPORTED_TABLE_NAME = "__wasys_exec_table";
 
 const WASM_MAGIC = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
 const VALTYPE_I32 = 0x7f;
@@ -179,6 +180,28 @@ export function findCallIndirectSites(body, startPos) {
       pos += 4;
     } else if (op === 0x44) {
       pos += 8;
+    } else if (op === 0xfb) {
+      // WasmGC instructions
+      const [sub, p1] = readLebU32(body, pos);
+      pos = p1;
+      if (
+        sub === 0x00 || sub === 0x01 || sub === 0x06 || sub === 0x07 ||
+        sub === 0x0b || sub === 0x0c || sub === 0x0d || sub === 0x0e ||
+        sub === 0x10 || (sub >= 0x14 && sub <= 0x17)
+      ) {
+        pos = skipLeb(body, pos);
+      } else if (
+        (sub >= 0x02 && sub <= 0x05) || sub === 0x08 || sub === 0x09 ||
+        sub === 0x0a || (sub >= 0x11 && sub <= 0x13)
+      ) {
+        pos = skipLeb(body, pos);
+        pos = skipLeb(body, pos);
+      } else if (sub === 0x18 || sub === 0x19) {
+        pos += 1; // cast flags
+        pos = skipLeb(body, pos); // labelIdx
+        pos = skipLeb(body, pos); // heapType 1
+        pos = skipLeb(body, pos); // heapType 2
+      }
     } else if (op === 0xfc) {
       const [sub, p1] = readLebU32(body, pos);
       pos = p1;
@@ -418,6 +441,7 @@ export function rewriteCallIndirect(
     fastCutoff = DEFAULT_FAST_CUTOFF,
     missHandlerSlot = 0,
     lookupMemoryMode = "mem0",
+    prepareTableForExec = false,
     addressType,
     tableAddressType,
   } = {},
@@ -472,10 +496,13 @@ export function rewriteCallIndirect(
       lookupMemIdx: lookupMemoryMode === "multi-memory" ? 1 : 0,
       isMemory64: addressType === "i64",
       isTable64: tableAddressType ? tableAddressType === "i64" : addressType === "i64",
+      exportedTableName: null,
+      tableUnlocked: false,
     };
   }
 
   let numImportedFuncs = 0;
+  let importedTableCount = 0;
   let importedMemoryCount = 0;
   let definedMemoryCount = 0;
   let detectedMemory64 = null;
@@ -493,6 +520,7 @@ export function rewriteCallIndirect(
           numImportedFuncs++;
           p = skipLeb(sec.payload, p);
         } else if (kind === 0x01) {
+          importedTableCount++;
           p++; // elemType
           const lim = skipLimits(sec.payload, p);
           if (detectedTable64 === null) {
@@ -535,6 +563,78 @@ export function rewriteCallIndirect(
     }
   }
 
+  let exportedTableName = null;
+  let tableUnlocked = false;
+  if (prepareTableForExec) {
+    const exportSec = sections.find((s) => s.id === 7);
+    if (exportSec) {
+      const [cnt, p0] = readLebU32(exportSec.payload, 0);
+      let p = p0;
+      for (let i = 0; i < cnt; i++) {
+        const n = skipName(exportSec.payload, p);
+        p = n.pos;
+        const kind = exportSec.payload[p++];
+        const [idx, pNext] = readLebU32(exportSec.payload, p);
+        p = pNext;
+        if (kind === 0x01 && idx === 0 && exportedTableName === null) {
+          exportedTableName = n.name;
+        }
+      }
+    }
+
+    if (importedTableCount === 0) {
+      const tableSec = sections.find((s) => s.id === 4);
+      if (tableSec) {
+        const [cnt, p0] = readLebU32(tableSec.payload, 0);
+        if (cnt > 0) {
+          const pElem = tableSec.payload[p0] === 0x40 && tableSec.payload[p0 + 1] === 0x00 ? p0 + 3 : p0 + 1;
+          const lim = skipLimits(tableSec.payload, pElem);
+          if ((lim.flags & 0x01) !== 0) {
+            const pMinStart = pElem + 1;
+            const pMinEnd = skipLeb(tableSec.payload, pMinStart);
+            const before = tableSec.payload.subarray(0, pElem);
+            const minSlice = tableSec.payload.subarray(pMinStart, pMinEnd);
+            const after = tableSec.payload.subarray(lim.pos);
+            const nextPayload = new Uint8Array(before.length + 1 + minSlice.length + after.length);
+            nextPayload.set(before, 0);
+            nextPayload[before.length] = lim.flags & ~0x01;
+            nextPayload.set(minSlice, before.length + 1);
+            nextPayload.set(after, before.length + 1 + minSlice.length);
+            tableSec.payload = nextPayload;
+            tableUnlocked = true;
+          }
+        }
+      }
+
+      if (!exportedTableName && tableSec) {
+        const tNameBytes = new TextEncoder().encode(AUTO_EXPORTED_TABLE_NAME);
+        const exportEntry = new Uint8Array([
+          ...encodeLebU32(tNameBytes.length),
+          ...tNameBytes,
+          0x01,
+          0x00,
+        ]);
+        if (exportSec) {
+          const [oldCount, pRest] = readLebU32(exportSec.payload, 0);
+          const newCountLeb = encodeLebU32(oldCount + 1);
+          const rest = exportSec.payload.subarray(pRest);
+          const nextPayload = new Uint8Array(newCountLeb.length + rest.length + exportEntry.length);
+          nextPayload.set(newCountLeb, 0);
+          nextPayload.set(rest, newCountLeb.length);
+          nextPayload.set(exportEntry, newCountLeb.length + rest.length);
+          exportSec.payload = nextPayload;
+        } else {
+          const nextPayload = new Uint8Array(1 + exportEntry.length);
+          nextPayload[0] = 1;
+          nextPayload.set(exportEntry, 1);
+          const insertAt = sections.findIndex((s) => s.id > 7);
+          sections.splice(insertAt === -1 ? sections.length : insertAt, 0, { id: 7, payload: nextPayload });
+        }
+        exportedTableName = AUTO_EXPORTED_TABLE_NAME;
+      }
+    }
+  }
+
   const isMemory64 =
     addressType === "i64" ? true : addressType === "i32" ? false : Boolean(detectedMemory64);
   const isTable64 =
@@ -556,9 +656,9 @@ export function rewriteCallIndirect(
   let effectiveLookupBase = Number(lookupTableBase);
 
   if (lookupMemoryMode === "multi-memory") {
-    if (importedMemoryCount === 0 && definedMemoryCount > 0) {
+    if (definedMemoryCount > 0) {
       throw new Error(
-        "multi-memory mode requires memory 0 to be imported (not defined in Memory section)",
+        "multi-memory mode cannot append a memory import when the module defines memories in Memory section",
       );
     }
     lookupMemIdx = importedMemoryCount; // typically 1
@@ -795,6 +895,8 @@ export function rewriteCallIndirect(
     lookupMemIdx,
     isMemory64,
     isTable64,
+    exportedTableName,
+    tableUnlocked,
   };
 }
 
