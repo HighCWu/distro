@@ -64,6 +64,7 @@ export function createExecLookupTable({
   const maskNum = capacity - 1;
   let cachedBuffer = null;
   let u64 = null;
+  let cutoffView = null;
   let count = 0;
   let evictHand = 0;
   let evictions = 0;
@@ -74,13 +75,15 @@ export function createExecLookupTable({
     if (buf !== cachedBuffer) {
       cachedBuffer = buf;
       u64 = new BigUint64Array(buf, base, capacity * 2);
+      cutoffView = hasDynamicCutoff ? new BigUint64Array(buf, cutoffOffset, 1) : null;
     }
     return u64;
   }
 
   function writeCutoffTrailer(val) {
     if (!hasDynamicCutoff) return;
-    new BigUint64Array(memory.buffer, cutoffOffset, 1)[0] = val;
+    view();
+    cutoffView[0] = val;
   }
 
   function hashAddr(addr) {

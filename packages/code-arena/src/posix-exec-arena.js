@@ -229,7 +229,11 @@ export function createPosixExecArena({
   }
 
   function hasOverlappingMapping(start, end) {
-    if (collectOverlappingRegions(start, end).length > 0) return true;
+    for (const region of collectOverlappingRegions(start, end)) {
+      for (const b of region.bindings) {
+        if (b.addr < end && start < b.endAddr) return true;
+      }
+    }
     for (const vma of lazyVmas.values()) {
       if (vma.start < end && start < vma.end) return true;
     }
@@ -246,6 +250,7 @@ export function createPosixExecArena({
       syncWorker();
     }
     let hadOverlap = false;
+    let sharedHadOverlap = false;
     const overlappedSpans = [];
 
     for (const region of collectOverlappingRegions(start, end)) {
@@ -295,7 +300,47 @@ export function createPosixExecArena({
       }
     }
 
-    if (!localOnly && sharedState && hadOverlap) {
+    if (!localOnly && registry && registry.size > 0) {
+      const checkedRegions = new Set();
+      for (const rec of Array.from(registry.values())) {
+        if (checkedRegions.has(rec.regionStart)) continue;
+        if (!(rec.regionStart < end && start < rec.regionEnd)) continue;
+        checkedRegions.add(rec.regionStart);
+
+        const endAddrs = computeBindingRanges(rec.regionStart, rec.regionEnd, rec.entries);
+        const keptSpecs = [];
+        const keptAddrs = [];
+        let removedAny = false;
+        for (let i = 0; i < rec.entries.length; i++) {
+          const spec = rec.entries[i];
+          const bAddr = rec.regionStart + BigInt(spec.offset);
+          const bEnd = endAddrs[i];
+          if (bAddr < end && start < bEnd) {
+            registry.delete(bAddr);
+            removedAny = true;
+          } else {
+            keptSpecs.push(spec);
+            keptAddrs.push(bAddr);
+          }
+        }
+        if (removedAny) {
+          sharedHadOverlap = true;
+          if (!hadOverlap) {
+            overlappedSpans.push({ start: rec.regionStart, end: rec.regionEnd });
+          }
+          for (const addr of keptAddrs) {
+            registry.set(addr, {
+              regionStart: rec.regionStart,
+              regionEnd: rec.regionEnd,
+              compiledModule: rec.compiledModule,
+              entries: keptSpecs,
+            });
+          }
+        }
+      }
+    }
+
+    if (!localOnly && sharedState && (hadOverlap || sharedHadOverlap)) {
       const nextEpoch = Atomics.add(sharedState.epochView, 0, 1) + 1;
       sharedState.invalidations.push({ epoch: nextEpoch, start, end });
       localEpoch = nextEpoch;
@@ -304,7 +349,7 @@ export function createPosixExecArena({
       }
     }
 
-    return { hadOverlap, overlappedSpans };
+    return { hadOverlap: hadOverlap || sharedHadOverlap, overlappedSpans };
   }
 
   function removeOverlappingLazy(start, end, { localOnly = false, skipSealed = false } = {}) {
@@ -328,6 +373,20 @@ export function createPosixExecArena({
     return removedSpans;
   }
 
+  function pruneSharedInvalidations() {
+    if (!sharedState || sharedState.invalidations.length === 0 || sharedState.workers.size === 0) return;
+    let minEpoch = Infinity;
+    for (const w of sharedState.workers) {
+      if (w.localEpoch < minEpoch) minEpoch = w.localEpoch;
+    }
+    let drop = 0;
+    const arr = sharedState.invalidations;
+    while (drop < arr.length && arr[drop].epoch <= minEpoch) {
+      drop++;
+    }
+    if (drop > 0) arr.splice(0, drop);
+  }
+
   function syncWorker() {
     if (!sharedState) return 0;
     const curEpoch = Atomics.load(sharedState.epochView, 0);
@@ -348,6 +407,7 @@ export function createPosixExecArena({
       }
     }
     localEpoch = curEpoch;
+    pruneSharedInvalidations();
     return replayed;
   }
 
@@ -356,6 +416,7 @@ export function createPosixExecArena({
     for (const worker of sharedState.workers) {
       worker.syncWorker();
     }
+    pruneSharedInvalidations();
     return 0;
   }
 
@@ -877,10 +938,11 @@ export function createPosixExecArena({
     }
     const hit = bindingByAddr.get(target);
     if (hit) return hit.binding.slot;
-    const exact = regions.get(target);
-    if (exact) return exact.slot;
-    const overlapping = collectOverlappingRegions(target, target + 1n);
-    if (overlapping.length > 0) return overlapping[0].slot;
+    for (const r of collectOverlappingRegions(target, target + 1n)) {
+      for (const b of r.bindings) {
+        if (target >= b.addr && target < b.endAddr) return b.slot;
+      }
+    }
     return 0;
   }
 
@@ -1015,6 +1077,9 @@ export function createPosixExecArena({
     cloneForForkChild,
     resetForExec: resetAll,
     resetForForkChild: resetAll,
+    get localEpoch() {
+      return localEpoch;
+    },
     stats() {
       return {
         activeRegions: regions.size,

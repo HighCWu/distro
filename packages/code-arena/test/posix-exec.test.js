@@ -10,9 +10,12 @@ import {
   createSharedExecProcessState,
   DEFAULT_FAST_CUTOFF,
   EACCES,
+  encodeWfrgBundle,
   EPERM,
   F_SEAL_WRITE,
+  findCallIndirectSites,
   LOOKUP_MEMORY_IMPORT_NAME,
+  MAP_FIXED_NOREPLACE,
   MREMAP_DONTUNMAP,
   PROT_EXEC,
   PROT_READ,
@@ -380,4 +383,111 @@ test("createMissTrampoline normalizes signed i32/i64 high-bit addresses as unsig
   }, { addressType: "i64" });
   assert.equal(tramp64(-1n), 99n); // 0xffffffffffffffffn passed as signed -1n
   assert.deepEqual(seen64, [0xffffffffffffffffn]);
+});
+
+test("cross-Worker remote munmap shoots down Worker A and prunes sharedState.invalidations", () => {
+  const mem = new WebAssembly.Memory({ initial: 512n, maximum: 512n, shared: true, address: "i64" });
+  const sharedState = createSharedExecProcessState();
+  const tableA = new WebAssembly.Table({ initial: 128n, maximum: 128n, element: "anyfunc", address: "i64" });
+  const ltMemA = createPrivateLookupMemory(4096);
+  const ltA = createExecLookupTable({ memory: ltMemA, capacity: 4096 });
+
+  const tableB = new WebAssembly.Table({ initial: 128n, maximum: 128n, element: "anyfunc", address: "i64" });
+  const ltMemB = createPrivateLookupMemory(4096);
+  const ltB = createExecLookupTable({ memory: ltMemB, capacity: 4096 });
+
+  const arenaA = createPosixExecArena({
+    memory: mem, table: tableA, baseSlot: 16, maxSlots: 64, lookupTable: ltA, sharedState,
+  });
+  const arenaB = createPosixExecArena({
+    memory: mem, table: tableB, baseSlot: 16, maxSlots: 64, lookupTable: ltB, sharedState,
+  });
+
+  const rw = rewriteCallIndirect(buildCallerWasm64(), {
+    lookupMemoryMode: "multi-memory",
+    lookupTableCapacity: ltA.capacity,
+  });
+  const instA = new WebAssembly.Instance(new WebAssembly.Module(rw.wasmBytes), {
+    env: { memory: mem, table: tableA, [LOOKUP_MEMORY_IMPORT_NAME]: ltMemA },
+  });
+
+  const buf = 0x100000;
+  const len = writeWfrgMulAdd(mem, buf, 4, 1);
+  assert.equal(arenaA.mprotect(buf, len, PROT_READ | PROT_EXEC), 0);
+  assert.equal(instA.exports.call_raw(BigInt(buf), 10n), 41n);
+
+  // Worker B has NEVER called `buf`, yet calls munmap(buf, len): MUST shoot down Worker A!
+  assert.equal(arenaB.munmap(buf, len), 0);
+  assert.equal(arenaA.execEntry(buf), 0);
+  assert.throws(() => instA.exports.call_raw(BigInt(buf), 10n), /table|function|null|index/i);
+
+  // 100 churns across A & B must leave sharedState.invalidations pruned to 0!
+  for (let i = 0; i < 100; i++) {
+    assert.equal(arenaA.mprotect(buf, len, PROT_READ | PROT_EXEC), 0);
+    assert.equal(arenaB.munmap(buf, len), 0);
+  }
+  assert.equal(sharedState.invalidations.length, 0);
+});
+
+test("partial WFRG v2 bundle hole returns execEntry=0 and allows MAP_FIXED_NOREPLACE", () => {
+  const mem = new WebAssembly.Memory({ initial: 512n, maximum: 512n, shared: true, address: "i64" });
+  const table = new WebAssembly.Table({ initial: 256n, maximum: 256n, element: "anyfunc", address: "i64" });
+  const arena = createPosixExecArena({ memory: mem, table, baseSlot: 16, maxSlots: 128 });
+
+  const entries = [];
+  for (let i = 0; i < 32; i++) {
+    entries.push({
+      offset: i * 64,
+      params: [0x7e],
+      results: [0x7e],
+      body: new Uint8Array([0x00, 0x20, 0x00, 0x42, i + 1, 0x7c, 0x0b]),
+    });
+  }
+  const bundle = encodeWfrgBundle(entries);
+  const base = 0x100000;
+  new Uint8Array(mem.buffer, base, bundle.byteLength).set(bundle);
+  assert.equal(arena.mprotect(base, bundle.byteLength, PROT_READ | PROT_EXEC), 0);
+
+  // Unmap entries 10..15
+  assert.equal(arena.munmap(base + 10 * 64, 6 * 64), 0);
+  assert.equal(arena.execEntry(base + 10 * 64), 0);
+  // Hole is free: MAP_FIXED_NOREPLACE succeeds (0), while live entry 9 still returns -EEXIST (-17)
+  assert.equal(arena.mmapExec(base + 10 * 64, 6 * 64, PROT_READ | PROT_EXEC, MAP_FIXED_NOREPLACE), 0);
+  assert.equal(arena.mmapExec(base + 9 * 64, 64, PROT_READ | PROT_EXEC, MAP_FIXED_NOREPLACE), -17);
+});
+
+test("WasmGC multi-byte valtype (0x63/0x64) in locals, blocktype, and select t* decodes cleanly", () => {
+  // Function body:
+  //   locals: 1 group: count=1, valtype=(ref null ht=0x11) -> [0x01, 0x01, 0x63, 0x11]
+  //   block (ref 0x11) ... end -> [0x02, 0x64, 0x11, 0x01, 0x0b]
+  //   select [(ref 0x11)] -> [0x1c, 0x01, 0x64, 0x11]
+  //   call_indirect type=0 table=0 -> [0x11, 0x00, 0x00]
+  //   end -> [0x0b]
+  const body = new Uint8Array([
+    0x01, 0x01, 0x63, 0x11,
+    0x02, 0x64, 0x11, 0x01, 0x0b,
+    0x1c, 0x01, 0x64, 0x11,
+    0x11, 0x00, 0x00,
+    0x0b,
+  ]);
+  // Manual instrStart check via skipLocals behavior: site MUST be at offset 13 (not 2 or 3 or 6 or 12!)
+  assert.deepEqual(findCallIndirectSites(body, 4), [13]);
+});
+
+test("tableless module with missHandlerSlot > 0 rewrites and validates cleanly in V8", () => {
+  const magic = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
+  const tablelessMod = new Uint8Array([
+    ...magic,
+    ...sec(1, [1, 0x60, 1, 0x7e, 1, 0x7e]),
+    ...sec(2, [1, ...str("env"), ...str("memory"), 0x02, 0x07, ...lebU32(1), ...lebU32(1)]),
+    ...sec(3, [1, 0]),
+    ...sec(7, [1, ...str("id"), 0x00, 0]),
+    ...sec(10, [1, 4, 0x00, 0x20, 0x00, 0x0b]),
+  ]);
+  const rw = rewriteCallIndirect(tablelessMod, {
+    lookupMemoryMode: "multi-memory",
+    lookupTableCapacity: 4096,
+    missHandlerSlot: 2,
+  });
+  assert.ok(new WebAssembly.Module(rw.wasmBytes) instanceof WebAssembly.Module);
 });

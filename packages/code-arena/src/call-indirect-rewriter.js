@@ -114,11 +114,23 @@ function skipMemArg(bytes, pos) {
   return skipLeb(bytes, p); // offset
 }
 
+function skipValType(bytes, pos) {
+  const b = bytes[pos++];
+  if (b === 0x63 || b === 0x64) {
+    return skipLeb(bytes, pos); // (ref null ht) / (ref ht)
+  }
+  return pos;
+}
+
 function skipBlockType(bytes, pos) {
   const bt = bytes[pos];
+  if (bt === 0x40) return pos + 1;
+  if (bt === 0x63 || bt === 0x64) return skipLeb(bytes, pos + 1);
   if (
-    bt === 0x40 || bt === 0x7f || bt === 0x7e || bt === 0x7d ||
-    bt === 0x7c || bt === 0x7b || bt === 0x70 || bt === 0x6f
+    bt === 0x7f || bt === 0x7e || bt === 0x7d || bt === 0x7c || bt === 0x7b ||
+    bt === 0x70 || bt === 0x6f || bt === 0x6e || bt === 0x6d || bt === 0x6c ||
+    bt === 0x6b || bt === 0x6a || bt === 0x69 || bt === 0x73 || bt === 0x72 ||
+    bt === 0x71
   ) {
     return pos + 1;
   }
@@ -177,7 +189,8 @@ export function findCallIndirectSites(body, startPos) {
       }
     } else if (op === 0x1c) {
       const [cnt, p1] = readLebU32(body, pos);
-      pos = p1 + cnt;
+      pos = p1;
+      for (let i = 0; i < cnt; i++) pos = skipValType(body, pos);
     } else if (op >= 0x28 && op <= 0x3e) {
       pos = skipMemArg(body, pos);
     } else if (op === 0x3f || op === 0x40) {
@@ -250,7 +263,7 @@ function skipLocals(body) {
   let pos = p0;
   for (let i = 0; i < groupCount; i++) {
     pos = skipLeb(body, pos);
-    pos += 1;
+    pos = skipValType(body, pos);
   }
   return pos;
 }
@@ -589,6 +602,7 @@ export function rewriteCallIndirect(
 
   let numImportedFuncs = 0;
   let importedTableCount = 0;
+  let definedTableCount = 0;
   let importedMemoryCount = 0;
   let definedMemoryCount = 0;
   let detectedMemory64 = null;
@@ -627,9 +641,10 @@ export function rewriteCallIndirect(
           p = skipLeb(sec.payload, p);
         }
       }
-    } else if (sec.id === 4 && detectedTable64 === null) {
+    } else if (sec.id === 4) {
       const [cnt, p0] = readLebU32(sec.payload, 0);
-      if (cnt > 0) {
+      definedTableCount = cnt;
+      if (cnt > 0 && detectedTable64 === null) {
         let p = p0;
         if (sec.payload[p] === 0x40 && sec.payload[p + 1] === 0x00) {
           p += 3;
@@ -713,7 +728,7 @@ export function rewriteCallIndirect(
           const nextPayload = new Uint8Array(1 + exportEntry.length);
           nextPayload[0] = 1;
           nextPayload.set(exportEntry, 1);
-          const insertAt = sections.findIndex((s) => s.id > 7);
+          const insertAt = findSectionInsertIndex(sections, 7);
           sections.splice(insertAt === -1 ? sections.length : insertAt, 0, { id: 7, payload: nextPayload });
         }
         exportedTableName = AUTO_EXPORTED_TABLE_NAME;
@@ -778,7 +793,7 @@ export function rewriteCallIndirect(
       const newPayload = new Uint8Array(1 + memImportEntry.length);
       newPayload[0] = 1;
       newPayload.set(memImportEntry, 1);
-      const insertAt = sections.findIndex((s) => s.id > 2);
+      const insertAt = findSectionInsertIndex(sections, 2);
       sections.splice(insertAt === -1 ? sections.length : insertAt, 0, { id: 2, payload: newPayload });
     }
   }
@@ -843,6 +858,9 @@ export function rewriteCallIndirect(
   let rewrittenSites = 0;
   let rewrittenFunctions = 0;
 
+  const hasTable = importedTableCount > 0 || definedTableCount > 0;
+  const effectiveMissHandlerSlot = hasTable ? missHandlerSlot : 0;
+
   const fastStubBody = splitSlowPath
     ? buildFastStubBody({
         isTable64,
@@ -864,7 +882,7 @@ export function rewriteCallIndirect(
     fastCutoff,
     dynamicFastCutoff: Boolean(dynamicFastCutoff),
     skipFastPath: Boolean(splitSlowPath),
-    missHandlerSlot,
+    missHandlerSlot: effectiveMissHandlerSlot,
     resolveTypeIdx,
   });
 
