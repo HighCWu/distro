@@ -134,9 +134,9 @@ test("soundDevice handles VIRTIO_ID_SOUND controlq lifecycle and txq PCM streami
     const setReq = new Uint8Array(24);
     new DataView(setReq.buffer).setUint32(0, VirtioSndRequest.R_PCM_SET_PARAMS, true);
     new DataView(setReq.buffer).setUint32(4, 0, true);
-    setReq[16] = 2;
-    setReq[17] = 5;
-    setReq[18] = 7;
+    setReq[20] = 2;
+    setReq[21] = 5;
+    setReq[22] = 7;
     const setResp = await runControl(setReq, 4);
     assert.equal(new DataView(setResp.buffer).getUint32(0, true), VirtioSndStatus.S_OK);
     assert.deepEqual(dev.activeFormat, {
@@ -154,9 +154,9 @@ test("soundDevice handles VIRTIO_ID_SOUND controlq lifecycle and txq PCM streami
       assert.equal(new DataView(resp.buffer).getUint32(0, true), VirtioSndStatus.S_OK);
     }
 
-    const txReq = new Uint8Array(8 + 64);
+    const txReq = new Uint8Array(4 + 64);
     new DataView(txReq.buffer).setUint32(0, 0, true);
-    txReq.fill(0x5a, 8);
+    txReq.fill(0x5a, 4);
     const txResp = await runTx(txReq);
     assert.equal(new DataView(txResp.buffer).getUint32(0, true), VirtioSndStatus.S_OK);
 

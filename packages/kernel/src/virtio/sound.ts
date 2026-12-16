@@ -158,9 +158,9 @@ export function soundDevice(options: SoundDeviceOptions = {}): SoundDevice {
 
       if (code === VirtioSndRequest.R_PCM_SET_PARAMS && req.byteLength >= 24) {
         const streamId = view.getUint32(4, true);
-        const channels = req[16]!;
-        const fmtCode = req[17]!;
-        const rateIdx = req[18]!;
+        const channels = req[20]!;
+        const fmtCode = req[21]!;
+        const rateIdx = req[22]!;
         const rate = rateFromEnum(rateIdx);
         const format =
           fmtCode === VIRTIO_SND_PCM_FMT_S16
@@ -214,7 +214,7 @@ export function soundDevice(options: SoundDeviceOptions = {}): SoundDevice {
       const req = concatReadable(chain);
       const status = new Uint8Array(8);
       const sv = new DataView(status.buffer);
-      if (req.byteLength < 8) {
+      if (req.byteLength < 4) {
         sv.setUint32(0, VirtioSndStatus.S_BAD_MSG, true);
         chain.release(writeResponse(chain, status));
         continue;
@@ -225,7 +225,7 @@ export function soundDevice(options: SoundDeviceOptions = {}): SoundDevice {
         chain.release(writeResponse(chain, status));
         continue;
       }
-      const pcm = req.subarray(8);
+      const pcm = req.subarray(4);
       if (pcm.byteLength > 0) {
         writer.writePcm(activeFormat, pcm);
         options.onPcm?.(activeFormat, pcm);

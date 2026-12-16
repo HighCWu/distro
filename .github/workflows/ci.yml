@@ -76,6 +76,10 @@ on:
         type: boolean
         default: false
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+
 jobs:
   sdk-export:
     name: Export SDK / ${{ inputs['sdk-export-profile'] }}

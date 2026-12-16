@@ -22,8 +22,8 @@
     inherit pkgs;
     owner = "wasys-dev";
     repo = "linux";
-    rev = "7ef36a9b00e3777f6a800e5eb8471ce09224e34a";
-    hash = "sha256-orhKSFJpJjWWRGLRYB0o1btt6bCvhCKrh5W9CLYL7a4=";
+    rev = "85c2e585c71e121b7ca5f3851f7e903374afc531";
+    hash = "sha256-l3sRVGAmkCYyYDmuKZeFTohj6CJQZpSsMozL7e23TSA=";
   },
 }:
 
@@ -206,6 +206,8 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
     grep -qx 'CONFIG_INPUT_EVDEV=y' .config
     grep -qx 'CONFIG_VIRTIO_INPUT=y' .config
     grep -qx 'CONFIG_FB_WASM=y' .config
+    grep -qx 'CONFIG_VIRTIO_GPU_WASM=y' .config
+    grep -qx 'CONFIG_VIRTIO_SND_WASM=y' .config
     for option in CGROUPS CGROUP_PIDS KERNFS; do
       grep -qx "CONFIG_$option=y" .config
     done
