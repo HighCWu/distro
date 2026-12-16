@@ -73,6 +73,7 @@ test("wasm_host_abi.h matches import namespaces and compiles with non-wasm fallb
   assert.match(header, /#define WASYS_GPU_ABI 1/);
   assert.match(header, /#define WASYS_WAYLAND_ABI 1/);
   assert.match(header, /WASYS_DEFINE_USER_POLL_V1_EXPORTS/);
+  assert.doesNotMatch(header, /lowland_/i);
 
   const tempDir = mkdtempSync(join(tmpdir(), "host-abi-c-test-"));
   try {
@@ -91,7 +92,6 @@ int main(void) {
   assert(wasys_vfs_write_seq_read() == 0);
   assert(!wasys_vfs_seq_available());
   assert(wasys_vfs_ino_dirty(1, 0) == -1);
-  assert(lowland_vfs_write_seq_read() == 0);
   assert(wasys_display_surface_destroy(1) == -95);
   assert(wasys_audio_stream_close(1) == -95);
   assert(wasys_gpu_context_destroy(1) == -95);

@@ -2,7 +2,7 @@
   "name": "@wasys-dev/bytes",
   "version": "0.0.0",
   "private": true,
-  "description": "Internal binary data helpers shared by Lowland packages.",
+  "description": "Internal binary data helpers shared by wasys-dev packages.",
   "license": "MIT",
   "repository": {
     "type": "git",

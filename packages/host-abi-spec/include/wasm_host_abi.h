@@ -1,9 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #ifndef WASYS_WASM_HOST_ABI_H
 #define WASYS_WASM_HOST_ABI_H
-#ifndef LOWLAND_WASM_HOST_ABI_H
-#define LOWLAND_WASM_HOST_ABI_H
-#endif
 
 #include <stdint.h>
 
@@ -56,17 +53,6 @@ extern int64_t wasys_vfs_ino_seq(int64_t ino)
 extern int64_t wasys_vfs_ino_dirty(int64_t ino, int64_t since_seq)
   __attribute__((import_module("linux_vfs_seq_v1"), import_name("ino_dirty")));
 
-/* Legacy lowland_* aliases (same Wasm imports) */
-extern int32_t lowland_user_poll_checkpoint(void)
-  __attribute__((import_module("linux_user_poll_v1"), import_name("checkpoint")));
-extern int32_t lowland_user_poll_needed(void)
-  __attribute__((import_module("linux_user_poll_v1"), import_name("poll_needed")));
-extern int64_t lowland_vfs_write_seq_read(void)
-  __attribute__((import_module("linux_vfs_seq_v1"), import_name("read")));
-extern int64_t lowland_vfs_ino_seq(int64_t ino)
-  __attribute__((import_module("linux_vfs_seq_v1"), import_name("ino_seq")));
-extern int64_t lowland_vfs_ino_dirty(int64_t ino, int64_t since_seq)
-  __attribute__((import_module("linux_vfs_seq_v1"), import_name("ino_dirty")));
 
 /* MIT Host Platform ABI imports (@wasys-dev/code-arena) */
 #if __SIZEOF_POINTER__ == 8
@@ -83,18 +69,6 @@ extern uint64_t wasys_code_arena_invoke(
   int32_t id, uint32_t generation, uint32_t ordinal, uint64_t frame)
   __attribute__((import_module("wasm_code_arena"), import_name("invoke")));
 
-extern int32_t lowland_code_arena_create(void)
-  __attribute__((import_module("wasm_code_arena"), import_name("create")));
-extern int32_t lowland_code_arena_destroy(int32_t id)
-  __attribute__((import_module("wasm_code_arena"), import_name("destroy")));
-extern uint64_t lowland_code_arena_publish(
-  int32_t id, uint32_t generation, uint64_t bytes, uint64_t size, uint32_t count)
-  __attribute__((import_module("wasm_code_arena"), import_name("publish")));
-extern int32_t lowland_code_arena_release(int32_t id, uint32_t generation)
-  __attribute__((import_module("wasm_code_arena"), import_name("release")));
-extern uint64_t lowland_code_arena_invoke(
-  int32_t id, uint32_t generation, uint32_t ordinal, uint64_t frame)
-  __attribute__((import_module("wasm_code_arena"), import_name("invoke")));
 #endif /* memory64 */
 
 /* Web device host ABI imports (@wasys-dev/web-devices) */
@@ -160,11 +134,6 @@ static inline int64_t wasys_vfs_ino_dirty(int64_t ino, int64_t since_seq) {
   return WASYS_VFS_INO_DIRTY_FULL_REFRESH;
 }
 
-#define lowland_user_poll_checkpoint wasys_user_poll_checkpoint
-#define lowland_user_poll_needed wasys_user_poll_needed
-#define lowland_vfs_write_seq_read wasys_vfs_write_seq_read
-#define lowland_vfs_ino_seq wasys_vfs_ino_seq
-#define lowland_vfs_ino_dirty wasys_vfs_ino_dirty
 
 static inline int32_t wasys_display_surface_create(uint32_t width, uint32_t height, uint32_t format,
                                                    uint64_t shm_guest_ptr, uint32_t stride_bytes) {
