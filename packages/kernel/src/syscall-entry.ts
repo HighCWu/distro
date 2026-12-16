@@ -653,6 +653,102 @@ export function module_imports_syscall_v2(module: WebAssembly.Module): boolean {
   );
 }
 
+export const HOOKED_MEMORY_SYSCALLS = [167, 215, 216, 222, 226, 233, 283, 288, 289] as const;
+
+const hookFilterModules: { i32?: WebAssembly.Module; i64?: WebAssembly.Module } = {};
+
+const i32Const = (n: number): number[] => {
+  const bytes: number[] = [];
+  let v = n | 0;
+  for (;;) {
+    const byte = v & 0x7f;
+    v >>= 7;
+    const done = (v === 0 && (byte & 0x40) === 0) || (v === -1 && (byte & 0x40) !== 0);
+    bytes.push(done ? byte : byte | 0x80);
+    if (done) return bytes;
+  }
+};
+
+function compile_syscall_hook_filter(address: "i32" | "i64"): WebAssembly.Module {
+  const cached = hookFilterModules[address];
+  if (cached) return cached;
+
+  const is64 = address === "i64";
+  const valType = is64 ? 0x7e : 0x7f;
+  const constOp = is64 ? 0x42 : 0x41;
+  const subOp = is64 ? 0x7d : 0x6b;
+  const leUOp = is64 ? 0x58 : 0x4d;
+  const eqOp = is64 ? 0x51 : 0x46;
+  const imm = (n: number) => [constOp, ...(is64 ? i64Const(n) : i32Const(n))];
+
+  const name = (s: string) => [s.length, ...new TextEncoder().encode(s)];
+  const sec = (id: number, bytes: number[]) => [id, ...leb(bytes.length), ...bytes];
+
+  const registers = [0, 1, 2, 3, 4, 5, 6];
+  const sig7 = [0x60, 7, ...registers.map(() => valType), 1, valType];
+  const imports = [2, ...name("e"), ...name("fast"), 0, 0, ...name("e"), ...name("hook"), 0, 0];
+  const exports = [1, ...name("call"), 0, 2];
+
+  const nrEq = (n: number) => [0x20, 0, ...imm(n), eqOp];
+  const callHookReturn = [...registers.flatMap((i) => [0x20, i]), 0x10, 1, 0x0f];
+  const rangeCheck = [
+    0x20, 0, ...imm(215), subOp, ...imm(74), leUOp,
+    0x04, 0x40,
+    ...nrEq(215),
+    ...nrEq(216), 0x72,
+    ...nrEq(222), 0x72,
+    ...nrEq(226), 0x72,
+    ...nrEq(233), 0x72,
+    ...nrEq(283), 0x72,
+    ...nrEq(288), 0x72,
+    ...nrEq(289), 0x72,
+    0x04, 0x40,
+    ...callHookReturn,
+    0x0b,
+    0x0b,
+  ];
+  const body = [
+    0, // 0 locals
+    ...nrEq(167),
+    0x04, 0x40,
+    ...callHookReturn,
+    0x0b,
+    ...rangeCheck,
+    ...registers.flatMap((i) => [0x20, i]),
+    0x10, 0, // call $fast
+    0x0b,
+  ];
+
+  const module = new WebAssembly.Module(
+    new Uint8Array([
+      0, 97, 115, 109, 1, 0, 0, 0,
+      ...sec(1, [1, ...sig7]),
+      ...sec(2, imports),
+      ...sec(3, [1, 0]),
+      ...sec(7, exports),
+      ...sec(10, [1, ...leb(body.length), ...body]),
+    ]),
+  );
+  hookFilterModules[address] = module;
+  return module;
+}
+
+/**
+ * Wraps `fast` with a cached Wasm->Wasm syscall-number filter so non-memory
+ * syscalls stay pure Wasm->Wasm without entering JS, while memory/mmap/mprotect
+ * syscalls route to `hook`.
+ */
+export function bind_syscall_hook_filter(
+  address: "i32" | "i64",
+  fast: Syscall,
+  hook: Syscall,
+): Syscall {
+  const instance = new WebAssembly.Instance(compile_syscall_hook_filter(address), {
+    e: { fast, hook },
+  });
+  return instance.exports.call as Syscall;
+}
+
 export function should_use_direct_syscall_v2(
   layout: "callback-v1" | "flags-v2",
   importsSyscallV2: boolean,

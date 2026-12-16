@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { loadWorkerImportProviders } from "../src/worker-imports.ts";
 import { prepare_wasm_dynamic_tail_calls } from "../src/wasm-binary.ts";
+import { bind_syscall_hook_filter, HOOKED_MEMORY_SYSCALLS } from "../src/syscall-entry.ts";
 
 test("kernel loadWorkerImportProviders loads @wasys-dev/code-arena/posix-exec-worker and transforms dylink modules cleanly", async () => {
   const providerUrl = new URL("../../code-arena/src/posix-exec-worker-provider.js", import.meta.url).href;
@@ -104,4 +105,60 @@ test("kernel loadWorkerImportProviders loads @wasys-dev/code-arena/posix-exec-wo
     returnValue: -13n,
   });
   adapter.retire?.();
+});
+
+test("bind_syscall_hook_filter routes only memory syscalls to hook for both i64 and i32", () => {
+  const fast64Calls: bigint[] = [];
+  const hook64Calls: Array<bigint[]> = [];
+  const filtered64 = bind_syscall_hook_filter(
+    "i64",
+    (nr, a0, a1, a2, a3, a4, a5) => {
+      fast64Calls.push(nr as bigint);
+      return (nr as bigint) + (a0 as bigint) + (a5 as bigint);
+    },
+    (nr, a0, a1, a2, a3, a4, a5) => {
+      hook64Calls.push([nr, a0, a1, a2, a3, a4, a5] as bigint[]);
+      return 1000n + (nr as bigint);
+    },
+  ) as (nr: bigint, a0: bigint, a1: bigint, a2: bigint, a3: bigint, a4: bigint, a5: bigint) => bigint;
+
+  for (const nr of HOOKED_MEMORY_SYSCALLS) {
+    assert.equal(filtered64(BigInt(nr), 1n, 2n, 3n, 4n, 5n, 6n), 1000n + BigInt(nr));
+  }
+  assert.equal(hook64Calls.length, HOOKED_MEMORY_SYSCALLS.length);
+  assert.equal(fast64Calls.length, 0);
+  assert.deepEqual(hook64Calls[0], [167n, 1n, 2n, 3n, 4n, 5n, 6n]);
+
+  const unhooked64 = [0n, 29n, 63n, 64n, 98n, 113n, 166n, 168n, 172n, 173n, 178n, 214n, 220n, 221n, 290n, 435n, -1n];
+  for (const nr of unhooked64) {
+    assert.equal(filtered64(nr, 10n, 0n, 0n, 0n, 0n, 5n), nr + 15n);
+  }
+  assert.equal(fast64Calls.length, unhooked64.length);
+  assert.equal(hook64Calls.length, HOOKED_MEMORY_SYSCALLS.length);
+
+  const fast32Calls: number[] = [];
+  const hook32Calls: number[] = [];
+  const filtered32 = bind_syscall_hook_filter(
+    "i32",
+    ((nr: number, a0: number) => {
+      fast32Calls.push(nr);
+      return (nr + a0) | 0;
+    }) as never,
+    ((nr: number) => {
+      hook32Calls.push(nr);
+      return (2000 + nr) | 0;
+    }) as never,
+  ) as unknown as (nr: number, a0: number, a1: number, a2: number, a3: number, a4: number, a5: number) => number;
+
+  for (const nr of HOOKED_MEMORY_SYSCALLS) {
+    assert.equal(filtered32(nr, 1, 2, 3, 4, 5, 6), 2000 + nr);
+  }
+  assert.equal(hook32Calls.length, HOOKED_MEMORY_SYSCALLS.length);
+  assert.equal(fast32Calls.length, 0);
+
+  for (const nr of [0, 63, 113, 172, 173, 214, 220, 290, -1]) {
+    assert.equal(filtered32(nr, 7, 0, 0, 0, 0, 0), (nr + 7) | 0);
+  }
+  assert.equal(fast32Calls.length, 9);
+  assert.equal(hook32Calls.length, HOOKED_MEMORY_SYSCALLS.length);
 });
