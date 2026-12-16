@@ -3,18 +3,18 @@
 // experimental until the matching kernel interrupt-return bridge is accepted.
 
 #ifdef WASM_POLL_THREAD_GLOBAL
-#define POLL_MODULE "linux_user_poll_v2"
+#define POLL_MODULE "linux_user_poll"
 #if __SIZEOF_POINTER__ == 8
 #define POLL_WORD "i64"
 #else
 #define POLL_WORD "i32"
 #endif
 __asm__(".globaltype __wasm_user_poll_tp, " POLL_WORD "\n"
-        ".import_module __wasm_user_poll_tp, linux_user_poll_v2\n"
+        ".import_module __wasm_user_poll_tp, linux_user_poll\n"
         ".import_name __wasm_user_poll_tp, thread_pointer\n");
 static _Thread_local __UINTPTR_TYPE__ poll_owner;
 #else
-#define POLL_MODULE "linux_user_poll_v1"
+#define POLL_MODULE "linux_user_poll"
 #endif
 
 __attribute__((import_module(POLL_MODULE), import_name("checkpoint")))

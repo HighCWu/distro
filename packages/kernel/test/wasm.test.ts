@@ -320,9 +320,9 @@ test("signal syscall imports are limited to the private ABI, frame, and finish f
       ]),
     );
 
-  assert.equal(user_module_imports_supported(module("linux_signal_syscall_v1", "finish")), true);
+  assert.equal(user_module_imports_supported(module("linux_signal_syscall", "finish")), true);
   assert.equal(user_module_imports_supported(module("linux_signal_syscall_v2", "finish")), false);
-  assert.equal(user_module_imports_supported(module("linux_signal_syscall_v1", "copy")), false);
+  assert.equal(user_module_imports_supported(module("linux_signal_syscall", "copy")), false);
 });
 
 test("dynamic loader imports are explicitly named and still require the complete bridge", () => {
@@ -340,7 +340,7 @@ test("dynamic loader imports are explicitly named and still require the complete
   const section = (id: number, bytes: number[]) => [id, ...leb(bytes.length), ...bytes];
   const module = (feature: string, complete = true, kind = 0) => {
     const names = complete
-      ? ["io_v1", "read", "read_release", "origin", "fd", "allocate", "deallocate", "library_path"]
+      ? ["io", "read", "read_release", "origin", "fd", "allocate", "deallocate", "library_path"]
       : [];
     const address_import = feature === "address";
     const type = address_import ? [0x60, 2, 0x7f, 0x7f, 1, 0x7f] : [0x60, 0, 1, 0x7f];
@@ -360,7 +360,7 @@ test("dynamic loader imports are explicitly named and still require the complete
         ...section(1, [1, ...type]),
         ...section(2, [
           1,
-          ...text("linux_dlopen_v1"),
+          ...text("linux_dlopen"),
           ...text(feature),
           kind,
           ...(kind === 0 ? [0] : [0x7f, 0]),

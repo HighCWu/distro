@@ -20,7 +20,7 @@ function blockedLoader(address: "i32" | "i64") {
       exports: {
         __indirect_function_table: table,
         __stack_pointer: stack,
-        __wasm_dlopen_io_v1: () => {
+        __wasm_dlopen_io: () => {
           ioChecks++;
           return 1;
         },

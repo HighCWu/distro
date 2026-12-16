@@ -158,7 +158,7 @@ export function link_dylink_graph(input: {
   const isProcessMemory = (module: string, name: string) => module === "env" && name === "memory";
   for (const [module, globals] of options.hostGlobals ?? [])
     for (const name of globals.keys())
-      if (module !== "linux_user_poll_v2" || name !== "thread_pointer")
+      if (module !== "linux_user_poll" || name !== "thread_pointer")
         throw new Error(`unsupported dynamic host global: ${module}.${name}`);
   const modules = new Map<
     string,
@@ -624,7 +624,7 @@ export function link_dylink_graph(input: {
           }
           break;
         case "global":
-          if (entry.module === "linux_user_poll_v2" && entry.name === "thread_pointer") {
+          if (entry.module === "linux_user_poll" && entry.name === "thread_pointer") {
             const provider = options.hostGlobals?.get(entry.module)?.get(entry.name);
             if (
               entry.value !== memoryArena.address ||
@@ -1066,7 +1066,7 @@ export function link_dylink_graph(input: {
             break;
           }
           case "global":
-            if (entry.module === "linux_user_poll_v2" && entry.name === "thread_pointer") {
+            if (entry.module === "linux_user_poll" && entry.name === "thread_pointer") {
               group[entry.name] = options.hostGlobals!.get(entry.module)!.get(entry.name)!;
             } else if (entry.module === "env") {
               const base = entry.name === "__memory_base" ? record.base : record.tableBase;

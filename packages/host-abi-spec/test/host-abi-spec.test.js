@@ -17,12 +17,11 @@ const PKG_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const HEADER_PATH = join(PKG_DIR, "include", "wasm_host_abi.h");
 
 test("HOST_ABI_NAMESPACES, versions, and fallbacks are consistent", () => {
-  assert.equal(HOST_ABI_NAMESPACES.userPollV1, "linux_user_poll_v1");
-  assert.equal(HOST_ABI_NAMESPACES.userPollV2, "linux_user_poll_v2");
+  assert.equal(HOST_ABI_NAMESPACES.userPoll, "linux_user_poll");
   assert.equal(HOST_ABI_NAMESPACES.signalV1, "linux_signal_v1");
-  assert.equal(HOST_ABI_NAMESPACES.signalSyscallV1, "linux_signal_syscall_v1");
+  assert.equal(HOST_ABI_NAMESPACES.signalSyscall, "linux_signal_syscall");
   assert.equal(HOST_ABI_NAMESPACES.signalCancelV1, "linux_signal_cancel_v1");
-  assert.equal(HOST_ABI_NAMESPACES.vfsSeqV1, "linux_vfs_seq_v1");
+  assert.equal(HOST_ABI_NAMESPACES.vfsSeq, "linux_vfs_seq");
   assert.equal(HOST_ABI_NAMESPACES.codeArena, "wasm_code_arena");
   assert.equal(HOST_ABI_NAMESPACES.display, "wasm_display");
   assert.equal(HOST_ABI_NAMESPACES.audio, "wasm_audio");
@@ -31,10 +30,9 @@ test("HOST_ABI_NAMESPACES, versions, and fallbacks are consistent", () => {
   assert.equal(HOST_ABI_NAMESPACES.execMem, "wasm_exec_mem");
   assert.equal("legacyCodeArenaV1" in HOST_ABI_NAMESPACES, false);
 
-  assert.equal(HOST_ABI_VERSIONS.userPollV1, 1);
-  assert.equal(HOST_ABI_VERSIONS.userPollV2, 2);
-  assert.equal(HOST_ABI_VERSIONS.signalSyscallV1, 1);
-  assert.equal(HOST_ABI_VERSIONS.vfsSeqV1, 1);
+  assert.equal(HOST_ABI_VERSIONS.userPoll, 1);
+  assert.equal(HOST_ABI_VERSIONS.signalSyscall, 1);
+  assert.equal(HOST_ABI_VERSIONS.vfsSeq, 1);
   assert.equal(HOST_ABI_VERSIONS.codeArena, 1);
   assert.equal(HOST_ABI_VERSIONS.display, 1);
   assert.equal(HOST_ABI_VERSIONS.audio, 1);
@@ -43,21 +41,21 @@ test("HOST_ABI_NAMESPACES, versions, and fallbacks are consistent", () => {
   assert.equal(HOST_ABI_VERSIONS.execMem, 1);
 
   const fallbacks = createHostAbiFallbacks();
-  assert.equal(fallbacks.linux_user_poll_v1.checkpoint(), HOST_ABI_FALLBACKS.eopnotsupp);
-  assert.equal(fallbacks.linux_user_poll_v1.poll_needed(), HOST_ABI_FALLBACKS.userPollNeededAlways);
+  assert.equal(fallbacks.linux_user_poll.checkpoint(), HOST_ABI_FALLBACKS.eopnotsupp);
+  assert.equal(fallbacks.linux_user_poll.poll_needed(), HOST_ABI_FALLBACKS.userPollNeededAlways);
   assert.equal(fallbacks.linux_signal_v1.frame(0, 0), HOST_ABI_FALLBACKS.eopnotsupp);
-  assert.equal(fallbacks.linux_signal_syscall_v1.abi(), HOST_ABI_FALLBACKS.signalSyscallAbiUnavailable);
-  assert.equal(fallbacks.linux_vfs_seq_v1.read(), HOST_ABI_FALLBACKS.vfsSeqUnavailable);
-  assert.equal(fallbacks.linux_vfs_seq_v1.ino_seq(1n), HOST_ABI_FALLBACKS.vfsInoSeqUnavailable);
-  assert.equal(fallbacks.linux_vfs_seq_v1.ino_dirty(1n, 0n), HOST_ABI_FALLBACKS.vfsInoDirtyFullRefresh);
+  assert.equal(fallbacks.linux_signal_syscall.abi(), HOST_ABI_FALLBACKS.signalSyscallAbiUnavailable);
+  assert.equal(fallbacks.linux_vfs_seq.read(), HOST_ABI_FALLBACKS.vfsSeqUnavailable);
+  assert.equal(fallbacks.linux_vfs_seq.ino_seq(1n), HOST_ABI_FALLBACKS.vfsInoSeqUnavailable);
+  assert.equal(fallbacks.linux_vfs_seq.ino_dirty(1n, 0n), HOST_ABI_FALLBACKS.vfsInoDirtyFullRefresh);
 });
 
 test("wasm_host_abi.h matches import namespaces and compiles with non-wasm fallback stubs", () => {
   const header = readFileSync(HEADER_PATH, "utf8");
   for (const ns of [
-    HOST_ABI_NAMESPACES.userPollV1,
-    HOST_ABI_NAMESPACES.signalSyscallV1,
-    HOST_ABI_NAMESPACES.vfsSeqV1,
+    HOST_ABI_NAMESPACES.userPoll,
+    HOST_ABI_NAMESPACES.signalSyscall,
+    HOST_ABI_NAMESPACES.vfsSeq,
     HOST_ABI_NAMESPACES.codeArena,
     HOST_ABI_NAMESPACES.execMem,
     HOST_ABI_NAMESPACES.display,

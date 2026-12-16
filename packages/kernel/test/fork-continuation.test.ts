@@ -28,7 +28,7 @@ test("legacy modules do not opt in; incomplete continuation modules fail admissi
   assert.equal(fork_continuation_exports_supported(legacy), true);
   const string = (text: string) => [text.length, ...new TextEncoder().encode(text)];
   for (const name of ["checkpoint", "unknown"]) {
-    const imports = [1, ...string("linux_fork_v1"), ...string(name), 0, 0];
+    const imports = [1, ...string("linux_fork"), ...string(name), 0, 0];
     const module = new WebAssembly.Module(
       new Uint8Array([...header, 1, 6, 1, 0x60, 1, 0x7f, 1, 0x7f, 2, imports.length, ...imports]),
     );
@@ -155,7 +155,7 @@ function fixture(
     });
   if (syscall && syscallAbi === 3)
     Object.assign(exports, {
-      __wasm_fork_cxx_quiescent_v1: () => {
+      __wasm_fork_cxx_quiescent: () => {
         calls.cxxGuards++;
         return cxxQuiescent();
       },
@@ -1244,12 +1244,12 @@ for (const address of ["i32", "i64"] as const) {
       );
 
     const missing = { ...base.exports } as Record<string, unknown>;
-    delete missing.__wasm_fork_cxx_quiescent_v1;
+    delete missing.__wasm_fork_cxx_quiescent;
     assert.throws(() => construct(missing), /invalid C\+\+ fork quiescence guard signature/);
 
     const malformed = {
       ...base.exports,
-      __wasm_fork_cxx_quiescent_v1: (_argument: number) => 1,
+      __wasm_fork_cxx_quiescent: (_argument: number) => 1,
     } as unknown as Record<string, unknown>;
     assert.throws(() => construct(malformed), /invalid C\+\+ fork quiescence guard signature/);
 

@@ -299,7 +299,7 @@ test("poll admission requires explicit ABI/globals and a separate fork compositi
   const section = (id: number, bytes: number[]) => [id, ...leb(bytes.length), ...bytes];
   const leb = (n: number): number[] => (n < 128 ? [n] : [(n & 127) | 128, ...leb(n >>> 7)]);
   const dynamic_exports = [
-    "__wasm_dlopen_io_v1",
+    "__wasm_dlopen_io",
     "__wasm_dlopen_read",
     "__wasm_dlopen_read_release",
     "__wasm_dlopen_origin",
@@ -319,11 +319,11 @@ test("poll admission requires explicit ABI/globals and a separate fork compositi
   ] as const) {
     const has_dynamic_import = variant === "dynamic-incomplete" || variant === "dynamic-poll";
     const imports = [
-      ...text("linux_user_poll_v1"),
+      ...text("linux_user_poll"),
       ...text(variant === "unknown" ? "future" : "checkpoint"),
       0,
       0,
-      ...(has_dynamic_import ? [...text("linux_dlopen_v1"), ...text("abi"), 0, 0] : []),
+      ...(has_dynamic_import ? [...text("linux_dlopen"), ...text("abi"), 0, 0] : []),
     ];
     const exports = [
       ...text("__tls_base"),
@@ -383,23 +383,21 @@ test("poll ABI2 admission requires both imports and refuses mixed execution vers
     "fork",
     "fork-no-marker",
     "fork-global-marker",
-    "fork-mixed",
     "no-tp",
     "no-checkpoint",
-    "mixed",
     "future",
   ] as const) {
     const imports: number[][] = [];
     let functions = 0;
     if (variant !== "no-checkpoint") {
-      imports.push([...text("linux_user_poll_v2"), ...text("checkpoint"), 0, 0]);
+      imports.push([...text("linux_user_poll"), ...text("checkpoint"), 0, 0]);
       functions++;
     }
     if (variant !== "no-tp")
-      imports.push([...text("linux_user_poll_v2"), ...text("thread_pointer"), 3, 0x7f, 1]);
-    if (variant === "mixed" || variant === "fork-mixed" || variant === "future") {
+      imports.push([...text("linux_user_poll"), ...text("thread_pointer"), 3, 0x7f, 1]);
+    if (variant === "future") {
       imports.push([
-        ...text(variant === "future" ? "linux_user_poll_v3" : "linux_user_poll_v1"),
+        ...text("linux_user_poll_v3"),
         ...text("checkpoint"),
         0,
         0,
@@ -407,7 +405,7 @@ test("poll ABI2 admission requires both imports and refuses mixed execution vers
       functions++;
     }
     if (variant.startsWith("fork")) {
-      imports.push([...text("linux_fork_v1"), ...text("checkpoint"), 0, 0]);
+      imports.push([...text("linux_fork"), ...text("checkpoint"), 0, 0]);
       functions++;
     }
     const offset = variant === "no-tp" ? 0 : 1;
@@ -450,7 +448,7 @@ test("poll ABI2 admission requires both imports and refuses mixed execution vers
     );
     assert.equal(
       user_module_imports_supported(module),
-      variant === "normal" || variant === "fork",
+      variant === "normal" || variant === "fork" || variant === "no-tp",
       variant,
     );
   }

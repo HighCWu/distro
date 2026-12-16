@@ -26,26 +26,24 @@ function typed_providers(address: "i32" | "i64") {
     ["linux", "copy_siginfo", [w], i],
     ["linux_signal_v1", "frame", [w, w], i],
     ["linux_signal_v1", "finish", [w, w], i],
-    ["linux_signal_syscall_v1", "abi", [], i],
-    ["linux_signal_syscall_v1", "frame", [w], i],
-    ["linux_signal_syscall_v1", "finish", [w], i],
+    ["linux_signal_syscall", "abi", [], i],
+    ["linux_signal_syscall", "frame", [w], i],
+    ["linux_signal_syscall", "finish", [w], i],
     ["linux_signal_cancel_v1", "abi", [], i],
     ["linux_mmap_init_v1", "copy", [w, w], i],
-    ["linux_fork_v1", "checkpoint", [w], i],
-    ["linux_user_poll_v1", "checkpoint", [], i],
-    ["linux_user_poll_v1", "poll_needed", [], i],
-    ["linux_user_poll_v2", "checkpoint", [], i],
-    ["linux_user_poll_v2", "poll_needed", [], i],
-    ["linux_vfs_seq_v1", "read", [], 0x7e],
-    ["linux_vfs_seq_v1", "ino_seq", [0x7e], 0x7e],
-    ["linux_vfs_seq_v1", "ino_dirty", [0x7e, 0x7e], 0x7e],
-    ["linux_dlopen_v1", "abi", [], i],
-    ["linux_dlopen_v1", "link_map_abi", [], i],
-    ["linux_dlopen_v1", "open", [w, i], w],
-    ["linux_dlopen_v1", "symbol", [w, w], w],
-    ["linux_dlopen_v1", "address", [w, w], i],
-    ["linux_dlopen_v1", "valid", [w], i],
-    ["linux_dlopen_v1", "error", [w, w], i],
+    ["linux_fork", "checkpoint", [w], i],
+    ["linux_user_poll", "checkpoint", [], i],
+    ["linux_user_poll", "poll_needed", [], i],
+    ["linux_vfs_seq", "read", [], 0x7e],
+    ["linux_vfs_seq", "ino_seq", [0x7e], 0x7e],
+    ["linux_vfs_seq", "ino_dirty", [0x7e, 0x7e], 0x7e],
+    ["linux_dlopen", "abi", [], i],
+    ["linux_dlopen", "link_map_abi", [], i],
+    ["linux_dlopen", "open", [w, i], w],
+    ["linux_dlopen", "symbol", [w, w], w],
+    ["linux_dlopen", "address", [w, w], i],
+    ["linux_dlopen", "valid", [w], i],
+    ["linux_dlopen", "error", [w, w], i],
     ["_execution", "_start", [], null],
   ];
   const code = signatures.flatMap(([, , , result]) => {
@@ -211,7 +209,7 @@ export function user_function_imports_supported(
 export function user_poll_function_imports_supported(bytes: Uint8Array, address: "i32" | "i64") {
   const { types, functions } = read_wasm_function_import_probe(bytes);
   const poll = functions.filter(
-    ({ module }) => module === "linux_user_poll_v1" || module === "linux_user_poll_v2",
+    ({ module }) => module === "linux_user_poll" || module === "linux_user_poll",
   );
   if (poll.some(({ name }) => name !== "checkpoint" && name !== "poll_needed")) return false;
   return typed_function_imports_supported(types, poll, address);
@@ -226,7 +224,7 @@ export function user_poll_thread_pointer_supported(
   const valueType = address === "i64" ? 0x7e : 0x7f;
   const imports = [
     ...leb(1),
-    ...string("linux_user_poll_v2"),
+    ...string("linux_user_poll"),
     ...string("thread_pointer"),
     3, // global import
     valueType,
@@ -235,7 +233,7 @@ export function user_poll_thread_pointer_supported(
   try {
     const probe = new WebAssembly.Module(new Uint8Array([...header, ...section(2, imports)]));
     new WebAssembly.Instance(probe, {
-      linux_user_poll_v2: { thread_pointer: provider },
+      linux_user_poll: { thread_pointer: provider },
     });
     return true;
   } catch (error) {

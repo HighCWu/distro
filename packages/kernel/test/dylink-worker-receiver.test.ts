@@ -148,7 +148,7 @@ function makeProcess(options: { queryBlocked?: () => boolean } = {}) {
   const stack = new WebAssembly.Global({ value: "i32", mutable: true }, 65536);
   let nextAllocation = 1024;
   const callbacks = {
-    __wasm_dlopen_io_v1: () => 1,
+    __wasm_dlopen_io: () => 1,
     __wasm_dlopen_allocate(size: number, alignment = 1) {
       const start = Math.ceil(nextAllocation / alignment) * alignment;
       nextAllocation = start + size;
@@ -216,7 +216,7 @@ function makeCheckpointProcess() {
     },
   });
   const callbacks = {
-    __wasm_dlopen_io_v1: () => 1,
+    __wasm_dlopen_io: () => 1,
     __wasm_dlopen_allocate(size: number, alignment = 1) {
       const start = Math.ceil(allocation / alignment) * alignment;
       allocation = start + size;

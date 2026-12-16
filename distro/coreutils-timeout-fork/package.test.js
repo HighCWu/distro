@@ -34,7 +34,7 @@ test("candidate builds unpatched coreutils timeout with automatic polling fork s
   assert.match(build, /make .*sdk-generated-headers/);
   assert.match(build, /make .*src\/timeout/);
   assert.doesNotMatch(build, /wasm-linux-fork-finalize/);
-  assert.match(build, /linux_user_poll_v2/);
+  assert.match(build, /linux_user_poll/);
   assert.match(recipe, /sdk-fork-automatic-poll-libc\.buildMaterials/);
   assert.match(recipe, /coreutils-COPYING/);
   assert.match(recipe, /LOCAL-ADDITIONS\.MIT/);

@@ -55,7 +55,7 @@ for (const bits of [32, 64]) {
             throw new Error("user code executed");
           },
         },
-        linux_user_poll_v2: {
+        linux_user_poll: {
           checkpoint: () => 0,
           thread_pointer: new WebAssembly.Global({ value: address, mutable: true }, word(0)),
         },
@@ -92,7 +92,7 @@ for (const bits of [32, 64]) {
             address,
           }),
         },
-        linux_user_poll_v2: {
+        linux_user_poll: {
           checkpoint: () => 0,
           thread_pointer: new WebAssembly.Global({ value: address, mutable: true }, word(0)),
         },

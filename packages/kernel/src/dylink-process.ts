@@ -280,10 +280,9 @@ export function merge_worker_host_functions(
     return undefined;
   const merged = new Map<string, Map<string, CallableFunction>>();
   if (userPoll) {
-    merged.set("linux_user_poll_v1", new Map([["checkpoint", userPoll.checkpoint]]));
-    merged.set("linux_user_poll_v2", new Map([["checkpoint", userPoll.checkpoint]]));
+    merged.set("linux_user_poll", new Map([["checkpoint", userPoll.checkpoint]]));
   }
-  const reservedUserPollModules = new Set(["linux_user_poll_v1", "linux_user_poll_v2"]);
+  const reservedUserPollModules = new Set(["linux_user_poll"]);
   for (const additions of [workerImportHostFunctions, extraHostFunctions]) {
     if (additions) {
       for (const [module, functions] of additions) {
@@ -430,7 +429,7 @@ export class ProcessDylink {
     if (
       !(table instanceof WebAssembly.Table) ||
       !(stack instanceof WebAssembly.Global) ||
-      this.#call("__wasm_dlopen_io_v1") !== 1
+      this.#call("__wasm_dlopen_io") !== 1
     )
       throw new Error("incompatible dynamic main execution support");
     this.#table = table;
@@ -1419,7 +1418,7 @@ export class ProcessDylink {
       const hostGlobals = this.#options.userPoll
         ? new Map<string, ReadonlyMap<string, WebAssembly.Global>>([
             [
-              "linux_user_poll_v2",
+              "linux_user_poll",
               new Map([["thread_pointer", this.#options.userPoll.threadPointer]]),
             ],
           ])
@@ -1894,7 +1893,7 @@ export class ProcessDylink {
     const hostGlobals = this.#options.userPoll
       ? new Map<string, ReadonlyMap<string, WebAssembly.Global>>([
           [
-            "linux_user_poll_v2",
+            "linux_user_poll",
             new Map([["thread_pointer", this.#options.userPoll.threadPointer]]),
           ],
         ])
@@ -3466,7 +3465,7 @@ export class ProcessDylink {
       const hostGlobals = this.#options.userPoll
         ? new Map<string, ReadonlyMap<string, WebAssembly.Global>>([
             [
-              "linux_user_poll_v2",
+              "linux_user_poll",
               new Map([["thread_pointer", this.#options.userPoll.threadPointer]]),
             ],
           ])

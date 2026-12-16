@@ -152,7 +152,7 @@ for (const width of [32, 64]) {
       read_wasm_memories(pollV2Bytes, pollGlobals);
       assert.deepEqual(pollGlobals, [
         {
-          module: "linux_user_poll_v2",
+          module: "linux_user_poll",
           name: "thread_pointer",
           value: pointerType,
           mutable: true,
@@ -165,8 +165,8 @@ for (const width of [32, 64]) {
         [
           "linux.syscall:function",
           "linux.syscall_v2:function",
-          "linux_user_poll_v2.checkpoint:function",
-          "linux_user_poll_v2.thread_pointer:global",
+          "linux_user_poll.checkpoint:function",
+          "linux_user_poll.thread_pointer:global",
         ],
       );
       assert(user_function_imports_supported(pollV2Bytes, pointerType));
@@ -175,7 +175,7 @@ for (const width of [32, 64]) {
           syscall: () => (width === 64 ? -11n : -11),
           syscall_v2: () => (width === 64 ? -95n : -95),
         },
-        linux_user_poll_v2: {
+        linux_user_poll: {
           checkpoint: () => 0,
           thread_pointer: new WebAssembly.Global(
             { value: pointerType, mutable: true },

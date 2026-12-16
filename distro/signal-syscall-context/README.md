@@ -3,7 +3,7 @@
 # Signal syscall context ABI consumer
 
 This C consumer uses existing musl signal and thread entry points alongside the
-internal `linux_signal_syscall_v1` Wasm execution ABI.
+internal `linux_signal_syscall` Wasm execution ABI.
 
 `abi()` returns 1 when both kernel operations are available. `frame(pointer)`
 reads the current handler's immutable two-word snapshot. `finish(pointer)`

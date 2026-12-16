@@ -13,15 +13,15 @@ The kernel defines the execution ABI constants in
 `arch/wasm/include/uapi/asm/wasm_runtime.h`. The host adapter binds them
 alongside the standard Linux syscall interface:
 
-- `linux_user_poll_v1` / `linux_user_poll_v2`: `checkpoint()` and
+- `linux_user_poll` / `linux_user_poll`: `checkpoint()` and
   `poll_needed()`. On unsupported kernels `checkpoint()` returns `-95`
   (`-EOPNOTSUPP`) and `poll_needed()` defaults conservatively to `1`.
 - `linux_signal_v1`: `frame(stack, mask)` and `finish(stack, mask)` for
   synchronous signal frame delivery (`-95` fallback).
-- `linux_signal_syscall_v1`: `abi()` (returns `1` when available, `0`
+- `linux_signal_syscall`: `abi()` (returns `1` when available, `0`
   fallback), `frame(info)`, and `finish(info)`.
 - `linux_signal_cancel_v1`: `abi()` cooperative cancellation negotiation.
-- `linux_vfs_seq_v1`: `read()`, `ino_seq(ino)`, and `ino_dirty(ino, since_seq)`.
+- `linux_vfs_seq`: `read()`, `ino_seq(ino)`, and `ino_dirty(ino, since_seq)`.
   `0` means unavailable (`read`) or unchanged (`ino_dirty`); `-1` means
   unavailable (`ino_seq`) or full refresh required (`ino_dirty`).
 

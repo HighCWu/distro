@@ -260,31 +260,29 @@ const supported_user_module_imports = new Set([
   "env\0memory\0memory",
   "linux\0syscall\0function",
   "linux\0syscall_v2\0function",
-  "linux_user_poll_v1\0checkpoint\0function",
-  "linux_user_poll_v1\0poll_needed\0function",
-  "linux_user_poll_v2\0checkpoint\0function",
-  "linux_user_poll_v2\0poll_needed\0function",
-  "linux_user_poll_v2\0thread_pointer\0global",
-  "linux_vfs_seq_v1\0read\0function",
-  "linux_vfs_seq_v1\0ino_seq\0function",
-  "linux_vfs_seq_v1\0ino_dirty\0function",
+  "linux_user_poll\0checkpoint\0function",
+  "linux_user_poll\0poll_needed\0function",
+  "linux_user_poll\0thread_pointer\0global",
+  "linux_vfs_seq\0read\0function",
+  "linux_vfs_seq\0ino_seq\0function",
+  "linux_vfs_seq\0ino_dirty\0function",
   "linux\0get_thread_area\0function",
   "linux\0copy_siginfo\0function",
   "linux_signal_v1\0frame\0function",
   "linux_signal_v1\0finish\0function",
-  "linux_signal_syscall_v1\0abi\0function",
-  "linux_signal_syscall_v1\0frame\0function",
-  "linux_signal_syscall_v1\0finish\0function",
+  "linux_signal_syscall\0abi\0function",
+  "linux_signal_syscall\0frame\0function",
+  "linux_signal_syscall\0finish\0function",
   "linux_signal_cancel_v1\0abi\0function",
   "linux_mmap_init_v1\0copy\0function",
-  "linux_fork_v1\0checkpoint\0function",
-  "linux_dlopen_v1\0abi\0function",
-  "linux_dlopen_v1\0link_map_abi\0function",
-  "linux_dlopen_v1\0open\0function",
-  "linux_dlopen_v1\0symbol\0function",
-  "linux_dlopen_v1\0address\0function",
-  "linux_dlopen_v1\0valid\0function",
-  "linux_dlopen_v1\0error\0function",
+  "linux_fork\0checkpoint\0function",
+  "linux_dlopen\0abi\0function",
+  "linux_dlopen\0link_map_abi\0function",
+  "linux_dlopen\0open\0function",
+  "linux_dlopen\0symbol\0function",
+  "linux_dlopen\0address\0function",
+  "linux_dlopen\0valid\0function",
+  "linux_dlopen\0error\0function",
 ]);
 
 /** Whether every import can be supplied when a userspace module is instantiated. */
@@ -293,21 +291,20 @@ export function user_module_imports_supported(
   workerFunctionImports: ReadonlySet<string> = new Set(),
 ): boolean {
   const imports = WebAssembly.Module.imports(module);
-  const poll1 = imports.some((entry) => entry.module === "linux_user_poll_v1");
-  const poll2 = imports.some((entry) => entry.module === "linux_user_poll_v2");
-  if (poll1 && poll2) return false;
+  const hasPoll = imports.some((entry) => entry.module === "linux_user_poll");
+  const hasPollTp = imports.some(
+    (entry) => entry.module === "linux_user_poll" && entry.name === "thread_pointer",
+  );
   if (
-    poll2 &&
-    !["checkpoint", "thread_pointer"].every((name) =>
-      imports.some((entry) => entry.module === "linux_user_poll_v2" && entry.name === name),
-    )
+    hasPollTp &&
+    !imports.some((entry) => entry.module === "linux_user_poll" && entry.name === "checkpoint")
   )
     return false;
-  if (poll1 || poll2) {
+  if (hasPoll) {
     const exports = WebAssembly.Module.exports(module);
     if (
       exports.some((entry) => entry.name === "__wasm_fork_abi") ||
-      imports.some((entry) => entry.module === "linux_fork_v1")
+      imports.some((entry) => entry.module === "linux_fork")
     ) {
       if (
         !exports.some(
@@ -325,11 +322,11 @@ export function user_module_imports_supported(
     )
       return false;
   }
-  if (imports.some((entry) => entry.module === "linux_dlopen_v1")) {
+  if (imports.some((entry) => entry.module === "linux_dlopen")) {
     const exports = WebAssembly.Module.exports(module);
     if (
       ![
-        "io_v1",
+        "io",
         "read",
         "read_release",
         "origin",
@@ -514,7 +511,7 @@ export type MachineTerminationReason =
   (typeof MachineTerminationReason)[keyof typeof MachineTerminationReason];
 
 /** Result from the kernel-only, single-step Worker publication checkpoint. */
-export type WorkerCheckpointV2Status = 0 | 1 | 2;
+export type WorkerCheckpointStatus = 0 | 1 | 2;
 
 export interface Imports {
   env: { memory: WebAssembly.Memory };
@@ -709,7 +706,7 @@ export function kernel_imports({
   /** Reports that this worker's kernel thread halted and the worker is closing. */
   worker_exit: () => void;
   /** Runs one receiver step at a kernel-safe boundary without pausing. */
-  worker_checkpoint?: () => WorkerCheckpointV2Status;
+  worker_checkpoint?: () => WorkerCheckpointStatus;
 }): Imports["kernel"] {
   // These are trusted kernel pointers, not application virtual addresses.
   // A malformed range remains a kernel/host failure, never a fake errno.

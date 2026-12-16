@@ -106,7 +106,7 @@ static void rejection(const char *path, unsigned error)
 }
 int main(int argc, char **argv)
 {
-	assert(argc == 5 && __wasm_dlopen_io_v1() == 1);
+	assert(argc == 5 && __wasm_dlopen_io() == 1);
 	int baseline = descriptor_count();
 	interrupt_read = 1;
 	uint64_t *result = (void *)__wasm_dlopen_read(argv[1]);

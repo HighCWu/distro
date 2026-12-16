@@ -33,7 +33,7 @@ export interface WasmGlobalImport {
 export function user_poll_globals_supported(imports: WasmGlobalImport[], address: "i32" | "i64") {
   return imports.every(
     (entry) =>
-      entry.module !== "linux_user_poll_v2" ||
+      entry.module !== "linux_user_poll" ||
       (entry.name === "thread_pointer" && entry.value === address && entry.mutable),
   );
 }

@@ -51,7 +51,7 @@ static _Thread_local uint64_t busy_file[5];
 static _Thread_local char busy_origin[1];
 
 #ifdef __wasm__
-__attribute__((import_module("linux_dlopen_v1"), import_name("link_map_abi")))
+__attribute__((import_module("linux_dlopen"), import_name("link_map_abi")))
 extern int dynamic_link_map_abi(void);
 #endif
 
@@ -81,8 +81,8 @@ static void release_file_lease(void)
 	(void)pthread_setcancelstate(file_lease_cancel_state, NULL);
 }
 
-EXPORT("__wasm_dlopen_io_v1")
-int __wasm_dlopen_io_v1(void)
+EXPORT("__wasm_dlopen_io")
+int __wasm_dlopen_io(void)
 {
 #ifdef __wasm__
 	return dynamic_link_map_abi() == 1;
@@ -254,17 +254,17 @@ uintptr_t __wasm_dlopen_main_path(void)
 }
 
 #ifdef __wasm__
-__attribute__((import_module("linux_dlopen_v1"), import_name("abi")))
+__attribute__((import_module("linux_dlopen"), import_name("abi")))
 extern int dynamic_abi(void);
-__attribute__((import_module("linux_dlopen_v1"), import_name("open")))
+__attribute__((import_module("linux_dlopen"), import_name("open")))
 extern uintptr_t dynamic_open(const char *, int);
-__attribute__((import_module("linux_dlopen_v1"), import_name("symbol")))
+__attribute__((import_module("linux_dlopen"), import_name("symbol")))
 extern uintptr_t dynamic_symbol(uintptr_t, const char *);
-__attribute__((import_module("linux_dlopen_v1"), import_name("valid")))
+__attribute__((import_module("linux_dlopen"), import_name("valid")))
 extern int dynamic_valid(uintptr_t);
-__attribute__((import_module("linux_dlopen_v1"), import_name("error")))
+__attribute__((import_module("linux_dlopen"), import_name("error")))
 extern int dynamic_error(char *, size_t);
-__attribute__((import_module("linux_dlopen_v1"), import_name("address")))
+__attribute__((import_module("linux_dlopen"), import_name("address")))
 extern int dynamic_address(uintptr_t pointer, uintptr_t info);
 __attribute__((visibility("hidden"))) extern void __dl_seterr(const char *, ...);
 static void report_error(void)

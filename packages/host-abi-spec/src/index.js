@@ -1,15 +1,14 @@
 // SPDX-License-Identifier: MIT
 
 export const HOST_ABI_NAMESPACES = Object.freeze({
-  userPollV1: "linux_user_poll_v1",
-  userPollV2: "linux_user_poll_v2",
+  userPoll: "linux_user_poll",
   signalV1: "linux_signal_v1",
-  signalSyscallV1: "linux_signal_syscall_v1",
+  signalSyscall: "linux_signal_syscall",
   signalCancelV1: "linux_signal_cancel_v1",
-  forkV1: "linux_fork_v1",
-  dlopenV1: "linux_dlopen_v1",
+  fork: "linux_fork",
+  dlopen: "linux_dlopen",
   mmapInitV1: "linux_mmap_init_v1",
-  vfsSeqV1: "linux_vfs_seq_v1",
+  vfsSeq: "linux_vfs_seq",
   codeArena: "wasm_code_arena",
   display: "wasm_display",
   audio: "wasm_audio",
@@ -19,14 +18,13 @@ export const HOST_ABI_NAMESPACES = Object.freeze({
 });
 
 export const HOST_ABI_VERSIONS = Object.freeze({
-  userPollV1: 1,
-  userPollV2: 2,
-  userPollNeededV1: 1,
+  userPoll: 1,
+  userPollNeeded: 1,
   signalV1: 1,
-  signalSyscallV1: 1,
+  signalSyscall: 1,
   signalCancelV1: 1,
-  vfsSeqV1: 1,
-  vfsInoDirtyV1: 1,
+  vfsSeq: 1,
+  vfsInoDirty: 1,
   codeArena: 1,
   display: 1,
   audio: 1,
@@ -46,7 +44,7 @@ export const HOST_ABI_FALLBACKS = Object.freeze({
 
 export function createHostAbiFallbacks() {
   return {
-    linux_user_poll_v1: {
+    linux_user_poll: {
       checkpoint: () => HOST_ABI_FALLBACKS.eopnotsupp,
       poll_needed: () => HOST_ABI_FALLBACKS.userPollNeededAlways,
     },
@@ -54,12 +52,12 @@ export function createHostAbiFallbacks() {
       frame: () => HOST_ABI_FALLBACKS.eopnotsupp,
       finish: () => HOST_ABI_FALLBACKS.eopnotsupp,
     },
-    linux_signal_syscall_v1: {
+    linux_signal_syscall: {
       abi: () => HOST_ABI_FALLBACKS.signalSyscallAbiUnavailable,
       frame: () => HOST_ABI_FALLBACKS.eopnotsupp,
       finish: () => HOST_ABI_FALLBACKS.eopnotsupp,
     },
-    linux_vfs_seq_v1: {
+    linux_vfs_seq: {
       read: () => HOST_ABI_FALLBACKS.vfsSeqUnavailable,
       ino_seq: () => HOST_ABI_FALLBACKS.vfsInoSeqUnavailable,
       ino_dirty: () => HOST_ABI_FALLBACKS.vfsInoDirtyFullRefresh,

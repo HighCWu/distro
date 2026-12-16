@@ -12,7 +12,7 @@
 #include <unistd.h>
 
 #ifdef __wasm__
-__attribute__((import_module("linux_fork_v1"), import_name("checkpoint")))
+__attribute__((import_module("linux_fork"), import_name("checkpoint")))
 extern int legacy_checkpoint(unsigned long);
 #endif
 

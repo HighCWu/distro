@@ -311,7 +311,7 @@ test(
         "_start",
         "__stack_pointer",
         "__indirect_function_table",
-        "__wasm_dlopen_io_v1",
+        "__wasm_dlopen_io",
         "__wasm_mmap_v2",
         "__wasm_signal_handler_v2",
       ])
@@ -323,7 +323,7 @@ test(
         "_start",
         "main",
         "__indirect_function_table",
-        "__wasm_dlopen_io_v1",
+        "__wasm_dlopen_io",
         "__wasm_mmap_v2",
         "__wasm_signal_handler_v2",
       ])
@@ -350,7 +350,7 @@ test(
         "-o",
         "nostdlib.wasm",
       );
-      assert.equal(exportsOf("nostdlib.wasm").has("__wasm_dlopen_io_v1"), false, "-nostdlib");
+      assert.equal(exportsOf("nostdlib.wasm").has("__wasm_dlopen_io"), false, "-nostdlib");
 
       run(
         "-nostartfiles",
@@ -362,7 +362,7 @@ test(
       );
       const withoutStartFiles = exportsOf("nostartfiles.wasm");
       assert.ok(
-        withoutStartFiles.has("__wasm_dlopen_io_v1"),
+        withoutStartFiles.has("__wasm_dlopen_io"),
         "-nostartfiles keeps default runtime helpers",
       );
       assert.equal(withoutStartFiles.has("_start"), false, "-nostartfiles omits CRT entry point");

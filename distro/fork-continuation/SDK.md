@@ -2,7 +2,7 @@
 
 This opt-in profile does not replace the default SDK. Build `sdk-fork-continuation`
 or `sdk-fork-continuation-wasm64` from the distro flake. Use matching-width
-runtime/kernel packages that implement the optional `linux_fork_v1` protocol.
+runtime/kernel packages that implement the optional `linux_fork` protocol.
 
 The separate `sdk-fork-cooperative-poll` and `-wasm64` candidates combine this
 profile with application-only computation checkpoints, using an explicit private
@@ -100,7 +100,7 @@ wasm-linux-fork-c++ -pthread main.o -o app.wasm
 ```
 
 These candidates advertise syscall continuation ABI 3. A matching loader checks
-the private `__wasm_fork_cxx_quiescent_v1` export before starting a fresh unwind.
+the private `__wasm_fork_cxx_quiescent` export before starting a fresh unwind.
 It reads the selected libc++abi's caught-exception chain and uncaught-exception
 count. An active exception returns `EOPNOTSUPP` before the descriptor is reset or
 a child is created. Initialization only validates the guard's signature. It does

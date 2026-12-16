@@ -37,7 +37,7 @@ function address_import_module(
   const addressType = [0x60, 2, firstParameter, secondParameter, 1, result];
   const startType = [0x60, 0, 0];
   const types = [2, ...addressType, ...startType];
-  const imports = [1, ...text("linux_dlopen_v1"), ...text("address"), 0, 0];
+  const imports = [1, ...text("linux_dlopen"), ...text("address"), 0, 0];
   const functions = [1, 1];
   const exports = exportEntry ? [1, ...text("_start"), 0, 1] : [0];
   const code = [1, 2, 0, 0x0b];
@@ -111,15 +111,15 @@ function signal_syscall_import_module(pointer: number, abiResult = 0x7f, operati
   const types = [3, 0x60, 0, 1, abiResult, 0x60, 1, pointer, 1, operationResult, 0x60, 0, 0];
   const imports = [
     3,
-    ...text("linux_signal_syscall_v1"),
+    ...text("linux_signal_syscall"),
     ...text("abi"),
     0,
     0,
-    ...text("linux_signal_syscall_v1"),
+    ...text("linux_signal_syscall"),
     ...text("frame"),
     0,
     1,
-    ...text("linux_signal_syscall_v1"),
+    ...text("linux_signal_syscall"),
     ...text("finish"),
     0,
     1,
@@ -181,7 +181,7 @@ function poll_function_import(
 
 test("side-module poll checkpoints use exact () -> i32 providers at both address widths", () => {
   for (const address of ["i32", "i64"] as const) {
-    for (const moduleName of ["linux_user_poll_v1", "linux_user_poll_v2"])
+    for (const moduleName of ["linux_user_poll", "linux_user_poll"])
       assert.equal(
         user_poll_function_imports_supported(
           poll_function_import(moduleName, "checkpoint", [], 0x7f),
@@ -192,7 +192,7 @@ test("side-module poll checkpoints use exact () -> i32 providers at both address
       );
     assert.equal(
       user_poll_function_imports_supported(
-        poll_function_import("linux_user_poll_v2", "checkpoint", [], 0x7e),
+        poll_function_import("linux_user_poll", "checkpoint", [], 0x7e),
         address,
       ),
       false,
@@ -200,7 +200,7 @@ test("side-module poll checkpoints use exact () -> i32 providers at both address
     );
     assert.equal(
       user_poll_function_imports_supported(
-        poll_function_import("linux_user_poll_v1", "checkpoint", [0x7f], 0x7f),
+        poll_function_import("linux_user_poll", "checkpoint", [0x7f], 0x7f),
         address,
       ),
       false,
@@ -208,7 +208,7 @@ test("side-module poll checkpoints use exact () -> i32 providers at both address
     );
     assert.equal(
       user_poll_function_imports_supported(
-        poll_function_import("linux_user_poll_v2", "unknown", [], 0x7f),
+        poll_function_import("linux_user_poll", "unknown", [], 0x7f),
         address,
       ),
       false,

@@ -14,12 +14,12 @@ extern "C" __cxa_eh_globals *__cxa_get_globals_fast() noexcept;
 #endif
 
 #if defined(__wasm__)
-#define WASM_FORK_CXX_EXPORT __attribute__((export_name("__wasm_fork_cxx_quiescent_v1")))
+#define WASM_FORK_CXX_EXPORT __attribute__((export_name("__wasm_fork_cxx_quiescent")))
 #else
 #define WASM_FORK_CXX_EXPORT
 #endif
 
-extern "C" WASM_FORK_CXX_EXPORT int __wasm_fork_cxx_quiescent_v1(void) noexcept
+extern "C" WASM_FORK_CXX_EXPORT int __wasm_fork_cxx_quiescent(void) noexcept
 {
 	// The pinned Asyncify pass traps when unwinding an active catch. Query
 	// the matching libc++abi TLS state before starting that transition.

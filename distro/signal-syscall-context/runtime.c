@@ -14,11 +14,11 @@
 #error "signal-syscall-context is an internal Wasm ABI consumer"
 #endif
 
-__attribute__((import_module("linux_signal_syscall_v1"), import_name("abi")))
+__attribute__((import_module("linux_signal_syscall"), import_name("abi")))
 extern int signal_syscall_abi(void);
-__attribute__((import_module("linux_signal_syscall_v1"), import_name("frame")))
+__attribute__((import_module("linux_signal_syscall"), import_name("frame")))
 extern int signal_syscall_frame(void *State);
-__attribute__((import_module("linux_signal_syscall_v1"), import_name("finish")))
+__attribute__((import_module("linux_signal_syscall"), import_name("finish")))
 extern int signal_syscall_finish(const void *State);
 
 struct signal_syscall_state {

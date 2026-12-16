@@ -93,7 +93,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
     assert.ok(
       imports.some(
         ({ module, name, kind }) =>
-          module === "linux_user_poll_v2" && name === "checkpoint" && kind === "function",
+          module === "linux_user_poll" && name === "checkpoint" && kind === "function",
       ),
       "automatic fork link omitted the libc polling checkpoint",
     );
@@ -122,7 +122,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
     assert.ok(
       imports.some(
         ({ module, name, kind }) =>
-          module === "linux_user_poll_v2" && name === "checkpoint" && kind === "function",
+          module === "linux_user_poll" && name === "checkpoint" && kind === "function",
       ),
       "signal helper omitted the libc polling checkpoint",
     );

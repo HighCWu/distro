@@ -78,7 +78,7 @@ function validFeatureBits(value: unknown): value is number {
 
 export function uses_fork_continuation(module: WebAssembly.Module): boolean {
   return (
-    WebAssembly.Module.imports(module).some((e) => e.module === "linux_fork_v1") ||
+    WebAssembly.Module.imports(module).some((e) => e.module === "linux_fork") ||
     WebAssembly.Module.exports(module).some((e) => e.name === "__wasm_fork_abi")
   );
 }
@@ -253,7 +253,7 @@ export class ForkContinuation {
       );
       syscallAbi = version;
       if (version === 3) {
-        const guard = this.e.__wasm_fork_cxx_quiescent_v1;
+        const guard = this.e.__wasm_fork_cxx_quiescent;
         this.require(
           typeof guard === "function" && guard.length === 0,
           "invalid C++ fork quiescence guard signature",
@@ -280,7 +280,7 @@ export class ForkContinuation {
   }
   private cxxForkQuiescenceError(): number | null {
     if (this.syscallAbi !== 3) return null;
-    const result = this.call("__wasm_fork_cxx_quiescent_v1");
+    const result = this.call("__wasm_fork_cxx_quiescent");
     this.require(
       typeof result === "number" && Number.isInteger(result) && (result === 0 || result === 1),
       "invalid C++ fork quiescence guard result",

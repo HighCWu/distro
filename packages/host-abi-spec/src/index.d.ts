@@ -35,15 +35,14 @@ export interface WasmCodeArenaImports {
 }
 
 export declare const HOST_ABI_NAMESPACES: {
-  readonly userPollV1: "linux_user_poll_v1";
-  readonly userPollV2: "linux_user_poll_v2";
+  readonly userPoll: "linux_user_poll";
   readonly signalV1: "linux_signal_v1";
-  readonly signalSyscallV1: "linux_signal_syscall_v1";
+  readonly signalSyscall: "linux_signal_syscall";
   readonly signalCancelV1: "linux_signal_cancel_v1";
-  readonly forkV1: "linux_fork_v1";
-  readonly dlopenV1: "linux_dlopen_v1";
+  readonly fork: "linux_fork";
+  readonly dlopen: "linux_dlopen";
   readonly mmapInitV1: "linux_mmap_init_v1";
-  readonly vfsSeqV1: "linux_vfs_seq_v1";
+  readonly vfsSeq: "linux_vfs_seq";
   readonly codeArena: "wasm_code_arena";
   readonly display: "wasm_display";
   readonly audio: "wasm_audio";
@@ -53,14 +52,13 @@ export declare const HOST_ABI_NAMESPACES: {
 };
 
 export declare const HOST_ABI_VERSIONS: {
-  readonly userPollV1: 1;
-  readonly userPollV2: 2;
-  readonly userPollNeededV1: 1;
+  readonly userPoll: 1;
+  readonly userPollNeeded: 1;
   readonly signalV1: 1;
-  readonly signalSyscallV1: 1;
+  readonly signalSyscall: 1;
   readonly signalCancelV1: 1;
-  readonly vfsSeqV1: 1;
-  readonly vfsInoDirtyV1: 1;
+  readonly vfsSeq: 1;
+  readonly vfsInoDirty: 1;
   readonly codeArena: 1;
   readonly display: 1;
   readonly audio: 1;
@@ -79,8 +77,8 @@ export declare const HOST_ABI_FALLBACKS: {
 };
 
 export declare function createHostAbiFallbacks(): {
-  linux_user_poll_v1: LinuxUserPollV1Imports;
+  linux_user_poll: LinuxUserPollV1Imports;
   linux_signal_v1: LinuxSignalV1Imports;
-  linux_signal_syscall_v1: LinuxSignalSyscallV1Imports;
-  linux_vfs_seq_v1: LinuxVfsSeqV1Imports;
+  linux_signal_syscall: LinuxSignalSyscallV1Imports;
+  linux_vfs_seq: LinuxVfsSeqV1Imports;
 };

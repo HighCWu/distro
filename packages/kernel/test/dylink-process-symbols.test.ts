@@ -263,7 +263,7 @@ function loaderCallbacks(memory: WebAssembly.Memory) {
   const resolvedPath = (path: string) =>
     path === "/proc/self/fd/9" && descriptorTarget ? descriptorTarget : path;
   return {
-    __wasm_dlopen_io_v1: () => 1,
+    __wasm_dlopen_io: () => 1,
     __wasm_dlopen_allocate(size: number, alignment = 1) {
       const aligned = Math.ceil(allocation / alignment) * alignment;
       const end = aligned + Number(size);

@@ -311,7 +311,7 @@ test("ProcessDylink publishes canonical wrappers and tail wrappers at the same s
   const exports = {
     __indirect_function_table: table,
     __stack_pointer: stack,
-    __wasm_dlopen_io_v1: () => 1,
+    __wasm_dlopen_io: () => 1,
     __wasm_dlopen_allocate(size: number, alignment = 1) {
       allocation = Math.ceil(allocation / Number(alignment)) * Number(alignment);
       const result = allocation;

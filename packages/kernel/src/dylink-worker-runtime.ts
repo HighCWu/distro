@@ -10,7 +10,7 @@ import {
 import { DylinkWorkerReceiver } from "./dylink-worker-receiver.ts";
 import { DylinkWorkerWriter } from "./dylink-worker-writer.ts";
 import type { DylinkWorkerSnapshot } from "./dylink-process-worker.ts";
-import type { WasmAddress, WorkerCheckpointV2Status } from "./wasm.ts";
+import type { WasmAddress, WorkerCheckpointStatus } from "./wasm.ts";
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 
@@ -145,7 +145,7 @@ export class DylinkWorkerRuntime {
    * Service one kernel checkpoint without waiting. Retained receiver state
    * remains parked until the writer finishes the publication barrier.
    */
-  kernelCheckpointStep(): WorkerCheckpointV2Status {
+  kernelCheckpointStep(): WorkerCheckpointStatus {
     this.#assertHealthy();
     if (this.#receiverPauseDepth !== 0) return 1;
     // The active owner cannot receive its own publication. Its transaction is
@@ -188,7 +188,7 @@ export class DylinkWorkerRuntime {
    * Report source availability while a JS guard forbids receiver work. This
    * observes only channel metadata and never acknowledges a phase.
    */
-  kernelCheckpointDeferredStatus(): WorkerCheckpointV2Status {
+  kernelCheckpointDeferredStatus(): WorkerCheckpointStatus {
     this.#assertHealthy();
     if (this.#receiverPauseDepth !== 0) return 1;
     if (!this.#receiver.hasPendingUserReturnBarrier && this.#channel.isIdleUnlocked()) {

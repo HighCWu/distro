@@ -138,7 +138,7 @@ function makeProcess(
   let nextPin = 1;
   let currentPath = "";
   const callbacks = {
-    __wasm_dlopen_io_v1: () => 1,
+    __wasm_dlopen_io: () => 1,
     __wasm_dlopen_allocate(size: number, alignment = 1) {
       const aligned = Math.ceil(allocation / alignment) * alignment;
       allocation = aligned + size;

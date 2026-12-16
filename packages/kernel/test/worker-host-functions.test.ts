@@ -35,14 +35,14 @@ test("Worker host providers cannot extend the built-in user poll namespaces", ()
     threadPointer: new WebAssembly.Global({ value: "i32", mutable: true }, 0),
   };
   const merged = merge_worker_host_functions(userPoll, undefined, undefined);
-  assert.equal(merged?.get("linux_user_poll_v1")?.get("checkpoint"), host);
+  assert.equal(merged?.get("linux_user_poll")?.get("checkpoint"), host);
   assert.throws(
-    () => merge_worker_host_functions(userPoll, map("linux_user_poll_v1", "checkpoint"), undefined),
-    /reserved namespace linux_user_poll_v1/,
+    () => merge_worker_host_functions(userPoll, map("linux_user_poll", "checkpoint"), undefined),
+    /reserved namespace linux_user_poll/,
   );
   assert.throws(
-    () => merge_worker_host_functions(undefined, undefined, map("linux_user_poll_v2", "extra")),
-    /reserved namespace linux_user_poll_v2/,
+    () => merge_worker_host_functions(undefined, undefined, map("linux_user_poll", "extra")),
+    /reserved namespace linux_user_poll/,
   );
 });
 

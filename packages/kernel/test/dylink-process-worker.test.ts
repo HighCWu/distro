@@ -570,7 +570,7 @@ function makeInitializationHookProcess(
   let nextDynamicBytes = dynamicBytes;
   let currentPath = "";
   const callbacks = {
-    __wasm_dlopen_io_v1: () => 1,
+    __wasm_dlopen_io: () => 1,
     __wasm_dlopen_allocate(size: number, alignment = 1) {
       const aligned = Math.ceil(allocation / alignment) * alignment;
       if (aligned + size > memory.buffer.byteLength) return 0;

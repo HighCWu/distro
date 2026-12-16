@@ -7,9 +7,9 @@
  #ifdef __wasm__
  __attribute__((import_module("linux_signal_cancel_v1"), import_name("abi")))
  hidden int __wasm_signal_cancel_abi(void);
-+__attribute__((import_module("linux_signal_syscall_v1"), import_name("abi")))
++__attribute__((import_module("linux_signal_syscall"), import_name("abi")))
 +hidden int __wasm_signal_syscall_abi(void);
-+__attribute__((import_module("linux_signal_syscall_v1"), import_name("frame")))
++__attribute__((import_module("linux_signal_syscall"), import_name("frame")))
 +hidden int __wasm_signal_syscall_frame(void *to);
 +
 +struct wasm_signal_syscall_v1 {

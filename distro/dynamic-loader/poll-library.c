@@ -10,10 +10,10 @@
 #endif
 
 __asm__(".globaltype __wasm_user_poll_tp, " POLL_WORD "\n"
-        ".import_module __wasm_user_poll_tp, linux_user_poll_v2\n"
+        ".import_module __wasm_user_poll_tp, linux_user_poll\n"
         ".import_name __wasm_user_poll_tp, thread_pointer\n");
 
-__attribute__((import_module("linux_user_poll_v2"), import_name("checkpoint")))
+__attribute__((import_module("linux_user_poll"), import_name("checkpoint")))
 extern int user_poll_checkpoint(void);
 
 static volatile uintptr_t observed_thread_pointer;

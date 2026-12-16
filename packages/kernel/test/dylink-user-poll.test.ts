@@ -42,10 +42,10 @@ const tableMarker = new WebAssembly.Instance(
 function pollModule(
   address: Address,
   {
-    checkpointModules = ["linux_user_poll_v1", "linux_user_poll_v2"],
+    checkpointModules = ["linux_user_poll", "linux_user_poll"],
     checkpointName = "checkpoint",
     resultType = 0x7f,
-    globalModule = "linux_user_poll_v2",
+    globalModule = "linux_user_poll",
     globalName = "thread_pointer",
     globalType = address === "i64" ? 0x7e : 0x7f,
     globalMutable = true,
@@ -143,13 +143,12 @@ function setup(address: Address, moduleBytes: Uint8Array<ArrayBuffer>) {
     { value: address, mutable: true },
     address === "i64" ? 0x1234n : 0x1234,
   );
-  const calls = { v1: 0, v2: 0 };
+  const calls = { count: 0 };
   const hostFunctions = new Map<string, ReadonlyMap<string, CallableFunction>>([
-    ["linux_user_poll_v1", new Map([["checkpoint", () => ++calls.v1]])],
-    ["linux_user_poll_v2", new Map([["checkpoint", () => ++calls.v2]])],
+    ["linux_user_poll", new Map([["checkpoint", () => ++calls.count]])],
   ]);
   const hostGlobals = new Map([
-    ["linux_user_poll_v2", new Map([["thread_pointer", threadPointer]])],
+    ["linux_user_poll", new Map([["thread_pointer", threadPointer]])],
   ]);
   const options = {
     root: "side",
@@ -174,9 +173,8 @@ for (const address of ["i32", "i64"] as const) {
     const linked = link_dylink_graph(state.options);
     const instance = linked.instances.get("side")!;
     assert.equal((instance.exports.call_0 as CallableFunction)(), 1);
-    assert.equal((instance.exports.call_1 as CallableFunction)(), 1);
-    assert.equal(state.calls.v1, 1);
-    assert.equal(state.calls.v2, 1);
+    assert.equal((instance.exports.call_1 as CallableFunction)(), 2);
+    assert.equal(state.calls.count, 2);
     assert.equal(instance.exports.thread_pointer_export, state.threadPointer);
     assert.equal(
       state.threadPointer.value,
@@ -195,7 +193,7 @@ for (const address of ["i32", "i64"] as const) {
       ],
       ["immutable thread pointer", pollModule(address, { globalMutable: false })],
       ["unsupported poll global", pollModule(address, { globalName: "not_thread_pointer" })],
-      ["wrong poll global namespace", pollModule(address, { globalModule: "linux_user_poll_v1" })],
+      ["wrong poll global namespace", pollModule(address, { globalModule: "linux_user_poll_wrong" })],
     ] as const;
 
     for (const [label, bytes] of invalidModules) {
@@ -236,7 +234,7 @@ for (const address of ["i32", "i64"] as const) {
     );
     const options = {
       ...state.options,
-      hostGlobals: new Map([["linux_user_poll_v2", new Map([["thread_pointer", wrongWidth]])]]),
+      hostGlobals: new Map([["linux_user_poll", new Map([["thread_pointer", wrongWidth]])]]),
     };
     assert.throws(
       () => link_dylink_graph(options),
@@ -251,7 +249,7 @@ test("linker rejects host globals outside the v2 thread pointer capability", () 
   const options = {
     ...state.options,
     hostGlobals: new Map([
-      ["linux_user_poll_v2", new Map([["other_global", state.threadPointer]])],
+      ["linux_user_poll", new Map([["other_global", state.threadPointer]])],
     ]),
   };
   assert.throws(() => link_dylink_graph(options), /unsupported dynamic host global/);

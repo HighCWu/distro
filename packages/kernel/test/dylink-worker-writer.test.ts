@@ -202,7 +202,7 @@ function makeProcess(
   let nextPin = 1;
   let currentPath = "";
   const callbacks = {
-    __wasm_dlopen_io_v1: () => 1,
+    __wasm_dlopen_io: () => 1,
     __wasm_dlopen_allocate(size: number | bigint, alignment: number | bigint = 1) {
       const numericSize = Number(size);
       const numericAlignment = Number(alignment);

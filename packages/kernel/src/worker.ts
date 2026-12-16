@@ -175,7 +175,7 @@ import {
   user_module_imports_supported,
   type WasmAddress,
   type WasmAddressType,
-  type WorkerCheckpointV2Status,
+  type WorkerCheckpointStatus,
   wasm_pointer_to_number,
   wasm_address_from_number,
   wasm_size_to_number,
@@ -264,7 +264,7 @@ let membership_retirement_wait: Int32Array<SharedArrayBuffer> | null = null;
 // Worker is leaving. It must only run protocol work and must never call guest code.
 let service_worker_membership: (() => void) | undefined;
 let service_worker_checkpoint: (() => number) | undefined;
-let service_worker_kernel_checkpoint: (() => WorkerCheckpointV2Status) | undefined;
+let service_worker_kernel_checkpoint: (() => WorkerCheckpointStatus) | undefined;
 
 function retry_busy_channel_operation<T>(
   operation: () => DylinkWorkerChannelResult<T>,
@@ -456,7 +456,7 @@ function user_imports({
   workerImportProviders: readonly LoadedWorkerImportProvider[];
 }): {
   context: UserContext | null;
-  workerCheckpoint(): WorkerCheckpointV2Status;
+  workerCheckpoint(): WorkerCheckpointStatus;
   prepare(): void;
   applyForkAdvice(alreadyWipedRanges?: readonly ForkWipeRange[]): void;
   imports: Imports["user"];
@@ -578,7 +578,7 @@ function user_imports({
     const enter_kernel = bind_kernel_entry(kernel_instance.exports, kernel_address);
     const read_thread_area = () => enter_kernel(kernel_instance.exports.get_thread_area, true);
     const poll2 = WebAssembly.Module.imports(context.module).some(
-      (entry) => entry.module === "linux_user_poll_v2",
+      (entry) => entry.module === "linux_user_poll",
     );
     const poll_thread = poll2 ? user_poll_thread(context.address, read_thread_area) : undefined;
     const thread_area_cache =
@@ -592,18 +592,18 @@ function user_imports({
     const reservedImportNamespaces = new Set([
       "env",
       "remote_memory",
-      "linux_user_poll_v1",
-      "linux_user_poll_v2",
-      "linux_vfs_seq_v1",
-      "linux_dlopen_v1",
-      "linux_fork_v1",
+      "linux_user_poll",
+      "linux_user_poll",
+      "linux_vfs_seq",
+      "linux_dlopen",
+      "linux_fork",
       "linux_mmap_init_v1",
       "linux_mmap_stream_v1",
       "linux_brk_v1",
       "linux_mmap_query_v1",
       "linux",
       "linux_signal_v1",
-      "linux_signal_syscall_v1",
+      "linux_signal_syscall",
       "linux_signal_cancel_v1",
     ]);
     const mergeProviderImports = (adapter: WorkerImportInstance) => {
@@ -798,7 +798,7 @@ function user_imports({
       return 1;
     };
 
-    const service_worker_kernel_checkpoint_at_boundary = (): WorkerCheckpointV2Status => {
+    const service_worker_kernel_checkpoint_at_boundary = (): WorkerCheckpointStatus => {
       const runtime = current_worker_runtime();
       if (!runtime) return 0;
       if (signal_depth !== 0 || dynamicOperationDepth !== 0 || dynamic_vfork.blocked(context))
@@ -1475,16 +1475,15 @@ function user_imports({
         : () => -1n;
     try {
       created = new WebAssembly.Instance(context.module, {
-        linux_user_poll_v1: { checkpoint, poll_needed },
-        ...(poll_thread
-          ? { linux_user_poll_v2: { checkpoint, poll_needed, thread_pointer: poll_thread.global } }
-          : {}),
-        linux_vfs_seq_v1: {
+        linux_user_poll: poll_thread
+          ? { checkpoint, poll_needed, thread_pointer: poll_thread.global }
+          : { checkpoint, poll_needed },
+        linux_vfs_seq: {
           read: vfs_write_seq_read,
           ino_seq: vfs_ino_seq_read,
           ino_dirty: vfs_ino_dirty_read,
         },
-        linux_dlopen_v1: {
+        linux_dlopen: {
           abi: () => 1,
           link_map_abi: () => 1,
           open: (path: WasmAddress, flags: number) =>
@@ -1514,7 +1513,7 @@ function user_imports({
             }),
         },
         env: { memory: context.memory },
-        linux_fork_v1: {
+        linux_fork: {
           checkpoint: (descriptor: WasmAddress) => {
             const word = (n: number): WasmAddress => (kernel_address === "i64" ? BigInt(n) : n);
             return dispatch_fork_checkpoint(
@@ -1581,7 +1580,7 @@ function user_imports({
             return result;
           },
         },
-        linux_signal_syscall_v1: {
+        linux_signal_syscall: {
           abi: () =>
             typeof kernel_instance.exports.copy_signal_syscall === "function" &&
             typeof kernel_instance.exports.finish_signal_syscall === "function"
@@ -1630,7 +1629,7 @@ function user_imports({
     }
     if (
       WebAssembly.Module.imports(context.module).some(
-        (entry) => entry.module === "linux_user_poll_v1" || entry.module === "linux_user_poll_v2",
+        (entry) => entry.module === "linux_user_poll" || entry.module === "linux_user_poll",
       )
     ) {
       const abi = created.exports.__wasm_user_poll_abi;
@@ -1801,7 +1800,7 @@ function user_imports({
 
           module = new WebAssembly.Module(bytes);
           const dynamic_profile = WebAssembly.Module.imports(module).some(
-            (entry) => entry.module === "linux_dlopen_v1",
+            (entry) => entry.module === "linux_dlopen",
           );
           if (dynamic_profile) {
             if (uses_fork_continuation(module)) return -8;
@@ -1822,7 +1821,7 @@ function user_imports({
           if (
             WebAssembly.Module.imports(module).some(
               (entry) =>
-                entry.module === "linux_user_poll_v1" || entry.module === "linux_user_poll_v2",
+                entry.module === "linux_user_poll" || entry.module === "linux_user_poll",
             )
           ) {
             const exports = get_kernel_instance().exports;

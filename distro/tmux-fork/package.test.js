@@ -45,7 +45,7 @@ test("tmux candidate uses pinned upstream sources and target-only static depende
   const build = phase("buildPhase");
   assert.match(build, /node --test \$\{\.\/\.\}\/package\.test\.js/);
   assert.match(build, /cmp "\$\{pkgs\.tmux\.src\}\/\$source_file"/);
-  assert.match(build, /linux_user_poll_v2/);
+  assert.match(build, /linux_user_poll/);
   assert.match(recipe, /ncurses\.src\}\/COPYING/);
   assert.match(recipe, /libevent-runtime\.src\}\/LICENSE/);
   assert.match(recipe, /libevent-runtime\.buildMaterials/);

@@ -60,7 +60,7 @@ pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
       "asyncify_start_rewind",
       "asyncify_stop_rewind",
       "__wasm_fork_syscall_abi",
-      "__wasm_fork_cxx_quiescent_v1",
+      "__wasm_fork_cxx_quiescent",
     ])
       assert.equal(exports.get(name), "function", "missing function export " + name);
     assert.ok(

@@ -31,29 +31,29 @@ extern "C" {
 
 /* Kernel UAPI-backed execution ABI imports (see arch/wasm/include/uapi/asm/wasm_runtime.h) */
 extern int32_t wasys_user_poll_checkpoint(void)
-  __attribute__((import_module("linux_user_poll_v1"), import_name("checkpoint")));
+  __attribute__((import_module("linux_user_poll"), import_name("checkpoint")));
 extern int32_t wasys_user_poll_needed(void)
-  __attribute__((import_module("linux_user_poll_v1"), import_name("poll_needed")));
+  __attribute__((import_module("linux_user_poll"), import_name("poll_needed")));
 
-/* Opt-in ABI export for compute-bound loops using linux_user_poll_v1.
+/* Opt-in ABI export for compute-bound loops using linux_user_poll.
  * Callers must also link with -Wl,--export=__tls_base -Wl,--export=__stack_pointer. */
 #define WASYS_DEFINE_USER_POLL_V1_EXPORTS() \
   __attribute__((export_name("__wasm_user_poll_abi"), no_sanitize("coverage"))) \
   int32_t __wasm_user_poll_abi(void) { return WASYS_USER_POLL_ABI_V1; }
 
 extern int32_t wasys_signal_syscall_abi(void)
-  __attribute__((import_module("linux_signal_syscall_v1"), import_name("abi")));
+  __attribute__((import_module("linux_signal_syscall"), import_name("abi")));
 extern int32_t wasys_signal_syscall_frame(uintptr_t info)
-  __attribute__((import_module("linux_signal_syscall_v1"), import_name("frame")));
+  __attribute__((import_module("linux_signal_syscall"), import_name("frame")));
 extern int32_t wasys_signal_syscall_finish(uintptr_t info)
-  __attribute__((import_module("linux_signal_syscall_v1"), import_name("finish")));
+  __attribute__((import_module("linux_signal_syscall"), import_name("finish")));
 
 extern int64_t wasys_vfs_write_seq_read(void)
-  __attribute__((import_module("linux_vfs_seq_v1"), import_name("read")));
+  __attribute__((import_module("linux_vfs_seq"), import_name("read")));
 extern int64_t wasys_vfs_ino_seq(int64_t ino)
-  __attribute__((import_module("linux_vfs_seq_v1"), import_name("ino_seq")));
+  __attribute__((import_module("linux_vfs_seq"), import_name("ino_seq")));
 extern int64_t wasys_vfs_ino_dirty(int64_t ino, int64_t since_seq)
-  __attribute__((import_module("linux_vfs_seq_v1"), import_name("ino_dirty")));
+  __attribute__((import_module("linux_vfs_seq"), import_name("ino_dirty")));
 
 
 /* MIT Host Platform ABI imports (@wasys-dev/code-arena) */

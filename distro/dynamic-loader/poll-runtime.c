@@ -14,12 +14,12 @@
 #define POLL_WORD "i32"
 #endif
 __asm__(".globaltype __wasm_user_poll_tp, " POLL_WORD "\n"
-        ".import_module __wasm_user_poll_tp, linux_user_poll_v2\n"
+        ".import_module __wasm_user_poll_tp, linux_user_poll\n"
         ".import_name __wasm_user_poll_tp, thread_pointer\n"
         ".globaltype __stack_pointer, " POLL_WORD "\n"
         ".globaltype __tls_base, " POLL_WORD "\n");
 
-__attribute__((import_module("linux_user_poll_v2"), import_name("checkpoint")))
+__attribute__((import_module("linux_user_poll"), import_name("checkpoint")))
 extern int user_poll_checkpoint(void);
 __attribute__((import_module("linux"), import_name("get_thread_area")))
 extern uintptr_t process_thread_pointer(void);

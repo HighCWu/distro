@@ -98,7 +98,7 @@ test("dladdr follows canonical plugin and main function slots across Wasm export
   let fileInode = 2n;
   let fileReads = 0;
   const exports = Object.assign({}, mainInstance.exports, {
-    __wasm_dlopen_io_v1: () => 1,
+    __wasm_dlopen_io: () => 1,
     __wasm_dlopen_allocate: (size: number, alignment = 1) => {
       const align = Number(alignment);
       allocation = Math.ceil(allocation / align) * align;

@@ -9,7 +9,7 @@ use standard Linux/libc APIs without adding checkpoint calls.
 
 Clang's existing `-fsanitize-coverage=trace-pc,no-prune,edge` inserts calls without
 application source changes. The MIT execution object uses native Wasm TLS to
-batch 4096 compiler callbacks before `linux_user_poll_v1.checkpoint`. It avoids
+batch 4096 compiler callbacks before `linux_user_poll.checkpoint`. It avoids
 TLS access before initialization and resets the budget before nonlocal control
 flow. The compiler hook is hidden and has no public libc declaration.
 
@@ -35,7 +35,7 @@ during early clone startup. Raw custom clone startup needs separate review.
 
 `WASM_POLL_THREAD_GLOBAL` is a compiler-component prototype for eventually
 instrumenting library code. It selects private ABI 2 and imports a mutable,
-pointer-width `linux_user_poll_v2.thread_pointer` global. Zero defers before any
+pointer-width `linux_user_poll.thread_pointer` global. Zero defers before any
 TLS access. A TLS owner word, claimed once before clone publishes the block,
 prevents a child temporarily using its parent's TLS from spending the parent's
 budget. The owner remains read-only after that claim, including while another

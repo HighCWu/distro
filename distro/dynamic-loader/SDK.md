@@ -137,7 +137,7 @@ header support. The ten-stage profile at 6b1777e passed Node acceptance. The
 current 13-stage profile at 5202cce still needs actual Node and browser
 acceptance; the earlier result does not cover the newer code. No new musl
 wrapper or public header is added. The private
-`linux_dlopen_v1.link_map_abi` import makes older hosts reject this SDK before
+`linux_dlopen.link_map_abi` import makes older hosts reject this SDK before
 exec commits, rather than accepting it with the old integer-handle behavior.
 UTF-8 decoding uses an owned byte snapshot, since browser TextDecoder
 implementations can reject views over shared Wasm memory even when isolated.

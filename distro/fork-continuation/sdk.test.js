@@ -82,7 +82,7 @@ test("finalizer applies whole-link Asyncify with the explicit checkpoint import"
   assert.ok(args.includes("--asyncify"));
   assert.ok(
     args.includes(
-      "--pass-arg=asyncify-imports@linux_fork_v1.checkpoint,linux.syscall,linux.syscall_v2,linux_user_poll_v1.checkpoint,linux_user_poll_v2.checkpoint",
+      "--pass-arg=asyncify-imports@linux_fork.checkpoint,linux.syscall,linux.syscall_v2,linux_user_poll.checkpoint,linux_user_poll.checkpoint",
     ),
   );
   assert.ok(args.includes("--pass-arg=asyncify-asserts"));
@@ -273,7 +273,7 @@ test("static C++ fork candidate is gated and exports its quiescence probe", () =
   assert.match(cxxState, /__cxxabiv1::__cxa_get_globals_fast\(\)/);
   assert.match(cxxState, /std::memcpy\(&caught, globals, sizeof caught\)/);
   assert.doesNotMatch(cxxState, /__cxa_current_exception_type/);
-  assert.match(cxxState, /export_name\("__wasm_fork_cxx_quiescent_v1"\)/);
-  assert.match(cxxState, /__wasm_fork_cxx_quiescent_v1\(void\) noexcept/);
+  assert.match(cxxState, /export_name\("__wasm_fork_cxx_quiescent"\)/);
+  assert.match(cxxState, /__wasm_fork_cxx_quiescent\(void\) noexcept/);
   assert.doesNotMatch(cxxState, /\bthrow\b/);
 });

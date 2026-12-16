@@ -32,7 +32,7 @@ static void require(int condition, const char *message);
 __asm__(".globaltype __stack_pointer, " WASM_WORD_TYPE "\n"
         ".globaltype __tls_base, " WASM_WORD_TYPE "\n");
 
-__attribute__((import_module("linux_user_poll_v1"), import_name("checkpoint")))
+__attribute__((import_module("linux_user_poll"), import_name("checkpoint")))
 extern int user_poll_checkpoint(void);
 
 __attribute__((export_name("__wasm_user_poll_abi"), no_sanitize("coverage")))
