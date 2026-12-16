@@ -47,6 +47,20 @@ function encodeLebU64(value) {
   return out;
 }
 
+function encodeLebS32(value) {
+  let v = Number(value) | 0;
+  const out = [];
+  while (true) {
+    let b = v & 0x7f;
+    v >>= 7;
+    const done = (v === 0 && (b & 0x40) === 0) || (v === -1 && (b & 0x40) !== 0);
+    if (!done) b |= 0x80;
+    out.push(b);
+    if (done) break;
+  }
+  return out;
+}
+
 function encodeLebS64(value) {
   let v = BigInt(value);
   const out = [];
@@ -120,6 +134,65 @@ function skipValType(bytes, pos) {
     return skipLeb(bytes, pos); // (ref null ht) / (ref ht)
   }
   return pos;
+}
+
+function skipFieldType(bytes, pos) {
+  const b = bytes[pos];
+  const pNext = b === 0x78 || b === 0x77 ? pos + 1 : skipValType(bytes, pos);
+  return pNext + 1; // mutability byte
+}
+
+function skipSubType(bytes, pos) {
+  let p = pos;
+  let tag = bytes[p];
+  if (tag === 0x50 || tag === 0x4f) {
+    p++;
+    const [superCnt, p1] = readLebU32(bytes, p);
+    p = p1;
+    for (let i = 0; i < superCnt; i++) p = skipLeb(bytes, p);
+    tag = bytes[p];
+  }
+  p++;
+  if (tag === 0x60) {
+    const [pCnt, p1] = readLebU32(bytes, p);
+    p = p1;
+    for (let i = 0; i < pCnt; i++) p = skipValType(bytes, p);
+    const [rCnt, p2] = readLebU32(bytes, p);
+    p = p2;
+    for (let i = 0; i < rCnt; i++) p = skipValType(bytes, p);
+    return p;
+  }
+  if (tag === 0x5f) {
+    const [fCnt, p1] = readLebU32(bytes, p);
+    p = p1;
+    for (let i = 0; i < fCnt; i++) p = skipFieldType(bytes, p);
+    return p;
+  }
+  if (tag === 0x5e) {
+    return skipFieldType(bytes, p);
+  }
+  throw new Error(`unsupported Wasm type constructor 0x${tag.toString(16)}`);
+}
+
+function countDefinedTypes(payload) {
+  const [groupCount, p0] = readLebU32(payload, 0);
+  let p = p0;
+  let totalTypes = 0;
+  for (let i = 0; i < groupCount; i++) {
+    if (payload[p] === 0x4e) {
+      p++;
+      const [recLen, p1] = readLebU32(payload, p);
+      p = p1;
+      for (let j = 0; j < recLen; j++) {
+        p = skipSubType(payload, p);
+        totalTypes++;
+      }
+    } else {
+      p = skipSubType(payload, p);
+      totalTypes++;
+    }
+  }
+  return { groupCount, totalTypes, bodyOffset: p0 };
 }
 
 function skipBlockType(bytes, pos) {
@@ -277,7 +350,7 @@ function makeCutoffOperand({
   fastCutoff,
   dynamicFastCutoff,
 }) {
-  const tablePtrConst = (val) => (isTable64 ? [0x42, ...encodeLebS64(val)] : [0x41, ...encodeLebS64(val)]);
+  const tablePtrConst = (val) => (isTable64 ? [0x42, ...encodeLebS64(val)] : [0x41, ...encodeLebS32(val)]);
   const tablePtrFromI64 = isTable64 ? [] : [0xa7];
   if (!dynamicFastCutoff) return tablePtrConst(fastCutoff);
   const cutoffOffBig = BigInt(lookupTableBase) + BigInt(lookupTableCapacity) * 16n;
@@ -352,7 +425,7 @@ function buildResolverBody({
     ? [0x29, 0x43, ...encodeLebU32(lookupMemIdx), ...encodeLebU32(Number(baseBig + 8n))]
     : [0x29, 0x03, ...encodeLebU64(baseBig + 8n)];
 
-  const tablePtrConst = (val) => (isTable64 ? [0x42, ...encodeLebS64(val)] : [0x41, ...encodeLebS64(val)]);
+  const tablePtrConst = (val) => (isTable64 ? [0x42, ...encodeLebS64(val)] : [0x41, ...encodeLebS32(val)]);
   const tablePtrLtU = isTable64 ? 0x53 : 0x49;
   const tablePtrFromI64 = isTable64 ? [] : [0xa7];
   const i64FromTablePtr = isTable64 ? [] : [0xad];
@@ -805,10 +878,10 @@ export function rewriteCallIndirect(
   let typeSec = sections.find((s) => s.id === 1);
   let resolveTypeIdx;
   if (typeSec) {
-    const [oldCount, pRest] = readLebU32(typeSec.payload, 0);
-    resolveTypeIdx = oldCount;
-    const newCountLeb = encodeLebU32(oldCount + 1);
-    const bodyRest = typeSec.payload.subarray(pRest);
+    const { groupCount, totalTypes, bodyOffset } = countDefinedTypes(typeSec.payload);
+    resolveTypeIdx = totalTypes;
+    const newCountLeb = encodeLebU32(groupCount + 1);
+    const bodyRest = typeSec.payload.subarray(bodyOffset);
     const addedType = [0x60, 0x01, tablePtrType, 0x01, tablePtrType];
     const newPayload = new Uint8Array(newCountLeb.length + bodyRest.length + addedType.length);
     newPayload.set(newCountLeb, 0);

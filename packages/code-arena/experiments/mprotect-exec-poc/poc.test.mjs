@@ -1356,3 +1356,141 @@ test("Dual-Mapping W^X alias (registerExecAlias) compiles from rwAddr while bind
   assert.equal(arena.munmap(rxAddr, codeLen2), 0);
   assert.equal(arena.execEntry(rxAddr), 0);
 });
+
+test("WasmGC rec type group computes resolveTypeIdx accurately and executes", () => {
+  const magic = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
+  const sec = (id, b) => [id, ...lebU32(b.length), ...b];
+  const str = (s) => [s.length, ...new TextEncoder().encode(s)];
+  function lebU32(n) {
+    const out = [];
+    let v = n >>> 0;
+    do { let b = v & 0x7f; v >>>= 7; if (v !== 0) b |= 0x80; out.push(b); } while (v !== 0);
+    return out;
+  }
+
+  // Type section has 1 rec group containing 2 struct types, followed by 2 func types:
+  //   type 0: struct {}
+  //   type 1: struct { (mut i32) }
+  //   type 2: (i64) -> i64
+  //   type 3: (i64, i64) -> i64
+  const recMod = new Uint8Array([
+    ...magic,
+    ...sec(1, [
+      3, // 3 top-level type entries (1 rec group of 2 structs + 2 func types) => 4 defined types total!
+      0x4e, 0x02,
+        0x5f, 0x00, // type 0: struct {}
+        0x5f, 0x01, 0x7f, 0x01, // type 1: struct { mut i32 }
+      0x60, 0x01, 0x7e, 0x01, 0x7e, // type 2: (i64)->i64
+      0x60, 0x02, 0x7e, 0x7e, 0x01, 0x7e, // type 3: (i64, i64)->i64
+    ]),
+    ...sec(2, [
+      2,
+      ...str("env"), ...str("memory"), 0x02, 0x07, ...lebU32(512), ...lebU32(512),
+      ...str("env"), ...str("table"), 0x01, 0x70, 0x04, 0x40, // table64
+    ]),
+    ...sec(3, [2, 2, 3]), // func 0: type 2, func 1: type 3
+    ...sec(7, [2, ...str("static_fn"), 0x00, 0, ...str("call_raw"), 0x00, 1]),
+    ...sec(9, [1, 0x00, 0x42, 0x01, 0x0b, 0x01, 0x00]),
+    ...sec(10, [
+      2,
+      10, 0x00, 0x20, 0x00, 0x42, 0x02, 0x7e, 0x42, 0x05, 0x7c, 0x0b,
+      9, 0x00, 0x20, 0x01, 0x20, 0x00, 0x11, 0x02, 0x00, 0x0b,
+    ]),
+  ]);
+
+  const ltMem = createPrivateLookupMemory(4096);
+  const lt = createExecLookupTable({ memory: ltMem, capacity: 4096 });
+  const rw = rewriteCallIndirect(recMod, {
+    lookupMemoryMode: "multi-memory",
+    lookupTableCapacity: lt.capacity,
+  });
+  assert.ok(WebAssembly.validate(rw.wasmBytes));
+
+  const mem = new WebAssembly.Memory({ initial: 512n, maximum: 512n, shared: true, address: "i64" });
+  const table = new WebAssembly.Table({ initial: 128n, maximum: 128n, element: "anyfunc", address: "i64" });
+  const inst = new WebAssembly.Instance(new WebAssembly.Module(rw.wasmBytes), {
+    env: { memory: mem, table, [LOOKUP_MEMORY_IMPORT_NAME]: ltMem },
+  });
+  const arena = createPosixExecArena({ memory: mem, table, baseSlot: 16, maxSlots: 64, lookupTable: lt });
+  const buf = 0x01800000;
+  const len = writeWfrgMulAdd(mem, buf, 4, 9);
+  assert.equal(arena.mprotect(buf, len, PROT_READ | PROT_EXEC), 0);
+  assert.equal(inst.exports.call_raw(1n, 10n), 25n);
+  assert.equal(inst.exports.call_raw(BigInt(buf), 10n), 49n);
+});
+
+test("32-bit table encodes high-bit i32.const fastCutoff and missHandlerSlot with valid s32 LEB128", () => {
+  const magic = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
+  const sec = (id, b) => [id, ...lebU32(b.length), ...b];
+  const str = (s) => [s.length, ...new TextEncoder().encode(s)];
+  function lebU32(n) {
+    const out = [];
+    let v = n >>> 0;
+    do { let b = v & 0x7f; v >>>= 7; if (v !== 0) b |= 0x80; out.push(b); } while (v !== 0);
+    return out;
+  }
+
+  const mod32 = new Uint8Array([
+    ...magic,
+    ...sec(1, [2, 0x60, 1, 0x7f, 1, 0x7f, 0x60, 2, 0x7f, 0x7f, 1, 0x7f]),
+    ...sec(2, [
+      2,
+      ...str("env"), ...str("memory"), 0x02, 0x00, 1,
+      ...str("env"), ...str("table"), 0x01, 0x70, 0x00, 4,
+    ]),
+    ...sec(3, [1, 1]),
+    ...sec(7, [1, ...str("call_raw"), 0x00, 0]),
+    ...sec(10, [1, 9, 0x00, 0x20, 0x01, 0x20, 0x00, 0x11, 0x00, 0x00, 0x0b]),
+  ]);
+
+  const rw = rewriteCallIndirect(mod32, {
+    lookupMemoryMode: "multi-memory",
+    lookupTableCapacity: 4096,
+    fastCutoff: 0x80000000,
+    missHandlerSlot: 0x80000001,
+    addressType: "i32",
+    tableAddressType: "i32",
+  });
+  assert.ok(WebAssembly.validate(rw.wasmBytes));
+});
+
+test("partial munmap preserves remaining sealedRanges, mremap relocates execAliases, and missing oldStart leaves unrelated seals intact", () => {
+  const mem = new WebAssembly.Memory({ initial: 512n, maximum: 512n, shared: true, address: "i64" });
+  const sharedState = createSharedExecProcessState();
+  const tableA = new WebAssembly.Table({ initial: 128n, maximum: 128n, element: "anyfunc", address: "i64" });
+  const tableB = new WebAssembly.Table({ initial: 128n, maximum: 128n, element: "anyfunc", address: "i64" });
+  const arenaA = createPosixExecArena({ memory: mem, table: tableA, baseSlot: 16, maxSlots: 64, sharedState });
+  const arenaB = createPosixExecArena({ memory: mem, table: tableB, baseSlot: 16, maxSlots: 64, sharedState });
+
+  // Two entries in [0x01800000, 0x01820000), seal whole [0x01800000, 0x01820000)
+  const bufA = 0x01800000;
+  const lenA = writeWfrgMulAdd(mem, bufA, 2, 1);
+  const bufB = 0x01810000;
+  const lenB = writeWfrgMulAdd(mem, bufB, 3, 2);
+  assert.equal(arenaA.mprotect(bufA, lenA, PROT_READ | PROT_EXEC), 0);
+  assert.equal(arenaA.mprotect(bufB, lenB, PROT_READ | PROT_EXEC), 0);
+  assert.equal(arenaA.sealRegion(bufA, 0x20000, F_SEAL_WRITE), 0);
+
+  // Partial munmap of first 64 KiB [bufA, bufA + 0x10000) must keep [bufB, bufA + 0x20000) sealed!
+  assert.equal(arenaA.munmap(bufA, 0x10000), 0);
+  assert.equal(arenaB.mprotect(bufA, lenA, PROT_READ | PROT_WRITE), 0); // unmapped half is writable
+  assert.equal(arenaB.mprotect(bufB, lenB, PROT_READ | PROT_WRITE), -1); // remaining half stays -EPERM!
+
+  // Calling mremap on a non-existent oldStart must NOT corrupt bufB's sealed range
+  assert.equal(arenaA.mremap(0x01808000, 0x10000, 0x01850000, 0x10000, 0), 0);
+  assert.equal(arenaB.mprotect(bufB, lenB, PROT_READ | PROT_WRITE), -1);
+
+  // Dual-mapping alias relocated via mremap keeps clearCache working at newRx
+  const rwAddr = 0x01900000;
+  const rxOld = 0x01910000;
+  const rxNew = 0x01920000;
+  assert.equal(arenaA.registerExecAlias(rxOld, rwAddr, 4096), 0);
+  const cLen1 = writeWfrgMulAdd(mem, rwAddr, 5, 1);
+  assert.equal(arenaA.mmapExec(rxOld, cLen1, PROT_READ | PROT_EXEC), 0);
+  assert.equal(tableA.get(arenaA.resolveMiss(BigInt(rxOld)))(10n), 51n);
+
+  assert.equal(arenaA.mremap(rxOld, cLen1, rxNew, cLen1, 0), 0);
+  const cLen2 = writeWfrgMulAdd(mem, rwAddr, 7, 4);
+  assert.equal(arenaA.clearCache(rxNew, cLen2), 0);
+  assert.equal(tableA.get(arenaA.resolveMiss(BigInt(rxNew)))(10n), 74n);
+});

@@ -275,22 +275,108 @@ export function createPosixExecArena({
     return 0;
   }
 
+  function subtractRanges(ranges, start, end) {
+    const next = [];
+    for (const r of ranges) {
+      if (!(r.start < end && start < r.end)) {
+        next.push(r);
+        continue;
+      }
+      if (r.start < start) {
+        next.push({ start: r.start, end: start });
+      }
+      if (end < r.end) {
+        next.push({ start: end, end: r.end });
+      }
+    }
+    return next;
+  }
+
+  function subtractAliasMap(map, start, end) {
+    for (const [k, a] of Array.from(map.entries())) {
+      if (!(a.rxStart < end && start < a.rxEnd)) continue;
+      map.delete(k);
+      if (a.rxStart < start) {
+        const leftLen = start - a.rxStart;
+        map.set(a.rxStart, {
+          rxStart: a.rxStart,
+          rxEnd: start,
+          rwStart: a.rwStart,
+          rwEnd: a.rwStart + leftLen,
+        });
+      }
+      if (end < a.rxEnd) {
+        const skip = end - a.rxStart;
+        map.set(end, {
+          rxStart: end,
+          rxEnd: a.rxEnd,
+          rwStart: a.rwStart + skip,
+          rwEnd: a.rwEnd,
+        });
+      }
+    }
+  }
+
+  function relocateAliases(map, oldStart, oldRangeEnd, newStart, newEnd) {
+    const moved = [];
+    for (const a of map.values()) {
+      if (a.rxStart < oldRangeEnd && oldStart < a.rxEnd) {
+        const ovStart = a.rxStart > oldStart ? a.rxStart : oldStart;
+        const ovEnd = a.rxEnd < oldRangeEnd ? a.rxEnd : oldRangeEnd;
+        const nextRxStart = newStart + (ovStart - oldStart);
+        let nextRxEnd = newStart + (ovEnd - oldStart);
+        if (nextRxEnd > newEnd) nextRxEnd = newEnd;
+        if (nextRxEnd > nextRxStart) {
+          const rwShift = ovStart - a.rxStart;
+          const nextRwStart = a.rwStart + rwShift;
+          moved.push({
+            rxStart: nextRxStart,
+            rxEnd: nextRxEnd,
+            rwStart: nextRwStart,
+            rwEnd: nextRwStart + (nextRxEnd - nextRxStart),
+          });
+        }
+      }
+    }
+    if (moved.length === 0) return false;
+    subtractAliasMap(map, oldStart, oldRangeEnd);
+    for (const m of moved) {
+      subtractAliasMap(map, m.rxStart, m.rxEnd);
+      map.set(m.rxStart, m);
+    }
+    return true;
+  }
+
+  function relocateSealedRanges(oldStart, oldRangeEnd, newStart, newEnd) {
+    if (!sharedState || sharedState.sealedRanges.length === 0) return;
+    const moved = [];
+    for (const s of sharedState.sealedRanges) {
+      if (s.start < oldRangeEnd && oldStart < s.end) {
+        const ovStart = s.start > oldStart ? s.start : oldStart;
+        const ovEnd = s.end < oldRangeEnd ? s.end : oldRangeEnd;
+        const nextStart = newStart + (ovStart - oldStart);
+        let nextEnd = newStart + (ovEnd - oldStart);
+        if (nextEnd > newEnd) nextEnd = newEnd;
+        if (nextEnd > nextStart) {
+          moved.push({ start: nextStart, end: nextEnd });
+        }
+      }
+    }
+    if (moved.length === 0) return;
+    sharedState.sealedRanges = subtractRanges(sharedState.sealedRanges, oldStart, oldRangeEnd);
+    for (const m of moved) {
+      sharedState.sealedRanges.push(m);
+    }
+  }
+
   function unregisterExecAlias(rxAddr, len) {
     const start = BigInt(rxAddr);
     const size = BigInt(len);
     if (size === 0n || start < 0n) return EINVAL;
     const end = start + size;
-    for (const [k, a] of Array.from(execAliases.entries())) {
-      if (a.rxStart < end && start < a.rxEnd) {
-        execAliases.delete(k);
-      }
-    }
+    subtractAliasMap(execAliases, start, end);
     if (sharedState) {
-      for (const [k, a] of Array.from(sharedState.execAliases.entries())) {
-        if (a.rxStart < end && start < a.rxEnd) {
-          sharedState.execAliases.delete(k);
-        }
-      }
+      subtractAliasMap(sharedState.execAliases, start, end);
     }
     return 0;
   }
@@ -863,24 +949,25 @@ export function createPosixExecArena({
     const newEnd = newStart + newSize;
     if (newStart < minAddr) return EACCES;
     if (newEnd > BigInt(memory.buffer.byteLength)) return EINVAL;
-    lowerDynamicCutoffForExec(newStart);
 
     syncWorker();
 
     const oldRangeEnd = oldStart + oldSize;
-    if (sharedState && sharedState.sealedRanges.length > 0) {
-      for (const s of sharedState.sealedRanges) {
-        if (s.start < oldRangeEnd && oldStart < s.end) {
-          s.start = newStart;
-          s.end = newEnd;
-        }
+    const relocateMetadata = (spanEnd) => {
+      lowerDynamicCutoffForExec(newStart);
+      relocateSealedRanges(oldStart, spanEnd, newStart, newEnd);
+      relocateAliases(execAliases, oldStart, spanEnd, newStart, newEnd);
+      if (sharedState) {
+        relocateAliases(sharedState.execAliases, oldStart, spanEnd, newStart, newEnd);
       }
-    }
+    };
 
     // Relocate active region in-place without recompiling!
     const region = regions.get(oldStart);
     if (region) {
       const oldEnd = region.end;
+      const spanEnd = oldEnd > oldRangeEnd ? oldEnd : oldRangeEnd;
+      relocateMetadata(spanEnd);
       regions.delete(oldStart);
       removeSortedRegion(region);
       if (newStart !== oldStart) {
@@ -951,6 +1038,7 @@ export function createPosixExecArena({
       }
       if (sampleRec) {
         const oldEnd = sampleRec.regionEnd;
+        relocateMetadata(oldEnd > oldRangeEnd ? oldEnd : oldRangeEnd);
         for (const bAddr of remoteEntries) {
           registry.delete(bAddr);
         }
@@ -982,6 +1070,8 @@ export function createPosixExecArena({
 
     const vma = lazyVmas.get(oldStart) || sharedState?.lazyVmas.get(oldStart);
     if (vma) {
+      const spanEnd = vma.end > oldRangeEnd ? vma.end : oldRangeEnd;
+      relocateMetadata(spanEnd);
       lazyVmas.delete(oldStart);
       sharedState?.lazyVmas.delete(oldStart);
       const nextVma = {
@@ -992,6 +1082,16 @@ export function createPosixExecArena({
       };
       lazyVmas.set(newStart, nextVma);
       sharedState?.lazyVmas.set(newStart, nextVma);
+      return 0;
+    }
+
+    // Relocate alias if only an alias existed at oldStart
+    const localMoved = relocateAliases(execAliases, oldStart, oldRangeEnd, newStart, newEnd);
+    const sharedMoved = sharedState
+      ? relocateAliases(sharedState.execAliases, oldStart, oldRangeEnd, newStart, newEnd)
+      : false;
+    if (localMoved || sharedMoved) {
+      lowerDynamicCutoffForExec(newStart);
     }
     return 0;
   }
@@ -1017,9 +1117,7 @@ export function createPosixExecArena({
     removeOverlappingLazy(start, end);
     unregisterExecAlias(start, size);
     if (sharedState && sharedState.sealedRanges.length > 0) {
-      sharedState.sealedRanges = sharedState.sealedRanges.filter(
-        (s) => !(s.start < end && start < s.end),
-      );
+      sharedState.sealedRanges = subtractRanges(sharedState.sealedRanges, start, end);
     }
     return 0;
   }
