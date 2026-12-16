@@ -4,104 +4,165 @@ export const WFRG_MAGIC = 0x47524657; // "WFRG" little-endian
 export const WFRG_VERSION = 1;
 export const WFRG_BUNDLE_VERSION = 2;
 
-const WASM_MAGIC = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
+const WASM_MAGIC = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
 const VALID_VALTYPES = new Set([0x7f, 0x7e, 0x7d, 0x7c, 0x7b]);
+const TEXT_ENCODER = new TextEncoder();
 
-function lebU32(n) {
-  const out = [];
+function lebU32Len(n) {
   let v = n >>> 0;
+  let len = 1;
+  while (v >= 0x80) {
+    v >>>= 7;
+    len++;
+  }
+  return len;
+}
+
+function writeLebU32(out, pos, n) {
+  let v = n >>> 0;
+  let p = pos;
   do {
     let b = v & 0x7f;
     v >>>= 7;
     if (v !== 0) b |= 0x80;
-    out.push(b);
+    out[p++] = b;
   } while (v !== 0);
+  return p;
+}
+
+class ByteWriter {
+  constructor(initialCap = 128) {
+    this.buf = new Uint8Array(initialCap);
+    this.len = 0;
+  }
+  ensure(extra) {
+    const need = this.len + extra;
+    if (need <= this.buf.length) return;
+    let nextCap = this.buf.length * 2;
+    while (nextCap < need) nextCap *= 2;
+    const next = new Uint8Array(nextCap);
+    next.set(this.buf.subarray(0, this.len), 0);
+    this.buf = next;
+  }
+  pushByte(b) {
+    this.ensure(1);
+    this.buf[this.len++] = b;
+  }
+  pushLebU32(n) {
+    this.ensure(5);
+    this.len = writeLebU32(this.buf, this.len, n);
+  }
+  pushBytes(bytes) {
+    this.ensure(bytes.length);
+    this.buf.set(bytes, this.len);
+    this.len += bytes.length;
+  }
+  pushName(s) {
+    const b = TEXT_ENCODER.encode(s);
+    this.pushLebU32(b.length);
+    this.pushBytes(b);
+  }
+  toUint8Array() {
+    return this.buf.subarray(0, this.len);
+  }
+}
+
+function wrapSection(id, payload) {
+  const payloadLenSize = lebU32Len(payload.length);
+  const out = new Uint8Array(1 + payloadLenSize + payload.length);
+  out[0] = id;
+  const off = writeLebU32(out, 1, payload.length);
+  out.set(payload, off);
   return out;
 }
 
-function section(id, body) {
-  return [id, ...lebU32(body.length), ...body];
-}
-
-function nameBytes(s) {
-  const b = new TextEncoder().encode(s);
-  return [...lebU32(b.length), ...b];
-}
-
 function encodeImports(options) {
-  const imports = [];
   const importMemory = options.importMemory !== false;
   const isMemory64 = options.memory64 !== false;
+  const isTable64 = options.table64 !== undefined ? Boolean(options.table64) : isMemory64;
+  const count =
+    (importMemory ? 1 : 0) + (options.importTable ? 1 : 0) + (options.importStackPointer ? 1 : 0);
+  if (count === 0) return new Uint8Array(0);
+
+  const w = new ByteWriter(128);
+  w.pushLebU32(count);
   if (importMemory) {
     const memoryFlags = isMemory64 ? 0x07 : 0x03; // shared (+ memory64)
     const initialPages = options.initialPages ?? 1;
     const maxPages = options.maxPages ?? 262144;
-    imports.push([
-      ...nameBytes("env"),
-      ...nameBytes("memory"),
-      0x02,
-      memoryFlags,
-      ...lebU32(initialPages),
-      ...lebU32(maxPages),
-    ]);
+    w.pushName("env");
+    w.pushName("memory");
+    w.pushByte(0x02);
+    w.pushByte(memoryFlags);
+    w.pushLebU32(initialPages);
+    w.pushLebU32(maxPages);
   }
   if (options.importTable) {
-    const tableFlags = isMemory64 ? 0x04 : 0x00;
+    const tableFlags = isTable64 ? 0x04 : 0x00;
     const minTable = options.minTable ?? 1;
-    imports.push([
-      ...nameBytes("env"),
-      ...nameBytes("__indirect_function_table"),
-      0x01,
-      0x70,
-      tableFlags,
-      ...lebU32(minTable),
-    ]);
+    w.pushName("env");
+    w.pushName("__indirect_function_table");
+    w.pushByte(0x01);
+    w.pushByte(0x70);
+    w.pushByte(tableFlags);
+    w.pushLebU32(minTable);
   }
   if (options.importStackPointer) {
-    imports.push([
-      ...nameBytes("env"),
-      ...nameBytes("__stack_pointer"),
-      0x03,
-      isMemory64 ? 0x7e : 0x7f,
-      0x01, // mutable
-    ]);
+    w.pushName("env");
+    w.pushName("__stack_pointer");
+    w.pushByte(0x03);
+    w.pushByte(isMemory64 ? 0x7e : 0x7f);
+    w.pushByte(0x01); // mutable
   }
-  if (imports.length === 0) return [];
-  return section(2, [...lebU32(imports.length), ...imports.flat()]);
+  return wrapSection(2, w.toUint8Array());
 }
 
 function buildWasmFromEntries(entries, options = {}) {
-  const typeList = [];
+  const typeWriter = new ByteWriter(64);
   const typeIndexBySig = new Map();
-  const funcTypeIndices = [];
-  const exportPayloads = [];
-  const codePayloads = [];
+  let typeCount = 0;
+  const typePayloads = [];
+
+  const funcWriter = new ByteWriter(64);
+  funcWriter.pushLebU32(entries.length);
+
+  const exportWriter = new ByteWriter(128);
+  exportWriter.pushLebU32(entries.length);
+
+  let codeBodyLen = lebU32Len(entries.length);
 
   for (let i = 0; i < entries.length; i++) {
     const e = entries[i];
     const sigKey = `${e.params.join(",")}=>${e.results.join(",")}`;
     let typeIdx = typeIndexBySig.get(sigKey);
     if (typeIdx === undefined) {
-      typeIdx = typeList.length;
+      typeIdx = typeCount++;
       typeIndexBySig.set(sigKey, typeIdx);
-      typeList.push([
-        0x60,
-        ...lebU32(e.params.length),
-        ...e.params,
-        ...lebU32(e.results.length),
-        ...e.results,
-      ]);
+      const tw = new ByteWriter(16);
+      tw.pushByte(0x60);
+      tw.pushLebU32(e.params.length);
+      for (let p = 0; p < e.params.length; p++) tw.pushByte(e.params[p]);
+      tw.pushLebU32(e.results.length);
+      for (let r = 0; r < e.results.length; r++) tw.pushByte(e.results[r]);
+      typePayloads.push(tw.toUint8Array());
     }
-    funcTypeIndices.push(...lebU32(typeIdx));
-    exportPayloads.push(...nameBytes(e.exportName), 0x00, ...lebU32(i));
-    codePayloads.push(...lebU32(e.body.length), ...e.body);
+    funcWriter.pushLebU32(typeIdx);
+    exportWriter.pushName(e.exportName);
+    exportWriter.pushByte(0x00);
+    exportWriter.pushLebU32(i);
+    codeBodyLen += lebU32Len(e.body.length) + e.body.length;
   }
 
-  const typeSec = section(1, [...lebU32(typeList.length), ...typeList.flat()]);
+  typeWriter.pushLebU32(typeCount);
+  for (let i = 0; i < typePayloads.length; i++) {
+    typeWriter.pushBytes(typePayloads[i]);
+  }
+
+  const typeSec = wrapSection(1, typeWriter.toUint8Array());
   const importSec = encodeImports(options);
-  const funcSec = section(3, [...lebU32(entries.length), ...funcTypeIndices]);
-  const exportSec = section(7, [...lebU32(entries.length), ...exportPayloads]);
-  const codeSec = section(10, [...lebU32(entries.length), ...codePayloads]);
+  const funcSec = wrapSection(3, funcWriter.toUint8Array());
+  const exportSec = wrapSection(7, exportWriter.toUint8Array());
+  const codeSecHeaderLen = 1 + lebU32Len(codeBodyLen);
 
   const total =
     WASM_MAGIC.length +
@@ -109,12 +170,23 @@ function buildWasmFromEntries(entries, options = {}) {
     importSec.length +
     funcSec.length +
     exportSec.length +
-    codeSec.length;
+    codeSecHeaderLen +
+    codeBodyLen;
   const out = new Uint8Array(total);
   let off = 0;
-  for (const part of [WASM_MAGIC, typeSec, importSec, funcSec, exportSec, codeSec]) {
+  for (const part of [WASM_MAGIC, typeSec, importSec, funcSec, exportSec]) {
+    if (part.length === 0) continue;
     out.set(part, off);
     off += part.length;
+  }
+  out[off++] = 10; // Code section id
+  off = writeLebU32(out, off, codeBodyLen);
+  off = writeLebU32(out, off, entries.length);
+  for (let i = 0; i < entries.length; i++) {
+    const body = entries[i].body;
+    off = writeLebU32(out, off, body.length);
+    out.set(body, off);
+    off += body.length;
   }
   return out;
 }
@@ -160,9 +232,11 @@ export function packExecutablePayload(bytes, options = {}) {
   }
   const isWasm = WASM_MAGIC.every((b, i) => bytes[i] === b);
   if (isWasm) {
+    const isShared =
+      typeof SharedArrayBuffer !== "undefined" && bytes.buffer instanceof SharedArrayBuffer;
     return {
       kind: "wasm",
-      wasmBytes: bytes,
+      wasmBytes: isShared ? bytes.slice() : bytes,
       entries: [{ exportName: "entry", offset: 0 }],
     };
   }

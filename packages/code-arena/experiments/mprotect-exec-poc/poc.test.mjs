@@ -27,6 +27,7 @@ import {
   MADV_DONTNEED,
   MAP_FIXED,
   MAP_FIXED_NOREPLACE,
+  MREMAP_DONTUNMAP,
   PROT_EXEC,
   PROT_READ,
   PROT_WRITE,
@@ -1149,4 +1150,209 @@ test("pkeyAlloc/pkeyMprotect, sealRegion (F_SEAL_WRITE), procMaps(), and WFRG im
     env: { memory: mem, __stack_pointer: spGlobal },
   });
   assert.equal(spInst.exports.entry(10n), 38n);
+});
+
+test("raw .wasm in SharedArrayBuffer memory succeeds without TypeError and large >200 KiB WFRG v2 bundle does not overflow stack", () => {
+  const mem = new WebAssembly.Memory({ initial: 512n, maximum: 512n, shared: true, address: "i64" });
+  const table = new WebAssembly.Table({ initial: 512n, maximum: 512n, element: "anyfunc", address: "i64" });
+  const arena = createPosixExecArena({ memory: mem, table, baseSlot: 16, maxSlots: 256 });
+
+  // 1) Raw .wasm written directly into SharedArrayBuffer memory
+  const rawWasm = packExecutablePayload(
+    (() => {
+      const tmp = new Uint8Array(64);
+      const n = writeWfrgMulAdd({ buffer: tmp.buffer }, 0, 9, 4);
+      return tmp.subarray(0, n);
+    })(),
+    { importMemory: true, memory64: true, maxPages: 512 },
+  ).wasmBytes;
+  const rawAddr = 0x01800000;
+  new Uint8Array(mem.buffer, rawAddr, rawWasm.byteLength).set(rawWasm);
+  assert.equal(arena.mprotect(rawAddr, rawWasm.byteLength, PROT_READ | PROT_EXEC), 0);
+  const rawSlot = arena.execEntry(rawAddr);
+  assert.ok(rawSlot > 0);
+  assert.equal(table.get(BigInt(rawSlot))(10n), 94n);
+
+  // 2) Large WFRG v2 bundle (>200 KiB bytecode) must not throw RangeError: Maximum call stack size exceeded
+  const nopPadBody = new Uint8Array(1600);
+  nopPadBody[0] = 0x00; // locals
+  nopPadBody.fill(0x01, 1, nopPadBody.length - 4); // nop sled
+  nopPadBody[nopPadBody.length - 4] = 0x20; // local.get 0
+  nopPadBody[nopPadBody.length - 3] = 0x00;
+  nopPadBody[nopPadBody.length - 2] = 0x0b; // end
+  // Fix: keep valid body of length 1599 (0x00, nops..., 0x20, 0x00, 0x0b)
+  const validBody = nopPadBody.subarray(0, 1599);
+
+  const entries = [];
+  for (let i = 0; i < 140; i++) {
+    entries.push({
+      offset: i * 16,
+      params: [0x7e],
+      results: [0x7e],
+      body: validBody,
+    });
+  }
+  const bundle = encodeWfrgBundle(entries);
+  assert.ok(bundle.byteLength > 220 * 1024);
+  const bigAddr = 0x01900000;
+  new Uint8Array(mem.buffer, bigAddr, bundle.byteLength).set(bundle);
+  assert.equal(arena.mprotect(bigAddr, bundle.byteLength, PROT_READ | PROT_EXEC), 0);
+  const bigSlot = arena.execEntry(bigAddr + 139 * 16);
+  assert.ok(bigSlot > 0);
+  assert.equal(table.get(BigInt(bigSlot))(77n), 77n);
+});
+
+test("memory64 + table32 with importTable compiles WFRG cleanly without LinkError", () => {
+  const mem = new WebAssembly.Memory({ initial: 512n, maximum: 512n, shared: true, address: "i64" });
+  const table32 = new WebAssembly.Table({ initial: 128, maximum: 128, element: "anyfunc" });
+  const arena = createPosixExecArena({
+    memory: mem,
+    table: table32,
+    baseSlot: 16,
+    maxSlots: 64,
+    importTable: true,
+  });
+
+  const addr = 0x01800000;
+  const len = writeWfrgMulAdd(mem, addr, 6, 5);
+  assert.equal(arena.mprotect(addr, len, PROT_READ | PROT_EXEC), 0);
+  const slot = arena.execEntry(addr);
+  assert.ok(slot > 0);
+  assert.equal(table32.get(slot)(10n), 65n);
+});
+
+test("partial clearCache on WFRG v2 bundle does not leak table slots after resolveMiss", () => {
+  const mem = new WebAssembly.Memory({ initial: 512n, maximum: 512n, shared: true, address: "i64" });
+  const table = new WebAssembly.Table({ initial: 128n, maximum: 128n, element: "anyfunc", address: "i64" });
+  const arena = createPosixExecArena({ memory: mem, table, baseSlot: 16, maxSlots: 64 });
+
+  const makeMulAddBody = (mul, add) =>
+    new Uint8Array([0x00, 0x20, 0x00, 0x42, mul, 0x7e, 0x42, add, 0x7c, 0x0b]);
+  const bundle = encodeWfrgBundle([
+    { offset: 0, params: [0x7e], results: [0x7e], body: makeMulAddBody(2, 1) },
+    { offset: 16, params: [0x7e], results: [0x7e], body: makeMulAddBody(3, 2) },
+    { offset: 32, params: [0x7e], results: [0x7e], body: makeMulAddBody(4, 3) },
+    { offset: 48, params: [0x7e], results: [0x7e], body: makeMulAddBody(5, 4) },
+  ]);
+
+  const base = 0x01800000;
+  new Uint8Array(mem.buffer, base, bundle.byteLength).set(bundle);
+  assert.equal(arena.mprotect(base, bundle.byteLength, PROT_READ | PROT_EXEC), 0);
+  const freeAfterCompile = arena.stats().freeSlots;
+  assert.equal(freeAfterCompile, 60);
+
+  // Partially clear ONLY entry 2 (offset 32..48)
+  assert.equal(arena.clearCache(base + 32, 16), 0);
+  assert.equal(arena.execEntry(base + 32), 0);
+
+  // Trigger lazy recompile via resolveMiss -> must release the 3 surviving slots before rebinding
+  const resolved = arena.resolveMiss(BigInt(base + 32));
+  assert.ok(resolved > 0n);
+  assert.equal(arena.stats().freeSlots, freeAfterCompile);
+  assert.equal(arena.stats().activeRegions, 1);
+  assert.equal(table.get(BigInt(arena.execEntry(base)))(10n), 21n);
+  assert.equal(table.get(resolved)(10n), 43n);
+});
+
+test("cross-Worker sealRegion and remote mremap synchronize across Workers and enforce MREMAP_DONTUNMAP", () => {
+  const mem = new WebAssembly.Memory({ initial: 512n, maximum: 512n, shared: true, address: "i64" });
+  const sharedState = createSharedExecProcessState();
+
+  const tableA = new WebAssembly.Table({ initial: 128n, maximum: 128n, element: "anyfunc", address: "i64" });
+  const ltMemA = createPrivateLookupMemory(4096);
+  const ltA = createExecLookupTable({ memory: ltMemA, capacity: 4096 });
+  const arenaA = createPosixExecArena({
+    memory: mem, table: tableA, baseSlot: 16, maxSlots: 64, lookupTable: ltA, sharedState, missHandlerSlot: 2,
+  });
+
+  const tableB = new WebAssembly.Table({ initial: 128n, maximum: 128n, element: "anyfunc", address: "i64" });
+  const ltMemB = createPrivateLookupMemory(4096);
+  const ltB = createExecLookupTable({ memory: ltMemB, capacity: 4096 });
+  const arenaB = createPosixExecArena({
+    memory: mem, table: tableB, baseSlot: 16, maxSlots: 64, lookupTable: ltB, sharedState, missHandlerSlot: 2,
+  });
+
+  const buf1 = 0x01800000;
+  const len1 = writeWfrgMulAdd(mem, buf1, 3, 1);
+  assert.equal(arenaA.mprotect(buf1, len1, PROT_READ | PROT_EXEC), 0);
+  // Worker A seals; Worker B (which never touched buf1) must get -EPERM on PROT_WRITE
+  assert.equal(arenaA.sealRegion(buf1, len1, F_SEAL_WRITE), 0);
+  assert.equal(arenaB.mprotect(buf1, len1, PROT_READ | PROT_WRITE), -1);
+
+  // Worker A compiles a second unsealed region; Worker B calls mremap remotely without local instantiation
+  const buf2 = 0x01810000;
+  const buf3 = 0x01820000;
+  const len2 = writeWfrgMulAdd(mem, buf2, 8, 2);
+  assert.equal(arenaA.mprotect(buf2, len2, PROT_READ | PROT_EXEC), 0);
+  assert.equal(arenaB.mremap(buf2, len2, buf3, len2 * 2, MREMAP_DONTUNMAP), -22); // size mismatch with DONTUNMAP
+  assert.equal(arenaB.mremap(buf2, len2, buf3, len2, 0), 0);
+  assert.equal(arenaA.execEntry(buf2), 0);
+  const slotB = arenaB.resolveMiss(BigInt(buf3));
+  assert.ok(slotB > 0n);
+  assert.equal(tableB.get(slotB)(10n), 82n);
+});
+
+test("rewriteCallIndirect skips WasmGC typed-ref (0x63/0x64) imports and table elemType cleanly", () => {
+  const magic = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
+  const sec = (id, b) => [id, ...lebU32(b.length), ...b];
+  const str = (s) => [s.length, ...new TextEncoder().encode(s)];
+  function lebU32(n) {
+    const out = [];
+    let v = n >>> 0;
+    do { let b = v & 0x7f; v >>>= 7; if (v !== 0) b |= 0x80; out.push(b); } while (v !== 0);
+    return out;
+  }
+
+  // Module with WasmGC struct type 0, global import (ref null 0) = [0x63, 0x00], and internal fixed-max table 0
+  const gcImportMod = new Uint8Array([
+    ...magic,
+    ...sec(1, [2, 0x5f, 0x00, 0x60, 1, 0x7e, 1, 0x7e]), // type 0: struct {}, type 1: (i64)->i64
+    ...sec(2, [
+      2,
+      ...str("env"), ...str("memory"), 0x02, 0x07, ...lebU32(512), ...lebU32(512),
+      ...str("env"), ...str("gc_glob"), 0x03, 0x63, 0x00, 0x00, // global (ref null 0), const
+    ]),
+    ...sec(3, [1, 1]),
+    ...sec(4, [1, 0x70, 0x05, 2, 2]), // table64 + max=2
+    ...sec(7, [1, ...str("f"), 0x00, 0]),
+    ...sec(10, [1, 4, 0x00, 0x20, 0x00, 0x0b]),
+  ]);
+
+  const rw = rewriteCallIndirect(gcImportMod, {
+    lookupMemoryMode: "multi-memory",
+    lookupTableCapacity: 4096,
+    prepareTableForExec: true,
+  });
+  assert.equal(rw.tableUnlocked, true);
+  assert.equal(rw.exportedTableName, AUTO_EXPORTED_TABLE_NAME);
+  assert.ok(WebAssembly.validate(rw.wasmBytes));
+});
+
+test("Dual-Mapping W^X alias (registerExecAlias) compiles from rwAddr while binding to rxAddr", () => {
+  const mem = new WebAssembly.Memory({ initial: 512n, maximum: 512n, shared: true, address: "i64" });
+  const table = new WebAssembly.Table({ initial: 128n, maximum: 128n, element: "anyfunc", address: "i64" });
+  const arena = createPosixExecArena({ memory: mem, table, baseSlot: 16, maxSlots: 64 });
+
+  const rwAddr = 0x01800000;
+  const rxAddr = 0x01900000;
+  const mapLen = 4096;
+
+  // Register W^X alias: rxAddr reads source bytes from rwAddr; rxAddr memory remains zeroed!
+  assert.equal(arena.registerExecAlias(rxAddr, rwAddr, mapLen), 0);
+  const codeLen1 = writeWfrgMulAdd(mem, rwAddr, 4, 3);
+  assert.equal(arena.mmapExec(rxAddr, codeLen1, PROT_READ | PROT_EXEC), 0);
+
+  const slot1 = arena.resolveMiss(BigInt(rxAddr));
+  assert.ok(slot1 > 0n);
+  assert.equal(table.get(slot1)(10n), 43n);
+
+  // Overwrite rwAddr with v2 + clearCache(rxAddr) -> compiles latest rwAddr bytes cleanly
+  const codeLen2 = writeWfrgMulAdd(mem, rwAddr, 9, 7);
+  assert.equal(arena.clearCache(rxAddr, codeLen2), 0);
+  const slot2 = arena.resolveMiss(BigInt(rxAddr));
+  assert.ok(slot2 > 0n);
+  assert.equal(table.get(slot2)(10n), 97n);
+
+  assert.equal(arena.munmap(rxAddr, codeLen2), 0);
+  assert.equal(arena.execEntry(rxAddr), 0);
 });

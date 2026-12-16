@@ -621,7 +621,7 @@ export function rewriteCallIndirect(
           p = skipLeb(sec.payload, p);
         } else if (kind === 0x01) {
           importedTableCount++;
-          p++; // elemType
+          p = skipValType(sec.payload, p); // elemType
           const lim = skipLimits(sec.payload, p);
           if (detectedTable64 === null) {
             detectedTable64 = (lim.flags & 0x04) !== 0;
@@ -635,7 +635,8 @@ export function rewriteCallIndirect(
           }
           p = lim.pos;
         } else if (kind === 0x03) {
-          p += 2;
+          p = skipValType(sec.payload, p);
+          p++; // mutability
         } else if (kind === 0x04) {
           p++;
           p = skipLeb(sec.payload, p);
@@ -647,9 +648,9 @@ export function rewriteCallIndirect(
       if (cnt > 0 && detectedTable64 === null) {
         let p = p0;
         if (sec.payload[p] === 0x40 && sec.payload[p + 1] === 0x00) {
-          p += 3;
+          p = skipValType(sec.payload, p + 2);
         } else {
-          p += 1;
+          p = skipValType(sec.payload, p);
         }
         const lim = skipLimits(sec.payload, p);
         detectedTable64 = (lim.flags & 0x04) !== 0;
@@ -688,7 +689,10 @@ export function rewriteCallIndirect(
       if (tableSec) {
         const [cnt, p0] = readLebU32(tableSec.payload, 0);
         if (cnt > 0) {
-          const pElem = tableSec.payload[p0] === 0x40 && tableSec.payload[p0 + 1] === 0x00 ? p0 + 3 : p0 + 1;
+          const pElem =
+            tableSec.payload[p0] === 0x40 && tableSec.payload[p0 + 1] === 0x00
+              ? skipValType(tableSec.payload, p0 + 2)
+              : skipValType(tableSec.payload, p0);
           const lim = skipLimits(tableSec.payload, pElem);
           if ((lim.flags & 0x01) !== 0) {
             const pMinStart = pElem + 1;

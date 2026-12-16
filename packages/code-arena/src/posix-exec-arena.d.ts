@@ -21,6 +21,8 @@ export declare const ENOSPC: number;
 export interface SharedExecProcessState {
   registry: Map<bigint, unknown>;
   lazyVmas: Map<bigint, { start: bigint; end: bigint; sealed?: boolean }>;
+  sealedRanges: Array<{ start: bigint; end: bigint }>;
+  execAliases: Map<bigint, { rxStart: bigint; rxEnd: bigint; rwStart: bigint; rwEnd: bigint }>;
   epochView: Int32Array;
   invalidations: Array<{ epoch: number; start: bigint; end: bigint }>;
   workers: Set<PosixExecArena>;
@@ -93,6 +95,8 @@ export interface PosixExecArena {
   ): number;
   madvise(addr: number | bigint, len: number | bigint, advice: number): number;
   munmap(addr: number | bigint, len: number | bigint): number;
+  registerExecAlias(rxAddr: number | bigint, rwAddr: number | bigint, len: number | bigint): number;
+  unregisterExecAlias(rxAddr: number | bigint, len: number | bigint): number;
   resolveMiss(addr: number | bigint): bigint;
   syncWorker(): number;
   membarrier(): number;

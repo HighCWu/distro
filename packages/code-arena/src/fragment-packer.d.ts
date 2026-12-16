@@ -16,6 +16,7 @@ export interface PackExecutableOptions {
   importTable?: boolean;
   importStackPointer?: boolean;
   memory64?: boolean;
+  table64?: boolean;
   initialPages?: number;
   maxPages?: number;
   minTable?: number;
