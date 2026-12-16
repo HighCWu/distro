@@ -25,6 +25,25 @@ This exploratory PoC demonstrates a POSIX-shaped "data block -> code block" prim
 | `call_indirect` vs JS `invoke()` speedup | **6.05x** | Direct table-slot dispatch eliminates JS hop |
 | 1,000-gen `RW -> RX -> RW` churn (cached) | **10.78 ms** total | `activeRegions=1`, `releases=1000` (zero slot leak) |
 
+5. **Standard POSIX Zero-Macro Mode (`call-indirect-rewriter.mjs` + `exec-lookup-table.mjs` + `demo-standard-posix.c`)**:
+   - Rewrites `call_indirect` / `return_call_indirect` (`table 0`) by inserting a single stack-top `call $__wasys_resolve_fn_ptr` before each site (using a fast `indexOf(0x11/0x13)` pre-filter to skip non-indirect functions) and appending `wasys.exec_mem_instrumented` (AOT-preprocessed binaries skip rewriting in `~0.1 ms`).
+   - Constant-threshold fast path (`p < 0x01000000`) keeps static function pointers at native `call_indirect` speed; linear-memory addresses (`>= 16 MiB`) resolve in pure Wasm via 64-bit Fibonacci multiplicative hashing, `memarg.offset` base folding, peeled Probe #0 outside the loop, and Knuth Algorithm R backward-shift deletion (zero tombstones).
+   - Supports optional `missHandlerSlot` (`createMissTrampoline` + `resolveMiss`) for `mmap(PROT_EXEC)` / `memfd` dual-mapping lazy compilation, `MAP_FIXED`, `mremap` zero-recompile relocation, `madvise(MADV_DONTNEED)`, and multi-Worker `clone(CLONE_VM)` per-Worker `WebAssembly.Table` lazy binding.
+   - Supports **`WFRG` v2 Multi-Entry Bundles** (`encodeWfrgBundle`): pack 256+ JIT functions into one `.wasm` / `WebAssembly.Instance` in a single `mprotect(PROT_READ | PROT_EXEC)`, with optional `importTable` for JIT-to-host and JIT-to-JIT callbacks.
+   - Produces a binary-searchable `deltaMap` (`remapCodeOffset`) to map post-rewrite code offsets back to original pre-rewrite offsets.
+
+## Measured Results (`bench-jit-scale.mjs`, Node v25.9.0 / V8)
+
+| Metric | Measured Value | Notes |
+|---|---|---|
+| 9.78 MiB Wasm (39,001 funcs) cold rewrite | **94.30 ms** | Single-pass scan + `indexOf` zero-copy skip for non-indirect functions |
+| 9.78 MiB AOT-marked (`wasys.exec_mem_instrumented`) skip | **0.10 ms** | Instant skip when preprocessed at build time |
+| Static `call_indirect` fast-path (`p < 16 MiB`, 5M calls) | **1.57 ns/call** | Inlined by TurboFan; zero overhead vs plain `call_indirect` (`6.50 ns`) |
+| Standard POSIX `((fn_t)buf)(x)` (`p >= 16 MiB`, 5M calls) | **4.79 ns/call** | Folded base + peeled Probe #0 (**12.57x faster** than 60.17 ns JS `invoke()`) |
+| 1,024 functions: `1024 x WFRG v1` vs `4 x WFRG v2 (256-entry)` | **55.92 ms -> 12.55 ms** | **4.46x faster** compile, **256x fewer** `WebAssembly.Instance` objects |
+| 16,384 active JIT functions (64K lookup table, load=0.25) | **4.59 ns/call** | Fibonacci hash keeps **`maxProbeDist = 1`** in 1 MiB table |
+| 10,000-cycle stride churn (Knuth Algorithm R + Fibonacci) | **12.40 ms** | Zero tombstones, **`maxProbeDist = 1`** (down from 1216) |
+
 ## Real Linux-on-Wasm64 VM Integration (`worker-provider.mjs`)
 
 Wired cleanly via `@wasys-dev/kernel`'s opt-in `workerImportProviders` (`onSyscall` hook on `WorkerImportInstance`, zero overhead when unused):

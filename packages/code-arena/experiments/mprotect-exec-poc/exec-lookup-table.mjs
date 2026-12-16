@@ -1,0 +1,177 @@
+// SPDX-License-Identifier: MIT
+
+export const DEFAULT_FAST_CUTOFF = 0x01000000; // 16 MiB
+export const ENTRY_BYTES = 16; // [u64 keyAddr, u64 slotValue]
+export const FIB_MULT_64 = 0x9e3779b97f4a7c15n;
+
+function isPowerOfTwo(n) {
+  return Number.isInteger(n) && n >= 2 && (n & (n - 1)) === 0;
+}
+
+/**
+ * Zero-tombstone open-addressing hash table backed directly by WebAssembly.Memory.
+ * Uses 64-bit Fibonacci multiplicative hashing to eliminate stride clustering,
+ * and Knuth Algorithm R backward-shift deletion for zero-tombstone churn.
+ */
+export function createExecLookupTable({
+  memory,
+  baseOffset,
+  capacity = 4096,
+  fastCutoff = DEFAULT_FAST_CUTOFF,
+} = {}) {
+  if (!(memory instanceof WebAssembly.Memory)) {
+    throw new TypeError("memory must be a WebAssembly.Memory");
+  }
+  if (!isPowerOfTwo(capacity)) {
+    throw new RangeError(`capacity must be a power of 2 >= 2 (got ${capacity})`);
+  }
+  const base = Number(baseOffset);
+  if (!Number.isSafeInteger(base) || base < 0 || (base & 7) !== 0) {
+    throw new RangeError(`baseOffset must be an 8-byte aligned non-negative integer (got ${baseOffset})`);
+  }
+  const byteLength = capacity * ENTRY_BYTES;
+  if (base + byteLength > memory.buffer.byteLength) {
+    throw new RangeError(
+      `lookup table [${base}..${base + byteLength}) exceeds memory.buffer.byteLength (${memory.buffer.byteLength})`,
+    );
+  }
+
+  const log2Cap = Math.log2(capacity) | 0;
+  const shift = BigInt(64 - log2Cap);
+  const maskNum = capacity - 1;
+  let cachedBuffer = null;
+  let u64 = null;
+  let count = 0;
+
+  function view() {
+    const buf = memory.buffer;
+    if (buf !== cachedBuffer) {
+      cachedBuffer = buf;
+      u64 = new BigUint64Array(buf, base, capacity * 2);
+    }
+    return u64;
+  }
+
+  function hashAddr(addr) {
+    return Number(((addr * FIB_MULT_64) & 0xffffffffffffffffn) >> shift);
+  }
+
+  function clear() {
+    view().fill(0n);
+    count = 0;
+  }
+
+  clear();
+
+  function set(addr, slot) {
+    const key = BigInt(addr);
+    const val = BigInt(slot);
+    if (key === 0n) {
+      throw new RangeError("lookup key address cannot be 0");
+    }
+    const arr = view();
+    let idx = hashAddr(key);
+    for (let step = 0; step < capacity; step++) {
+      const k = arr[idx * 2];
+      if (k === 0n) {
+        arr[idx * 2] = key;
+        arr[idx * 2 + 1] = val;
+        count++;
+        return true;
+      }
+      if (k === key) {
+        arr[idx * 2 + 1] = val;
+        return true;
+      }
+      idx = (idx + 1) & maskNum;
+    }
+    throw new RangeError(`exec lookup table full (capacity=${capacity})`);
+  }
+
+  function get(addr) {
+    const key = BigInt(addr);
+    if (key === 0n) return 0n;
+    const arr = view();
+    let idx = hashAddr(key);
+    for (let step = 0; step < capacity; step++) {
+      const k = arr[idx * 2];
+      if (k === 0n) return 0n;
+      if (k === key) return arr[idx * 2 + 1];
+      idx = (idx + 1) & maskNum;
+    }
+    return 0n;
+  }
+
+  function del(addr) {
+    const key = BigInt(addr);
+    if (key === 0n) return false;
+    const arr = view();
+    let i = hashAddr(key);
+    let found = false;
+    for (let step = 0; step < capacity; step++) {
+      const k = arr[i * 2];
+      if (k === 0n) return false;
+      if (k === key) {
+        found = true;
+        break;
+      }
+      i = (i + 1) & maskNum;
+    }
+    if (!found) return false;
+
+    // Knuth Algorithm R: backward-shift deletion (leaves zero tombstones).
+    let j = i;
+    while (true) {
+      arr[i * 2] = 0n;
+      arr[i * 2 + 1] = 0n;
+      let r;
+      while (true) {
+        j = (j + 1) & maskNum;
+        const k = arr[j * 2];
+        if (k === 0n) {
+          count--;
+          return true;
+        }
+        r = hashAddr(k);
+        const inInterval = i <= j ? (i < r && r <= j) : (i < r || r <= j);
+        if (!inInterval) break;
+      }
+      arr[i * 2] = arr[j * 2];
+      arr[i * 2 + 1] = arr[j * 2 + 1];
+      i = j;
+    }
+  }
+
+  function stats() {
+    const arr = view();
+    let maxProbeDist = 0;
+    for (let idx = 0; idx < capacity; idx++) {
+      const k = arr[idx * 2];
+      if (k === 0n) continue;
+      const home = hashAddr(k);
+      const dist = (idx - home) & maskNum;
+      if (dist > maxProbeDist) maxProbeDist = dist;
+    }
+    return {
+      baseOffset: base,
+      capacity,
+      byteLength,
+      fastCutoff,
+      count,
+      loadFactor: count / capacity,
+      maxProbeDist,
+    };
+  }
+
+  return {
+    baseOffset: base,
+    capacity,
+    byteLength,
+    fastCutoff,
+    set,
+    get,
+    delete: del,
+    clear,
+    stats,
+  };
+}
