@@ -1,0 +1,32 @@
+Guard so_peek_off.c async fork() macro with KSELFTEST_HARNESS_NO_FORK.
+
+so-peek-off.nix builds with -DKSELFTEST_HARNESS_NO_FORK (where fork() is
+not declared in wasm32-unknown-linux-musl) and excludes the two blocking
+tests via -T. Guarding async prevents implicit-function-declaration errors
+while keeping the upstream fork() definition untouched when not defined.
+
+--- a/tools/testing/selftests/net/af_unix/so_peek_off.c
++++ b/tools/testing/selftests/net/af_unix/so_peek_off.c
+@@ -89,6 +89,14 @@
+ 		ASSERT_EQ(expected, off);			\
+ 	} while (0)
+ 
++#ifdef KSELFTEST_HARNESS_NO_FORK
++#define async							\
++	for (pid_t pid = (__TH_LOG("fork() disabled under KSELFTEST_HARNESS_NO_FORK"), \
++			  _metadata->exit_code = KSFT_FAIL,	\
++			  __bail(1, _metadata),			\
++			  (pid_t)-1);				\
++	     0; )
++#else
+ #define async							\
+ 	for (pid_t pid = (pid = fork(),				\
+ 			  pid < 0 ?				\
+@@ -98,6 +106,7 @@
+ 			  0xdead :				\
+ 			  pid);					\
+ 	     !pid; exit(0))
++#endif
+ 
+ TEST_F(so_peek_off, single_chunk)
+ {
