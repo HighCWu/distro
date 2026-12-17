@@ -217,7 +217,7 @@ export function run_dynamic_thread_clone(
 }
 
 /**
- * Gate for the Linux/Wasm callback-v1 pthread clone ABI. Other flag bits and
+ * Gate for the Linux/Wasm callback pthread clone ABI. Other flag bits and
  * pointer arguments are left for the real kernel to validate.
  */
 export function dynamic_thread_clone_allowed({
@@ -245,7 +245,7 @@ export function dynamic_thread_clone_allowed({
     !context?.dynamic ||
     context.dynamic.vfork_child ||
     !sharedMemory ||
-    layout !== "callback-v1" ||
+    layout !== "callback" ||
     (number !== 220 && number !== 220n) ||
     args.length !== 6 ||
     args[0] === 0 ||

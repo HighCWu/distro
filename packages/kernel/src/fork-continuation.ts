@@ -99,7 +99,7 @@ export function fork_continuation_exports_supported(module: WebAssembly.Module):
 // Linux/Wasm's existing clone ABI is (callback, argument, flags, ptid, ctid,
 // tls), NOT another architecture's (flags, stack, ...) register layout. A null
 // callback requests continuation at the calling syscall, not a callback task.
-export type CloneSyscallLayout = "callback-v1" | "flags-v2";
+export type CloneSyscallLayout = "callback" | "flags";
 
 export function dispatch_fork_syscall(
   fork: ForkContinuation | null,
@@ -107,7 +107,7 @@ export function dispatch_fork_syscall(
   args: WasmAddress[],
   allowed: boolean,
   invoke: () => WasmAddress,
-  layout: CloneSyscallLayout = "callback-v1",
+  layout: CloneSyscallLayout = "callback",
   strict = false,
 ): WasmAddress {
   // No local validation, descriptor lookup or user-memory read may precede
@@ -117,20 +117,20 @@ export function dispatch_fork_syscall(
   if (nr === 435 || nr === 435n) {
     // Only our suspended, capability-gated execution helper may call generic
     // kernel clone3 through the legacy import. Ordinary callers still enter
-    // the flags-v2 continuation path and cannot bypass the admission gate.
-    if (layout === "callback-v1" && fork?.nativeClone3DispatchAllowed())
+    // the flags continuation path and cannot bypass the admission gate.
+    if (layout === "callback" && fork?.nativeClone3DispatchAllowed())
       return fork.kernelCall(invoke);
     // clone3 has no legacy callback layout. Never let it reach copy_thread
     // without a user continuation; the old import explicitly reports ENOSYS.
     const result =
-      layout !== "flags-v2"
+      layout !== "flags"
         ? -38
         : args.length !== 6
           ? -22
           : (fork?.clone3Checkpoint(args[0]!, args[1]!, allowed) ?? -95);
     return typeof nr === "bigint" ? BigInt(result) : result;
   }
-  if ((nr === 220 || nr === 220n) && layout === "flags-v2") {
+  if ((nr === 220 || nr === 220n) && layout === "flags") {
     // The import name selects the ABI. Never infer a layout from flag values
     // or from a possible function-table index. The sixth register is unused
     // by the Linux default five-argument clone ABI.

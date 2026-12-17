@@ -1540,8 +1540,8 @@ function user_imports({
             mmap_copy.copy(context.memory, to, length),
         },
         linux: {
-          syscall: syscall("callback-v1"),
-          syscall_flags: syscall("flags-v2"),
+          syscall: syscall("callback"),
+          syscall_flags: syscall("flags"),
           get_thread_area: !uses_fork_continuation(context.module)
             ? poll_thread
               ? poll_thread.bindGetThreadArea(kernel_instance.exports.get_thread_area)

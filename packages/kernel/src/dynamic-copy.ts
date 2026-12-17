@@ -16,7 +16,7 @@ const CLONE_VM = 0x00000100n;
 const CLONE_THREAD = 0x00010000n;
 
 /**
- * Admit only callback-v1 private-memory process copies. The callback address
+ * Admit only callback private-memory process copies. The callback address
  * is checked for null but remains opaque; Linux validates all remaining clone
  * flags and pointer arguments. CLONE_VFORK without CLONE_VM still takes the
  * private COPY path; Linux suspends the parent until the child releases its mm.
@@ -43,7 +43,7 @@ export function dynamic_process_copy_allowed({
   if (
     !context?.dynamic ||
     context.dynamic.vfork_child ||
-    layout !== "callback-v1" ||
+    layout !== "callback" ||
     (number !== 220 && number !== 220n) ||
     args.length !== 6 ||
     args[0] === 0 ||

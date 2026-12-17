@@ -58,7 +58,7 @@ for (const address of ["i32", "i64"] as const) {
       address === "i64" ? BigInt(CLONE_VM | CLONE_THREAD) | highFlag : CLONE_VM | CLONE_THREAD;
     return dynamic_thread_clone_allowed({
       context: parent,
-      layout: "callback-v1",
+      layout: "callback",
       number: word(220),
       args: [word(1), word(0x1234), flags, word(0), word(0), word(0)],
       signalDepth: 0,
@@ -70,7 +70,7 @@ for (const address of ["i32", "i64"] as const) {
     });
   };
 
-  test(`${address}: admits callback-v1 shared VM thread clones and preserves full flag width`, () => {
+  test(`${address}: admits callback shared VM thread clones and preserves full flag width`, () => {
     assert.equal(candidate(), true);
     assert.equal(
       candidate({
@@ -112,7 +112,7 @@ for (const address of ["i32", "i64"] as const) {
     ])
       assert.equal(candidate({ args }), false);
 
-    assert.equal(candidate({ layout: "flags-v2" }), false);
+    assert.equal(candidate({ layout: "flags" }), false);
     assert.equal(candidate({ number: word(435) }), false);
     assert.equal(candidate({ signalDepth: 1 }), false);
     assert.equal(candidate({ callEntryIsNormal: false }), false);

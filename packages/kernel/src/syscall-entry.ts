@@ -803,10 +803,10 @@ export function bind_syscall_hook_filter(
 }
 
 export function should_use_direct_syscall_flags(
-  layout: "callback-v1" | "flags-v2",
+  layout: "callback" | "flags",
   importsSyscallV2: boolean,
   hasDirectV2: boolean,
 ): boolean {
   if (!hasDirectV2) return false;
-  return layout === "flags-v2" ? importsSyscallV2 : !importsSyscallV2;
+  return layout === "flags" ? importsSyscallV2 : !importsSyscallV2;
 }

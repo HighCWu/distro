@@ -43,7 +43,7 @@ export function dynamic_vfork_allowed({
   if (
     !dynamic ||
     pending ||
-    layout !== "callback-v1" ||
+    layout !== "callback" ||
     (number !== 220 && number !== 220n) ||
     args.length !== 6 ||
     is_zero(args[0]) ||

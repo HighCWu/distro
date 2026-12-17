@@ -477,14 +477,14 @@ test("module_imports_syscall_flags distinguishes standard linux.syscall from lin
 });
 
 test("should_use_direct_syscall_flags routes standard linux.syscall when syscall_flags is absent", () => {
-  assert.equal(should_use_direct_syscall_flags("callback-v1", false, false), false);
-  assert.equal(should_use_direct_syscall_flags("flags-v2", false, false), false);
-  assert.equal(should_use_direct_syscall_flags("callback-v1", true, false), false);
-  assert.equal(should_use_direct_syscall_flags("flags-v2", true, false), false);
+  assert.equal(should_use_direct_syscall_flags("callback", false, false), false);
+  assert.equal(should_use_direct_syscall_flags("flags", false, false), false);
+  assert.equal(should_use_direct_syscall_flags("callback", true, false), false);
+  assert.equal(should_use_direct_syscall_flags("flags", true, false), false);
 
-  assert.equal(should_use_direct_syscall_flags("callback-v1", false, true), true);
-  assert.equal(should_use_direct_syscall_flags("flags-v2", false, true), false);
+  assert.equal(should_use_direct_syscall_flags("callback", false, true), true);
+  assert.equal(should_use_direct_syscall_flags("flags", false, true), false);
 
-  assert.equal(should_use_direct_syscall_flags("callback-v1", true, true), false);
-  assert.equal(should_use_direct_syscall_flags("flags-v2", true, true), true);
+  assert.equal(should_use_direct_syscall_flags("callback", true, true), false);
+  assert.equal(should_use_direct_syscall_flags("flags", true, true), true);
 });

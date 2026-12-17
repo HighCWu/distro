@@ -1091,7 +1091,7 @@ for (const address of ["i32", "i64"] as const) {
       throw trap;
     };
     for (const controller of [f.controller, null]) {
-      for (const layout of ["callback-v1", "flags-v2"] as const) {
+      for (const layout of ["callback", "flags"] as const) {
         for (const nr of [220, 435, 172]) {
           assert.throws(
             () => dispatch_fork_syscall(controller, p(nr), [], false, invoke, layout, true),
@@ -1109,7 +1109,7 @@ for (const address of ["i32", "i64"] as const) {
         -38,
       );
       assert.equal(
-        dispatch_fork_syscall(controller, p(435), [], false, () => p(-17), "flags-v2", true),
+        dispatch_fork_syscall(controller, p(435), [], false, () => p(-17), "flags", true),
         p(-17),
       );
     }
@@ -1151,7 +1151,7 @@ for (const address of ["i32", "i64"] as const) {
         () => {
           assert.fail("kernel clone3");
         },
-        "flags-v2",
+        "flags",
       ),
       p(-38),
     );
@@ -1165,7 +1165,7 @@ for (const address of ["i32", "i64"] as const) {
         () => {
           assert.fail("callback fallback");
         },
-        "flags-v2",
+        "flags",
       ),
       p(0),
     );
@@ -1179,7 +1179,7 @@ for (const address of ["i32", "i64"] as const) {
         [p(0), p(88), p(0), p(0), p(0), p(0)],
         false,
         () => p(0),
-        "flags-v2",
+        "flags",
       ),
       p(-95),
     );
@@ -1284,7 +1284,7 @@ for (const address of ["i32", "i64"] as const) {
       kernel++;
       return p(999);
     };
-    const dispatch = (layout: "flags-v2" | "callback-v1", pointer = 4096, size = 88) =>
+    const dispatch = (layout: "flags" | "callback", pointer = 4096, size = 88) =>
       dispatch_fork_syscall(
         f.controller,
         p(435),
@@ -1293,7 +1293,7 @@ for (const address of ["i32", "i64"] as const) {
         invoke,
         layout,
       );
-    assert.equal(dispatch("callback-v1"), p(-38));
+    assert.equal(dispatch("callback"), p(-38));
     assert.equal(
       dispatch_fork_syscall(
         null,
@@ -1301,18 +1301,18 @@ for (const address of ["i32", "i64"] as const) {
         [p(4096), p(88), p(0), p(0), p(0), p(0)],
         true,
         invoke,
-        "flags-v2",
+        "flags",
       ),
       p(-95),
     );
     assert.equal(
-      f.controller.kernelCall(() => dispatch("flags-v2")),
+      f.controller.kernelCall(() => dispatch("flags")),
       p(-95),
     );
-    assert.equal(dispatch("flags-v2", 4096, 63), p(-22));
+    assert.equal(dispatch("flags", 4096, 63), p(-22));
     assert.equal(f.calls.descriptors, 0);
-    assert.equal(dispatch("flags-v2"), p(0));
-    assert.equal(dispatch("flags-v2"), p(-16));
+    assert.equal(dispatch("flags"), p(0));
+    assert.equal(dispatch("flags"), p(-16));
     const snapshot = f.controller.suspend();
     const child = fixture(address, true, 2);
     new Uint8Array(child.memory.buffer).set(new Uint8Array(f.memory.buffer));
@@ -1326,17 +1326,17 @@ for (const address of ["i32", "i64"] as const) {
         [p(0), p(0), p(0), p(0), p(0), p(0)],
         true,
         invoke,
-        "flags-v2",
+        "flags",
       ),
       p(0),
     );
     f.controller.resumeParent(p(-11));
-    assert.equal(dispatch("flags-v2", 0, 0), p(-11));
+    assert.equal(dispatch("flags", 0, 0), p(-11));
     assert.equal(f.calls.descriptors, 1);
-    assert.equal(dispatch("flags-v2"), p(0));
+    assert.equal(dispatch("flags"), p(0));
     f.controller.suspend();
     f.controller.resumeParent(p(123));
-    assert.equal(dispatch("flags-v2", 0, 0), p(123));
+    assert.equal(dispatch("flags", 0, 0), p(123));
     assert.equal(f.calls.descriptors, 2);
     assert.equal(kernel, 0, "clone3 must never reach callback-based kernel clone directly");
   });
@@ -1705,7 +1705,7 @@ for (const address of ["i32", "i64"] as const) {
       throw new Error("v2 must never enter the callback syscall with raw flags");
     };
     const dispatch = (c: ForkContinuation) =>
-      dispatch_fork_syscall(c, p(220), args, true, invoke, "flags-v2");
+      dispatch_fork_syscall(c, p(220), args, true, invoke, "flags");
     assert.equal(dispatch(parent.controller), p(0));
     assert.equal(dispatch(parent.controller), p(-16));
     const snapshot = parent.controller.suspend();
@@ -1733,7 +1733,7 @@ for (const address of ["i32", "i64"] as const) {
           args,
           true,
           () => assert.fail("flags request reached callback fallback"),
-          "flags-v2",
+          "flags",
         );
       assert.equal(dispatch(), p(-95));
       assert.equal(f.calls.descriptors, 0);
@@ -1774,7 +1774,7 @@ for (const address of ["i32", "i64"] as const) {
       throw new Error("unsupported v2 request reached legacy kernel clone");
     };
     const dispatch = (args: number[], allowed = true, c: ForkContinuation | null = f.controller) =>
-      dispatch_fork_syscall(c, p(220), args.map(p), allowed, invoke, "flags-v2");
+      dispatch_fork_syscall(c, p(220), args.map(p), allowed, invoke, "flags");
     const args = [17, 0, 0, 0, 0, 0];
     assert.equal(dispatch(args, true, null), p(-95));
     assert.equal(dispatch(args, true, fixture(address).controller), p(-95));
@@ -1817,16 +1817,16 @@ for (const address of ["i32", "i64"] as const) {
     };
     const args = [17, 0, 0, 0, 0, 0].map(p);
     assert.equal(
-      dispatch_fork_syscall(f.controller, p(220), args, true, invoke, "callback-v1"),
+      dispatch_fork_syscall(f.controller, p(220), args, true, invoke, "callback"),
       p(83),
     );
     assert.equal(calls, 1);
     assert.equal(
-      dispatch_fork_syscall(f.controller, p(172), args, true, invoke, "flags-v2"),
+      dispatch_fork_syscall(f.controller, p(172), args, true, invoke, "flags"),
       p(83),
     );
     assert.equal(calls, 2, "v2 non-clone syscalls still enter the guarded kernel");
-    assert.equal(dispatch_fork_syscall(f.controller, p(220), args, true, invoke, "flags-v2"), p(0));
+    assert.equal(dispatch_fork_syscall(f.controller, p(220), args, true, invoke, "flags"), p(0));
     assert.equal(calls, 2, "v2 flags are not used as a function-table index");
   });
 

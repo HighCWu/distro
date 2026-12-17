@@ -70,7 +70,7 @@ for (const address of ["i32", "i64"] as const) {
   const candidate = (overrides: Partial<Parameters<typeof dynamic_process_copy_allowed>[0]> = {}) =>
     dynamic_process_copy_allowed({
       context: context(address),
-      layout: "callback-v1",
+      layout: "callback",
       number: word(address, 220),
       args: [
         word(address, 1),
@@ -182,7 +182,7 @@ for (const address of ["i32", "i64"] as const) {
       false,
     );
     assert.equal(candidate({ args: [word(address, 1)] }), false);
-    assert.equal(candidate({ layout: "flags-v2" }), false);
+    assert.equal(candidate({ layout: "flags" }), false);
     assert.equal(candidate({ number: word(address, 435) }), false);
     assert.equal(candidate({ signalDepth: 1 }), false);
     assert.equal(candidate({ callEntryIsNormal: false }), false);

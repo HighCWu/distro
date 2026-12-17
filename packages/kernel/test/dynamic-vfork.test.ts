@@ -50,7 +50,7 @@ for (const address of ["i32", "i64"] as const) {
     return dynamic_vfork_allowed({
       context: parent,
       loaderCreated: false,
-      layout: "callback-v1",
+      layout: "callback",
       number: word(220),
       args: [
         word(0x1234),
@@ -84,7 +84,7 @@ for (const address of ["i32", "i64"] as const) {
     ])
       assert.equal(candidate({ args }), false);
 
-    assert.equal(candidate({ layout: "flags-v2" }), false);
+    assert.equal(candidate({ layout: "flags" }), false);
     assert.equal(candidate({ number: word(435) }), false);
     assert.equal(candidate({ signalDepth: 1 }), false);
     assert.equal(candidate({ callEntryIsStart: false }), false);
@@ -277,7 +277,7 @@ test("vfork replay snapshot is child-only, requires no cohort and clears on fail
       dynamic_vfork_allowed({
         context: vforkChild,
         loaderCreated: true,
-        layout: "callback-v1",
+        layout: "callback",
         number: 220n,
         args: [0x1234n, 0n, 0x4111n, 0n, 0n, 0n],
         signalDepth: 0,
