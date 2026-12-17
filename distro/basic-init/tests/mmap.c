@@ -232,7 +232,7 @@ int main(void)
 			       -1, 0),
 		       ENOMEM, "MAP_FIXED_NOREPLACE did not fail with ENOMEM");
 	errno = 0;
-	expect_failure(raw_mmap(0, page_size, PROT_NONE,
+	expect_failure(raw_mmap(0, page_size, PROT_EXEC,
 			       MAP_PRIVATE | MAP_ANONYMOUS, -1, 0),
 		       EINVAL, "unsupported protection did not fail with EINVAL");
 	errno = 0;
