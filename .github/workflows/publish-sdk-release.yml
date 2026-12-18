@@ -1,0 +1,73 @@
+name: Publish SDK Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "wasys-dev/distro CI run ID that produced sdk-closure & sdk-kernel"
+        required: true
+        type: string
+        default: "50079702012"
+      release_tag:
+        description: "Target GitHub release tag"
+        required: true
+        type: string
+        default: "sdk-736384fad"
+      target_commit:
+        description: "Commit SHA to tag"
+        required: true
+        type: string
+        default: "736384fad18e312a6c90dc50c882ac8f1abad3cd"
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Download SDK & kernel artifacts inside GitHub Actions
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/sdk-dl" "$RUNNER_TEMP/sdk-stage"
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" -D "$RUNNER_TEMP/sdk-dl"
+          NAR_ZST="$(find "$RUNNER_TEMP/sdk-dl" -name '*.nar.zst' | head -n 1)"
+          MANIFEST="$(find "$RUNNER_TEMP/sdk-dl" -name 'sdk-*.json' | head -n 1)"
+          KERNEL="$(find "$RUNNER_TEMP/sdk-dl" -name 'vmlinux.wasm' | head -n 1)"
+          test -f "$NAR_ZST"
+          test -f "$MANIFEST"
+          cp "$NAR_ZST" "$RUNNER_TEMP/sdk-stage/sdk-closure.nar.zst"
+          cp "$MANIFEST" "$RUNNER_TEMP/sdk-stage/sdk-manifest.json"
+          if [[ -n "$KERNEL" && -f "$KERNEL" ]]; then
+            cp "$KERNEL" "$RUNNER_TEMP/sdk-stage/vmlinux.wasm"
+          fi
+          ls -lh "$RUNNER_TEMP/sdk-stage"
+
+      - name: Publish prerelease to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          TARGET_COMMIT: ${{ inputs.target_commit }}
+        run: |
+          set -euo pipefail
+          gh release delete "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag 2>/dev/null || true
+          ASSETS=(
+            "$RUNNER_TEMP/sdk-stage/sdk-closure.nar.zst"
+            "$RUNNER_TEMP/sdk-stage/sdk-manifest.json"
+          )
+          if [[ -f "$RUNNER_TEMP/sdk-stage/vmlinux.wasm" ]]; then
+            ASSETS+=("$RUNNER_TEMP/sdk-stage/vmlinux.wasm")
+          fi
+          gh release create "$RELEASE_TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$TARGET_COMMIT" \
+            --prerelease \
+            --title "Wasm64 Linux64-ABI Dynamic SDK (${RELEASE_TAG})" \
+            --notes "Published directly from GitHub Actions run ${RUN_ID} inside GitHub datacenter for wasys-dev/wafex CI." \
+            "${ASSETS[@]}"
